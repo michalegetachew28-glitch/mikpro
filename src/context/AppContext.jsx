@@ -130,7 +130,9 @@ export const AppProvider = ({ children }) => {
     lastSeen: 'everyone', // everyone, contacts, nobody
     readReceipts: true
   });
-  const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [deferredPrompt, setDeferredPrompt] = useState(() => (
+    typeof window !== 'undefined' ? (window.__deferredInstallPrompt || null) : null
+  ));
   const [toasts, setToasts] = useState([]);
   const [groupCalls, setGroupCalls] = useState({}); // groupId -> { type, participants: [], startTime, activeSpeakers: [] }
   const [callHistory, setCallHistory] = useState([]);
@@ -296,13 +298,23 @@ export const AppProvider = ({ children }) => {
   }, []);
 
   useEffect(() => {
+    if (window.__deferredInstallPrompt && !deferredPrompt) {
+      setDeferredPrompt(window.__deferredInstallPrompt);
+    }
     const handleBeforeInstallPrompt = (e) => {
       e.preventDefault();
+      window.__deferredInstallPrompt = e;
       setDeferredPrompt(e);
     };
+    const handleAppInstalled = () => {
+      window.__deferredInstallPrompt = null;
+      setDeferredPrompt(null);
+    };
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
     };
   }, []);
 
@@ -642,6 +654,50 @@ export const AppProvider = ({ children }) => {
           setGarageUsers((s || []).map(u => ({ ...u, type: u.role === 'customer' ? 'customer' : 'staff' })));
         }
 
+        // ── Load conversation history from PostgreSQL (persistent) ───────────
+        try {
+          const convData = await api.getConversations().catch(() => null);
+          if (convData?.conversations?.length > 0) {
+            // Load message history for each active conversation (up to 5 at startup)
+            const topContacts = convData.conversations.slice(0, 5);
+            const msgArrays = await Promise.all(
+              topContacts.map(conv =>
+                api.getMessages(conv.contactId, 1, 50).catch(() => null)
+              )
+            );
+            const allMsgs = msgArrays
+              .filter(Boolean)
+              .flatMap(r => r.messages || [])
+              .map(m => ({
+                ...m,
+                // Normalize server field names to frontend field names
+                time: m.createdAt || m.time,
+                senderId: String(m.senderId),
+                recipientId: String(m.recipientId),
+                read: m.status === 'read',
+                deleted: m.isDeleted || false,
+                edited: m.isEdited || false,
+                // fileUrl from server becomes the audio/image src
+                fileData: m.fileUrl ? null : null, // will be served from /uploads/...
+                text: m.fileUrl ? (m.fileName || m.type) : (m.text || ''),
+                fileUrl: m.fileUrl || null
+              }));
+
+            if (allMsgs.length > 0) {
+              setMessages(prev => {
+                const existing = ensureEntityArray(prev, 'messages');
+                // Merge: server messages take priority, deduplicate by id
+                const serverMap = new Map(allMsgs.map(m => [m.id, m]));
+                const localOnly = existing.filter(m => !serverMap.has(m.id));
+                return [...Array.from(serverMap.values()), ...localOnly]
+                  .sort((a, b) => new Date(a.createdAt || a.time) - new Date(b.createdAt || b.time));
+              });
+            }
+          }
+        } catch (msgErr) {
+          console.warn(`${DIAG} Message history load failed (non-critical):`, msgErr);
+        }
+
         // Only update state when the fetch succeeded (non-null) to avoid wiping existing data
         if (v !== null) setVehicles(v);
         if (c !== null) setCustomers(c);
@@ -790,7 +846,7 @@ export const AppProvider = ({ children }) => {
   }, [currentUser?.id, userPrefix]);
 
 
-  // ── WebSocket real-time live tracker sync ──────────────────────────────────
+  // ── WebSocket real-time live tracker, messaging & call sync ────────────────
   const wsRef = useRef(null);
   const wsReconnectTimer = useRef(null);
 
@@ -800,37 +856,195 @@ export const AppProvider = ({ children }) => {
     const token = localStorage.getItem('garage_token');
     if (!token) return;
 
-    const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-    const wsBase = apiBase.replace(/^http/, 'ws').replace('/api', '');
+    const defaultApi = typeof window !== 'undefined' && window.location.hostname !== 'localhost'
+      ? `${window.location.protocol}//${window.location.hostname}:5000/api`
+      : 'http://localhost:5000/api';
+    const apiBase = (import.meta.env.VITE_API_URL || defaultApi).trim();
+    const wsBase = apiBase.replace(/^http/, 'ws').replace(/\/api\/?$/, '');
     const wsUrl = `${wsBase}?token=${encodeURIComponent(token)}`;
 
     let ws;
     let closed = false;
+    let reconnectAttempts = 0;
+    let hasConnectedBefore = false;
+    let heartbeatInterval = null;
+    let pongTimeout = null;
+
+    const clearTimers = () => {
+      if (wsReconnectTimer.current) {
+        clearTimeout(wsReconnectTimer.current);
+        wsReconnectTimer.current = null;
+      }
+      if (heartbeatInterval) {
+        clearInterval(heartbeatInterval);
+        heartbeatInterval = null;
+      }
+      if (pongTimeout) {
+        clearTimeout(pongTimeout);
+        pongTimeout = null;
+      }
+    };
+
+    const scheduleReconnect = () => {
+      if (closed || wsReconnectTimer.current) return;
+      const delay = Math.min(1000 * Math.pow(2, reconnectAttempts), 15000);
+      reconnectAttempts += 1;
+      console.log(`[WS Client] Disconnected. Reconnecting in ${Math.round(delay / 1000)}s...`);
+      wsReconnectTimer.current = setTimeout(connect, delay);
+    };
 
     const connect = () => {
       if (closed) return;
+      if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) return;
+
+      clearTimers();
       ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
-        console.log('[WS Client] Connected to live tracker server');
-        // Clear any pending reconnect
-        if (wsReconnectTimer.current) {
-          clearTimeout(wsReconnectTimer.current);
-          wsReconnectTimer.current = null;
+        console.log('[WS Client] Connected to live server');
+        reconnectAttempts = 0;
+        clearTimers();
+
+        if (hasConnectedBefore) {
+          window.dispatchEvent(new CustomEvent('garage:ws_reconnected'));
         }
+        hasConnectedBefore = true;
+
+        // Application-level heartbeat every 20s to detect silent mobile/proxy drops
+        heartbeatInterval = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            try {
+              ws.send(JSON.stringify({ type: 'ping' }));
+              if (pongTimeout) clearTimeout(pongTimeout);
+              pongTimeout = setTimeout(() => {
+                console.warn('[WS Client] Pong timeout, forcing reconnect...');
+                try { ws.close(); } catch (e) { /* ignore */ }
+              }, 10000);
+            } catch (e) { /* ignore */ }
+          }
+        }, 20000);
       };
 
       ws.onmessage = (event) => {
+        if (pongTimeout) {
+          clearTimeout(pongTimeout);
+          pongTimeout = null;
+        }
         try {
           const msg = JSON.parse(event.data);
+          if (msg.type === 'pong') return;
 
           // Dispatch WebRTC & Call signals to AppContext and useWebRTC hook
           if (msg.type?.startsWith('call_') || msg.type?.startsWith('WEBRTC_') || msg.signalType?.startsWith('CALL_') || msg.signalType?.startsWith('WEBRTC_')) {
+            if (msg.type === 'call_user_offline') {
+              setCallSubStatus(prev => (prev === 'calling' ? 'offline' : prev));
+              return;
+            }
             window.dispatchEvent(new CustomEvent('garage:webrtc_signal', { detail: msg }));
             if (typeof handleCallSignalRef.current === 'function') {
               handleCallSignalRef.current(msg);
             }
+          }
+
+          // ── Typing indicator via WebSocket ────────────────────────────────
+          if ((msg.type === 'typing_start' || msg.type === 'typing_stop') && msg.from) {
+            const fromKey = String(msg.from);
+            const isTyping = msg.type === 'typing_start';
+            setTypingStatus(prev => ({
+              ...prev,
+              [fromKey]: { isTyping, name: msg.fromName, timestamp: Date.now() }
+            }));
+          }
+
+          // ── Real-time message delivery (recipient receives a new message) ──
+          if (msg.type === 'new_message' && msg.message) {
+            const incoming = {
+              ...msg.message,
+              time: msg.message.createdAt || msg.message.time,
+              senderId: String(msg.message.senderId),
+              recipientId: String(msg.message.recipientId),
+              read: false,
+              deleted: msg.message.isDeleted || false,
+              edited: msg.message.isEdited || false,
+              fileData: null,
+              fileUrl: msg.message.fileUrl || null,
+              waveform: msg.message.waveform || [],
+              duration: msg.message.duration || null,
+              text: msg.message.fileUrl ? (msg.message.fileName || msg.message.type) : (msg.message.text || ''),
+            };
+            setMessages(prev => {
+              const list = ensureEntityArray(prev, 'messages');
+              if (list.some(m => m.id === incoming.id)) return list;
+              return [...list, incoming];
+            });
+            addNotification(
+              `📨 New message from ${msg.message.sender?.name || 'Someone'}`,
+              'info'
+            );
+            // Instant WS delivery ack + persist in DB
+            if (msg.message.id) {
+              if (ws.readyState === WebSocket.OPEN) {
+                try {
+                  ws.send(JSON.stringify({
+                    type: 'message_delivered',
+                    to: msg.message.senderId,
+                    messageId: msg.message.id
+                  }));
+                } catch (e) { /* ignore */ }
+              }
+              api.updateMessageStatus(msg.message.id, 'delivered').catch(() => { });
+            }
+          }
+
+          // ── Sender's other devices: message was sent from another device ──
+          if (msg.type === 'message_sent' && msg.message) {
+            const outgoing = {
+              ...msg.message,
+              time: msg.message.createdAt || msg.message.time,
+              senderId: String(msg.message.senderId),
+              recipientId: String(msg.message.recipientId),
+              fileUrl: msg.message.fileUrl || null,
+              waveform: msg.message.waveform || [],
+              duration: msg.message.duration || null,
+              text: msg.message.fileUrl ? (msg.message.fileName || msg.message.type) : (msg.message.text || ''),
+              status: msg.message.status || 'sent'
+            };
+            setMessages(prev => {
+              const list = ensureEntityArray(prev, 'messages');
+              if (list.some(m => m.id === outgoing.id)) return list;
+              return [...list, outgoing];
+            });
+          }
+
+          // ── Status updates (delivered, read) ─────────────────────────────
+          if (msg.type === 'message_status_update' && msg.messageId) {
+            setMessages(prev => prev.map(m =>
+              m.id === msg.messageId
+                ? { ...m, status: msg.status, read: msg.status === 'read' ? true : m.read }
+                : m
+            ));
+          }
+
+          // ── Bulk read receipt ─────────────────────────────────────────────
+          if (msg.type === 'messages_read' && msg.byUserId) {
+            setMessages(prev => prev.map(m => {
+              if (
+                String(m.senderId) === String(currentUser?.id) &&
+                String(m.recipientId) === String(msg.byUserId) &&
+                m.status !== 'read'
+              ) {
+                return { ...m, status: 'read', read: true };
+              }
+              return m;
+            }));
+          }
+
+          // ── Message deleted by other party ────────────────────────────────
+          if (msg.type === 'message_deleted' && msg.messageId) {
+            setMessages(prev => prev.map(m =>
+              m.id === msg.messageId ? { ...m, isDeleted: true, deleted: true, text: null } : m
+            ));
           }
 
           const normalizeTracker = (tr) => ({
@@ -856,7 +1070,6 @@ export const AppProvider = ({ children }) => {
               if (exists) return prev;
               return [...prev, normalized];
             });
-            // Show notification to admin/manager
             addNotification(`🚨 New roadside assistance request!`, 'danger');
           }
         } catch (e) {
@@ -865,9 +1078,9 @@ export const AppProvider = ({ children }) => {
       };
 
       ws.onclose = () => {
+        clearTimers();
         if (!closed) {
-          console.log('[WS Client] Disconnected. Reconnecting in 5s...');
-          wsReconnectTimer.current = setTimeout(connect, 5000);
+          scheduleReconnect();
         }
       };
 
@@ -876,11 +1089,38 @@ export const AppProvider = ({ children }) => {
       };
     };
 
+    const handleOnline = () => {
+      if (!closed && (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN)) {
+        reconnectAttempts = 0;
+        connect();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && !closed) {
+        if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+          reconnectAttempts = 0;
+          connect();
+        } else {
+          // Verify socket is still alive after mobile backgrounding
+          try {
+            wsRef.current.send(JSON.stringify({ type: 'ping' }));
+          } catch (e) {
+            connect();
+          }
+        }
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     connect();
 
     return () => {
       closed = true;
-      if (wsReconnectTimer.current) clearTimeout(wsReconnectTimer.current);
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      clearTimers();
       if (wsRef.current) wsRef.current.close();
     };
   }, [currentUser?.id]);
@@ -2177,71 +2417,196 @@ export const AppProvider = ({ children }) => {
 
     try {
       const msgId = id || String(Date.now()) + Math.random().toString(36).substr(2, 9);
-      const fileData = (type !== 'text' && typeof text === 'string' && (text.startsWith('data:') || text.startsWith('blob:'))) ? text : null;
+      const isMedia = type !== 'text';
+      const rawBlob = metadata?.fileBlob || null;
+      const cleanMetadata = metadata ? { ...metadata } : null;
+      if (cleanMetadata && 'fileBlob' in cleanMetadata) delete cleanMetadata.fileBlob;
 
-      const newMessage = {
+      const fileData = (isMedia && typeof text === 'string' && (text.startsWith('data:') || text.startsWith('blob:'))) ? text : null;
+
+      // ── Optimistic UI update (immediate) ─────────────────────────────
+      const optimisticMsg = {
         id: msgId,
         senderId: String(currentUser.id),
         senderName: currentUser.name,
         recipientId: String(recipientId),
-        text: fileData ? fileName || type : text, // Don't store base64 as text for media
+        text: fileData ? (fileName || type) : (text || ''),
         type,
-        fileName,
-        fileData, // Keep in state for this tab so sender sees it immediately
+        fileName: fileName || null,
+        fileData,          // keep in memory for this tab so sender sees media
         thumbnail: type === 'video' ? (thumbnail || null) : null,
-        replyTo: replyToId,
+        replyToId: replyToId || null,
         time: new Date().toISOString(),
-        status: status || 'sending',
+        createdAt: new Date().toISOString(),
+        status: 'sending',
         read: false,
         deleted: false,
         edited: false,
-        ...metadata
+        ...cleanMetadata
       };
 
-      // Save media to IndexedDB so receiver tab can read it without needing localStorage
-      if (fileData) {
+      setMessages(prev => {
+        const list = ensureEntityArray(prev, 'messages');
+        const idx = list.findIndex(m => m.id === msgId);
+        if (idx !== -1) return list.map(m => m.id === msgId ? { ...m, status: 'sending' } : m);
+        return [...list, optimisticMsg];
+      });
+
+      // Save media to IndexedDB in background (non-blocking)
+      if (fileData && !fileData.startsWith('blob:')) {
+        saveMedia(msgId, fileData).catch(() => { });
+      }
+
+      // ── Upload file to backend if it's media ──────────────────────────
+      let serverFileUrl = null;
+      if ((rawBlob || fileData) && type !== 'text') {
         try {
-          await saveMedia(msgId, fileData);
-        } catch (idbErr) {
-          console.warn('IndexedDB save failed, message will still send:', idbErr);
+          let blob = rawBlob;
+          if (!blob) {
+            const fetchRes = await fetch(fileData);
+            blob = await fetchRes.blob();
+          }
+          const mime = blob.type || '';
+          const ext = mime.includes('mp4') || mime.includes('m4a') ? 'm4a'
+            : mime.includes('ogg') ? 'ogg'
+              : mime.includes('webm') ? 'webm'
+                : mime.includes('mpeg') ? 'mp3'
+                  : 'webm';
+          const uploadName = fileName || `voice_${msgId}.${ext}`;
+          const form = new FormData();
+          form.append('file', blob, uploadName);
+          const uploadResult = await api.uploadMessageFile(form);
+          serverFileUrl = uploadResult?.fileUrl || null;
+        } catch (uploadErr) {
+          console.warn('[sendMessage] File upload failed:', uploadErr);
+          setMessages(prev => prev.map(m => m.id === msgId ? { ...m, status: 'failed' } : m));
+          return false;
         }
       }
 
-      // Update local state (upsert by id)
-      setMessages(prev => {
-        const list = ensureEntityArray(prev, 'messages');
-        const existingIdx = list.findIndex(m => m.id === msgId);
-        if (existingIdx !== -1) {
-          const newList = [...list];
-          newList[existingIdx] = { ...newList[existingIdx], ...newMessage };
-          return newList;
-        }
-        return [...list, newMessage];
-      });
-
-      // Only broadcast when the message is final (status = 'sent' or no status override)
-      if (!status || status === 'sent') {
-        // Include fileData in broadcast only if small; otherwise let receiver fetch from shared IDB
+      // ── Group messages: local + cross-tab sync (no 1-to-1 User recipient) ─
+      const isGroupTarget = groups.some(g => String(g.id) === String(recipientId));
+      if (isGroupTarget) {
+        setMessages(prev => prev.map(m => m.id === msgId ? { ...m, status: 'sent', fileUrl: serverFileUrl || m.fileUrl } : m));
         broadcastData({
           type: 'ADD',
           collection: 'messages',
-          data: { ...newMessage, status: 'sent', fileData: fileData?.length > 500000 ? null : fileData },
+          data: { ...optimisticMsg, status: 'sent', fileUrl: serverFileUrl || null, fileData: fileData?.length > 500000 ? null : fileData },
           ownerId: currentUser?.ownerId
         });
-        // Also update own message status to 'sent'
-        setMessages(prev => prev.map(m => m.id === msgId ? { ...m, status: 'sent' } : m));
+        return true;
       }
 
-      if (type === 'text' || status === 'sent') {
-        // Sender no longer notifies themselves
+      // ── Persist to PostgreSQL via backend API (with 1 auto-retry) ─────
+      let serverMsg = null;
+      const payload = {
+        id: msgId,
+        recipientId: String(recipientId),
+        text: fileData ? (fileName || type) : (text?.trim() || ''),
+        type,
+        fileName: fileName || null,
+        fileUrl: serverFileUrl,
+        thumbnail: type === 'video' ? (thumbnail || null) : null,
+        replyToId: replyToId || null,
+        metadata: cleanMetadata || null,
+        ...(type === 'audio' ? { waveform: cleanMetadata?.waveform || [], duration: cleanMetadata?.duration || null } : {})
+      };
+      try {
+        const result = await api.sendMessage(payload);
+        serverMsg = result?.message;
+      } catch (apiErr) {
+        const isClientErr = /400|401|403|404|required|authorised|not found/i.test(apiErr?.message || '');
+        if (!isClientErr) {
+          await new Promise(r => setTimeout(r, 1200));
+          try {
+            const retryResult = await api.sendMessage(payload);
+            serverMsg = retryResult?.message;
+          } catch (retryErr) {
+            console.warn('[sendMessage] Backend save failed after retry:', retryErr);
+            setMessages(prev => prev.map(m => m.id === msgId ? { ...m, status: 'failed' } : m));
+            return false;
+          }
+        } else {
+          console.warn('[sendMessage] Backend save failed:', apiErr);
+          setMessages(prev => prev.map(m => m.id === msgId ? { ...m, status: 'failed' } : m));
+          return false;
+        }
       }
+
+      // ── Update optimistic message with server response ─────────────────
+      if (serverMsg) {
+        const resolvedUrl = serverMsg.fileUrl || serverFileUrl || null;
+        setMessages(prev => prev.map(m => m.id === msgId ? {
+          ...m,
+          ...serverMsg,
+          senderId: String(serverMsg.senderId || m.senderId),
+          recipientId: String(serverMsg.recipientId || m.recipientId),
+          fileData: (resolvedUrl && fileData?.startsWith('blob:')) ? null : fileData,
+          fileUrl: resolvedUrl || m.fileUrl,
+          waveform: serverMsg.waveform?.length ? serverMsg.waveform : (m.waveform || []),
+          duration: serverMsg.duration || m.duration || null,
+          status: (m.status === 'delivered' || m.status === 'read' || m.status === 'seen')
+            ? m.status
+            : (serverMsg.status || 'sent')
+        } : m));
+      } else {
+        setMessages(prev => prev.map(m => m.id === msgId ? {
+          ...m,
+          status: (m.status === 'delivered' || m.status === 'read' || m.status === 'seen') ? m.status : 'sent'
+        } : m));
+      }
+
+      // ── Cross-tab broadcast (same device, other tabs) ─────────────────
+      broadcastData({
+        type: 'ADD',
+        collection: 'messages',
+        data: { ...(serverMsg || optimisticMsg), status: 'sent', fileData: fileData?.length > 500000 ? null : fileData },
+        ownerId: currentUser?.ownerId
+      });
 
       return true;
     } catch (err) {
       console.error("Critical error in sendMessage:", err);
       return false;
     }
-  }, [currentUser, addNotification, setMessages, blockedUsers, broadcastData]);
+  }, [currentUser, groups, addNotification, setMessages, blockedUsers, broadcastData]);
+
+  /**
+   * Load (or refresh) message history for a specific contact from the backend.
+   * Called when the user opens a conversation for the first time or pulls to load older messages.
+   */
+  const loadMessagesForContact = useCallback(async (contactId, page = 1) => {
+    if (!currentUser || !contactId) return;
+    try {
+      const result = await api.getMessages(String(contactId), page, 50);
+      const serverMsgs = (result?.messages || []).map(m => ({
+        ...m,
+        time: m.createdAt || m.time,
+        senderId: String(m.senderId),
+        recipientId: String(m.recipientId),
+        read: m.status === 'read',
+        deleted: m.isDeleted || false,
+        edited: m.isEdited || false,
+        text: m.fileUrl ? (m.fileName || m.type) : (m.text || ''),
+        fileUrl: m.fileUrl || null,
+        fileData: null // media served from server URL
+      }));
+      if (serverMsgs.length > 0) {
+        setMessages(prev => {
+          const list = ensureEntityArray(prev, 'messages');
+          const serverMap = new Map(serverMsgs.map(m => [m.id, m]));
+          // Replace server messages (fresher) and keep local-only ones
+          const localOnly = list.filter(m => !serverMap.has(m.id));
+          return [...Array.from(serverMap.values()), ...localOnly]
+            .sort((a, b) => new Date(a.createdAt || a.time) - new Date(b.createdAt || b.time));
+        });
+      }
+      return result?.pagination;
+    } catch (err) {
+      console.warn('[loadMessagesForContact] Failed:', err);
+      return null;
+    }
+  }, [currentUser, setMessages]);
 
   const sendInternalMessage = useCallback(async (recipientId, text, type = 'text', fileName = null, garageId = null) => {
     if (!currentUser || !recipientId) return false;
@@ -2452,13 +2817,12 @@ export const AppProvider = ({ children }) => {
   }, [setGroups, broadcastData, currentUser?.ownerId]);
 
   const deleteMessage = useCallback((id) => {
-    // HARD DELETE: Remove it completely from the array. This syncs across tabs automatically.
+    // Soft-delete locally immediately
     setMessages(prev => prev.filter(m => m.id !== id));
-
-    // Attempt to scrub notifications that might expose the message text
-    // The safest way is to wipe unread msg notifications from this sender to this receiver
-    // if we had the context, but id is enough to know something was removed. 
-    // This is clean enough.
+    // Persist deletion to backend
+    api.deleteMessage(id).catch(err =>
+      console.warn('[deleteMessage] Backend delete failed (non-critical):', err)
+    );
   }, []);
 
   const clearMessages = useCallback((contactId) => {
@@ -2560,18 +2924,30 @@ export const AppProvider = ({ children }) => {
           ? (String(m.recipientId) === senderIdStr)
           : (String(m.senderId) === senderIdStr && String(m.recipientId) === String(currentUser.id));
 
-        const shouldMarkSeen = matchesContact && String(m.senderId) !== String(currentUser.id) && m.status !== 'seen';
+        const shouldMarkSeen = matchesContact && String(m.senderId) !== String(currentUser.id) && m.status !== 'read' && m.status !== 'seen';
 
         if (shouldMarkSeen) {
           changed = true;
-          return { ...m, status: 'seen', read: true, seen_at: new Date().toISOString() };
+          return { ...m, status: 'read', read: true, seen_at: new Date().toISOString() };
         }
         return m;
       });
-      if (changed) console.log(`${DIAG} Local state updated: marked messages as seen`);
+      if (changed) console.log(`${DIAG} Local state updated: marked messages as read`);
       return newList;
     });
     markNotificationsReadForContact(senderIdStr);
+
+    // ── Persist read status to backend & notify via WS (non-blocking) ────
+    if (!isGroup) {
+      sendCallWS({
+        type: 'messages_read',
+        to: senderIdStr,
+        byUserId: currentUser.id
+      });
+      api.markMessagesRead(senderIdStr).catch(err =>
+        console.warn(`${DIAG} markMessagesRead backend call failed:`, err)
+      );
+    }
 
     try {
       const now = new Date().toISOString();
@@ -2610,6 +2986,10 @@ export const AppProvider = ({ children }) => {
 
   const setTypingSignal = useCallback((recipientId, isTyping) => {
     if (!currentUser || !recipientId) return;
+    sendCallWS({
+      type: isTyping ? 'typing_start' : 'typing_stop',
+      to: String(recipientId)
+    });
     const signal = {
       type: 'TYPING',
       from: currentUser.id,
@@ -2618,10 +2998,12 @@ export const AppProvider = ({ children }) => {
       value: isTyping,
       time: Date.now()
     };
-    localStorage.setItem('garage_realtime_signal', JSON.stringify(signal));
-    // Clear immediately to allow re-triggering same signal
-    localStorage.removeItem('garage_realtime_signal');
-  }, [currentUser]);
+    try {
+      localStorage.setItem('garage_realtime_signal', JSON.stringify(signal));
+      // Clear immediately to allow re-triggering same signal
+      localStorage.removeItem('garage_realtime_signal');
+    } catch (e) { /* ignore */ }
+  }, [currentUser, sendCallWS]);
 
   const reactToMessage = useCallback((messageId, emoji) => {
     if (!currentUser) return;
@@ -2793,6 +3175,7 @@ export const AppProvider = ({ children }) => {
 
   const endCall = useCallback((reason = 'ended') => {
     if (!currentUser) return;
+    const cleanReason = typeof reason === 'string' ? reason : 'ended';
 
     // Stop audio ringtone immediately
     stopRingtone();
@@ -2843,11 +3226,11 @@ export const AppProvider = ({ children }) => {
     };
 
     // Determine if we should log a system message for this end event
-    const isActuallyCanceled = (reason === 'ended' && callSnap.isOutgoing && stateSnap === 'calling') || reason === 'canceled' || reason === 'canceled_remote';
-    const isActuallyMissed = reason === 'timeout' || reason === 'timeout_remote';
-    const isActuallyDeclined = reason === 'declined' || reason === 'declined_remote';
+    const isActuallyCanceled = (cleanReason === 'ended' && callSnap.isOutgoing && stateSnap === 'calling') || cleanReason === 'canceled' || cleanReason === 'canceled_remote';
+    const isActuallyMissed = cleanReason === 'timeout' || cleanReason === 'timeout_remote';
+    const isActuallyDeclined = cleanReason === 'declined' || cleanReason === 'declined_remote';
 
-    console.log('[App] endCall Logic:', { reason, isActuallyMissed, isActuallyDeclined, isActuallyCanceled, currentCallId });
+    console.log('[App] endCall Logic:', { reason: cleanReason, isActuallyMissed, isActuallyDeclined, isActuallyCanceled, currentCallId });
 
     const shouldLog = (isActuallyMissed || isActuallyCanceled || isActuallyDeclined) && !isLogProcessed(currentCallId);
 
@@ -2873,7 +3256,7 @@ export const AppProvider = ({ children }) => {
         } else if (isActuallyDeclined) {
           logText = `Declined ${callSnap.type || 'voice'} call`;
           logType = 'declined_call';
-          if (reason === 'declined') {
+          if (cleanReason === 'declined') {
             logSenderId = currentUser.id;
             logSenderName = currentUser.name;
           } else {
@@ -2907,9 +3290,9 @@ export const AppProvider = ({ children }) => {
     try {
       let finalSignalType = 'CALL_ENDED';
       let wsType = 'call_end';
-      if (reason === 'declined') { finalSignalType = 'CALL_REJECTED'; wsType = 'call_reject'; }
-      else if (reason === 'timeout') { finalSignalType = 'CALL_MISSED'; wsType = 'call_timeout'; }
-      else if (reason === 'canceled' || (reason === 'ended' && callSnap.isOutgoing)) { finalSignalType = 'CALL_CANCELLED'; wsType = 'call_cancel'; }
+      if (cleanReason === 'declined') { finalSignalType = 'CALL_REJECTED'; wsType = 'call_reject'; }
+      else if (cleanReason === 'timeout') { finalSignalType = 'CALL_MISSED'; wsType = 'call_timeout'; }
+      else if (cleanReason === 'canceled' || (cleanReason === 'ended' && callSnap.isOutgoing && stateSnap === 'calling')) { finalSignalType = 'CALL_CANCELLED'; wsType = 'call_cancel'; }
 
       const targetPeerId = callSnap.contact?.id || (callSnap.isOutgoing ? (callSnap.recipientId || callSnap.to) : (callSnap.senderId || callSnap.from));
 
@@ -2921,7 +3304,7 @@ export const AppProvider = ({ children }) => {
         to: targetPeerId,
         timestamp: Date.now(),
         callId: currentCallId,
-        reason
+        reason: cleanReason
       };
 
       sendCallWS(cleanupSignal);
@@ -3076,21 +3459,21 @@ export const AppProvider = ({ children }) => {
   useEffect(() => {
     if (!currentUser) return;
 
-    const handleCallSignal = (signal) => {
+    const handleCallSignal = (signal, fromStorageQueue = false) => {
       const sigType = signal.signalType || (signal.type === 'call_invite' ? 'CALL_INITIATED' :
-                     (signal.type === 'call_delivered' ? 'CALL_DELIVERED' :
-                     (signal.type === 'call_ringing' ? 'CALL_RINGING' :
-                     (signal.type === 'call_accept' ? 'CALL_ACCEPTED' :
-                     (signal.type === 'call_reject' ? 'CALL_REJECTED' :
-                     (signal.type === 'call_end' ? 'CALL_ENDED' : null))))));
+        (signal.type === 'call_delivered' ? 'CALL_DELIVERED' :
+          (signal.type === 'call_ringing' ? 'CALL_RINGING' :
+            (signal.type === 'call_accept' ? 'CALL_ACCEPTED' :
+              (signal.type === 'call_reject' ? 'CALL_REJECTED' :
+                (signal.type === 'call_end' ? 'CALL_ENDED' : null))))));
 
       if (!sigType) return;
       if (checkSignalProcessed(signal.id)) return;
       if (String(signal.to) !== String(currentUser.id)) return;
 
-      // Ignore signals older than 30 seconds (Stale prevention)
-      const now = Date.now();
-      if (signal.timestamp && (now - signal.timestamp > 30000)) {
+      // Only apply stale-timestamp check to localStorage queue (same-device clock);
+      // never drop live WebSocket signals due to cross-device clock skew.
+      if (fromStorageQueue && signal.timestamp && (Date.now() - signal.timestamp > 60000)) {
         markSignalProcessed(signal.id);
         return;
       }
@@ -3234,7 +3617,7 @@ export const AppProvider = ({ children }) => {
     const pollQueue = () => {
       try {
         const queue = JSON.parse(localStorage.getItem('garage_call_queue') || '[]');
-        queue.forEach(handleCallSignal);
+        queue.forEach(sig => handleCallSignal(sig, true));
       } catch (e) { }
     };
 
@@ -3275,7 +3658,7 @@ export const AppProvider = ({ children }) => {
     callState, activeCall, callSubStatus, activityLogs, groupCalls,
     setCustomers, setVehicles, setRepairs, setInventory, setStaff, setAppointments, setNotifications, setMessages, setActiveTrackers, setLanguage, setActiveChatContact, setGroupCalls,
     updateItem, addItem, deleteItem, clearAllData, t, formatDate, formatTime, logActivity, generateInvoice, ensureEntityArray,
-    addNotification, sendMessage, deleteMessage, editMessage, clearMessages, markMessagesRead, openChatWith, clearNotifications, markNotifRead, markNotificationsReadForContact, dataLoaded, isInitialLoadComplete,
+    addNotification, sendMessage, deleteMessage, editMessage, clearMessages, markMessagesRead, loadMessagesForContact, openChatWith, clearNotifications, markNotifRead, markNotificationsReadForContact, dataLoaded, isInitialLoadComplete,
     invoices, adminPaymentDetails, billingSettings, setInvoices, setAdminPaymentDetails, setBillingSettings, setActivityLogs,
     bonuses, mechanicPaymentDetails, setBonuses, setMechanicPaymentDetails,
     isBillingLoading,
@@ -3305,7 +3688,7 @@ export const AppProvider = ({ children }) => {
     customers, vehicles, repairs, inventory, staff, appointments, notifications, messages, activeTrackers, language, activeChatContact,
     callState, activeCall, callSubStatus, activityLogs, groupCalls,
     updateItem, addItem, deleteItem, clearAllData, t, formatDate, formatTime, logActivity, generateInvoice, ensureEntityArray,
-    addNotification, sendMessage, deleteMessage, editMessage, markMessagesRead, openChatWith, clearNotifications, markNotifRead, markNotificationsReadForContact, dataLoaded,
+    addNotification, sendMessage, deleteMessage, editMessage, markMessagesRead, loadMessagesForContact, openChatWith, clearNotifications, markNotifRead, markNotificationsReadForContact, dataLoaded,
     invoices, adminPaymentDetails, billingSettings, materialRequests, bonuses, mechanicPaymentDetails, isBillingLoading, isSyncing, refreshBillingData,
     darkMode, toggleDarkMode,
     isSidebarOpen,

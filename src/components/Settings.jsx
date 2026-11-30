@@ -7,6 +7,7 @@ import { generateBackupPDF } from '../utils/pdfUtils';
 import PhoneInput from './PhoneInput';
 import { api } from '../services/api';
 import { SkeletonPageHeader, SkeletonBlock } from './SkeletonLoader';
+import GarageLocationSettings from './GarageLocationSettings';
 import './Settings.css';
 
 const Settings = () => {
@@ -30,6 +31,22 @@ const Settings = () => {
   });
   const [isPhoneValid, setIsPhoneValid] = useState(true);
   const [saveStatus, setSaveStatus] = useState(null); // 'success' | 'error' | null
+  const [activeSettingsTab, setActiveSettingsTab] = useState(() => {
+    if (typeof window !== 'undefined' && window.location.hash === '#attendance-location') {
+      return 'attendance-location';
+    }
+    return 'general';
+  });
+
+  useEffect(() => {
+    const handleHash = () => {
+      if (window.location.hash === '#attendance-location') {
+        setActiveSettingsTab('attendance-location');
+      }
+    };
+    window.addEventListener('hashchange', handleHash);
+    return () => window.removeEventListener('hashchange', handleHash);
+  }, []);
 
   // Garage profile state (admin only)
   const [garageProfile, setGarageProfile] = useState({
@@ -197,6 +214,42 @@ const Settings = () => {
           </div>
         </div>
       </div>
+
+      <div className="settings-tabs-bar" style={{ display: 'flex', gap: '8px', margin: '0 0 20px 0', borderBottom: '1px solid var(--border)', paddingBottom: '12px', flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          onClick={() => { setActiveSettingsTab('general'); window.location.hash = ''; }}
+          style={{
+            padding: '8px 18px', borderRadius: '8px', fontWeight: 600, fontSize: '0.88rem', cursor: 'pointer',
+            border: activeSettingsTab === 'general' ? '1px solid var(--primary)' : '1px solid transparent',
+            background: activeSettingsTab === 'general' ? 'var(--primary-subtle, rgba(99,102,241,0.12))' : 'transparent',
+            color: activeSettingsTab === 'general' ? 'var(--primary)' : 'var(--text-secondary)'
+          }}
+        >
+          {t("General & Profile")}
+        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => { setActiveSettingsTab('attendance-location'); window.location.hash = '#attendance-location'; }}
+            style={{
+              display: 'flex', alignItems: 'center', gap: '6px',
+              padding: '8px 18px', borderRadius: '8px', fontWeight: 600, fontSize: '0.88rem', cursor: 'pointer',
+              border: activeSettingsTab === 'attendance-location' ? '1px solid var(--primary)' : '1px solid transparent',
+              background: activeSettingsTab === 'attendance-location' ? 'var(--primary-subtle, rgba(99,102,241,0.12))' : 'transparent',
+              color: activeSettingsTab === 'attendance-location' ? 'var(--primary)' : 'var(--text-secondary)'
+            }}
+          >
+            <MapPin size={16} />
+            {t("Attendance Settings → Garage Location")}
+          </button>
+        )}
+      </div>
+
+      {activeSettingsTab === 'attendance-location' ? (
+        <GarageLocationSettings />
+      ) : (
+        <>
 
       <div className="settings-section profile-management-section">
         <h2 style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -671,6 +724,9 @@ const Settings = () => {
             </form>
           </div>
         </div>
+      )}
+
+      </>
       )}
 
     </div>

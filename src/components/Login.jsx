@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useAppContext } from '../context/AppContext';
 import {
@@ -211,8 +212,12 @@ const Login = () => {
     <div className="lp-root">
       <div className={`lp-card${isWide ? ' lp-card--wide' : ''}`}>
 
-        {/* ── Header: Logo + Lang ── */}
+        {/* ── Header: Back + Logo + Lang ── */}
         <div className="lp-header">
+          <Link to="/" className="lp-header-back-btn" title={t('Back')}>
+            <ChevronLeft size={16} />
+            <span>{t('Back')}</span>
+          </Link>
           <div className="lp-logo">
             <div className="lp-logo-icon"><Wrench size={22} /></div>
             <span className="lp-logo-text">MechPro</span>

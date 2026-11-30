@@ -10,15 +10,27 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 const BC_NAME = 'garage_call_signals';
 const bc = new BroadcastChannel(BC_NAME);
 
-// Free STUN servers (Google & Mozilla) — no auth needed
-const ICE_SERVERS = {
-  iceServers: [
+// STUN/TURN configuration (Google & Cloudflare STUNs + optional env-configured TURN)
+const buildIceServers = () => {
+  const servers = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
     { urls: 'stun:stun2.l.google.com:19302' },
-    { urls: 'stun:stun.services.mozilla.com' },
-  ],
+    { urls: 'stun:stun3.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+  ];
+  const turnUrl = import.meta.env.VITE_TURN_URL;
+  if (turnUrl) {
+    servers.push({
+      urls: turnUrl,
+      username: import.meta.env.VITE_TURN_USERNAME || undefined,
+      credential: import.meta.env.VITE_TURN_CREDENTIAL || undefined,
+    });
+  }
+  return { iceServers: servers, iceCandidatePoolSize: 10 };
 };
+
+const ICE_SERVERS = buildIceServers();
 
 /**
  * @param {object} params
@@ -28,9 +40,10 @@ const ICE_SERVERS = {
  * @param {object|null}      params.currentUser  – { id, ... }
  * @param {function}         [params.sendCallWS] – Real-time WebSocket sender helper
  */
-export function useWebRTC({ localStream, callState, activeCall, currentUser, sendCallWS }) {
+export function useWebRTC({ localStream, mediaReady = false, callState, activeCall, currentUser, sendCallWS }) {
   const pcRef = useRef(null);                       // RTCPeerConnection
   const pendingCandidates = useRef([]);             // ICE candidates queued before remote SDP set
+  const pendingOfferRef = useRef(null);             // Offer queued until call is accepted/media ready
   const remoteStreamRef = useRef(new MediaStream()); // Persistent stable stream object
   const [remoteStream, setRemoteStream] = useState(remoteStreamRef.current);
   const [videoState, setVideoState] = useState('idle'); // idle | connecting | waiting | live | camera-off
@@ -107,24 +120,24 @@ export function useWebRTC({ localStream, callState, activeCall, currentUser, sen
     // Remote track received → attach to state stream
     pc.ontrack = (event) => {
       console.log('[WebRTC] Track received:', event.track.kind);
-      
+
       const stream = remoteStreamRef.current;
       // Remove old track of same kind if exists to prevent duplicates
       stream.getTracks()
         .filter(t => t.kind === event.track.kind)
         .forEach(t => stream.removeTrack(t));
-      
+
       stream.addTrack(event.track);
-      
+
       // Return a new MediaStream instance to trigger react bindings
       setRemoteStream(new MediaStream(stream.getTracks()));
 
-      const hasVideo = event.track.kind === 'video' || (pcRef.current?.getReceivers().some(r => r.track?.kind === 'video'));
+      const hasVideo = event.track.kind === 'video' || (pcRef.current?.getReceivers().some(r => r.track?.kind === 'video' && r.track.readyState === 'live'));
       if (hasVideo) setVideoState('live');
 
-      // Monitor track lifecycle
-      event.track.onmute = () => {
-        console.log(`[WebRTC] Track muted: ${event.track.kind}`);
+      // Monitor track lifecycle (do not hide video on transient network mute)
+      event.track.onended = () => {
+        console.log(`[WebRTC] Track ended: ${event.track.kind}`);
         if (event.track.kind === 'video') setVideoState('camera-off');
       };
       event.track.onunmute = () => {
@@ -136,7 +149,6 @@ export function useWebRTC({ localStream, callState, activeCall, currentUser, sen
     // ICE candidates → signal to other peer
     pc.onicecandidate = (event) => {
       if (event.candidate) {
-        console.log('[WebRTC] Local ICE Candidate generated');
         sendSignal({
           signalType: 'WEBRTC_ICE',
           candidate: event.candidate.toJSON(),
@@ -145,6 +157,7 @@ export function useWebRTC({ localStream, callState, activeCall, currentUser, sen
     };
 
     pc.onnegotiationneeded = () => {
+      if (makingOffer.current || isSettingRemoteDescription.current || pc.signalingState !== 'stable') return;
       console.log('[WebRTC] Negotiation needed triggered');
       negotiate();
     };
@@ -152,33 +165,45 @@ export function useWebRTC({ localStream, callState, activeCall, currentUser, sen
     pc.onconnectionstatechange = () => {
       const state = pc.connectionState;
       console.log('[WebRTC] Connection state:', state);
-      if (state === 'connecting') setVideoState('connecting');
+      if (state === 'connecting') setVideoState(prev => (prev === 'live' ? 'live' : 'connecting'));
       if (state === 'connected') {
         setIsReconnecting(false);
         retryCount.current = 0;
-        // Check for tracks immediately on connect
         const receivers = pc.getReceivers();
-        const hasVideo = receivers.some(r => r.track?.kind === 'video' && !r.track.muted);
-        setVideoState(hasVideo ? 'live' : 'waiting');
+        const hasVideo = remoteStreamRef.current.getVideoTracks().some(t => t.readyState === 'live')
+          || receivers.some(r => r.track?.kind === 'video' && r.track.readyState === 'live');
+        setVideoState(prev => (hasVideo ? 'live' : (prev === 'camera-off' ? 'camera-off' : 'waiting')));
         startStatsMonitor(pc);
       }
 
-      if (state === 'failed' || state === 'disconnected') {
-        if (state === 'failed') {
-          console.warn('[WebRTC] Connection failed, attempting ICE Restart...');
-          try { 
-            pc.restartIce();
-          } catch (e) { 
-            handleConnectionFailure(); 
-          }
-        } else {
+      if (state === 'failed') {
+        console.warn('[WebRTC] Connection failed, attempting ICE Restart...');
+        try {
+          pc.restartIce();
+          handleConnectionFailure();
+        } catch (e) {
           handleConnectionFailure();
         }
+      } else if (state === 'disconnected') {
+        // Brief 'disconnected' can recover on its own; only retry if it persists
+        setIsReconnecting(true);
+        setTimeout(() => {
+          if (pcRef.current === pc && pc.connectionState === 'disconnected') {
+            handleConnectionFailure();
+          }
+        }, 3000);
       }
     };
 
     pc.oniceconnectionstatechange = () => {
-      console.log('[WebRTC] ICE state:', pc.iceConnectionState);
+      const iceState = pc.iceConnectionState;
+      console.log('[WebRTC] ICE state:', iceState);
+      if (iceState === 'connected' || iceState === 'completed') {
+        setIsReconnecting(false);
+        retryCount.current = 0;
+      } else if (iceState === 'failed') {
+        try { pc.restartIce(); } catch (e) { /* ignore */ }
+      }
     };
 
     // Eagerly add existing tracks if localStream is already available
@@ -236,7 +261,7 @@ export function useWebRTC({ localStream, callState, activeCall, currentUser, sen
 
   const handleOffer = useCallback(async (offerSdp) => {
     const pc = pcRef.current || createPC();
-    
+
     try {
       const offerCollision = makingOffer.current || pc.signalingState !== 'stable';
       ignoreOffer.current = !isPolite && offerCollision;
@@ -248,7 +273,7 @@ export function useWebRTC({ localStream, callState, activeCall, currentUser, sen
 
       if (offerCollision && isPolite) {
         console.log('[WebRTC] Offer collision detected on polite peer. Rolling back...');
-        await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+        await pc.setLocalDescription({ type: 'rollback' }).catch(() => { });
       }
 
       isSettingRemoteDescription.current = true;
@@ -298,7 +323,7 @@ export function useWebRTC({ localStream, callState, activeCall, currentUser, sen
       isSettingRemoteDescription.current = true;
       await pc.setRemoteDescription(new RTCSessionDescription(answerSdp));
       isSettingRemoteDescription.current = false;
-      
+
       // Apply queued candidates
       for (const c of pendingCandidates.current) {
         await pc.addIceCandidate(new RTCIceCandidate(c)).catch(e => { });
@@ -377,7 +402,7 @@ export function useWebRTC({ localStream, callState, activeCall, currentUser, sen
       clearInterval(statsInterval.current);
       statsInterval.current = null;
     }
-    
+
     // Clear out the persistent stream
     const stream = remoteStreamRef.current;
     stream.getTracks().forEach(t => {
@@ -385,11 +410,17 @@ export function useWebRTC({ localStream, callState, activeCall, currentUser, sen
       stream.removeTrack(t);
     });
 
-    setRemoteStream(new MediaStream()); 
+    setRemoteStream(new MediaStream());
     setVideoState('idle');
     setConnectionQuality('good');
     setIsReconnecting(false);
+    setRemoteMediaState({ audio: true, video: true });
     pendingCandidates.current = [];
+    pendingOfferRef.current = null;
+    makingOffer.current = false;
+    ignoreOffer.current = false;
+    isSettingRemoteDescription.current = false;
+    processedSignals.current.clear();
     retryCount.current = 0;
   }, []);
 
@@ -398,23 +429,24 @@ export function useWebRTC({ localStream, callState, activeCall, currentUser, sen
   useEffect(() => {
     if (!currentUser?.id || !activeCall) return;
 
-    const handleIncomingSignal = (signal) => {
-      // 1. Deduplication & Target check
-      if (processedSignals.current.has(signal.id)) return;
+    const handleIncomingSignal = (signal, fromStorageQueue = false) => {
+      // 1. Deduplication & Target/Peer check
+      if (!signal?.id || processedSignals.current.has(signal.id)) return;
       if (String(signal.to) !== String(currentUser.id)) return;
+      if (signal.from && String(signal.from) !== String(activeCall.contact?.id)) return;
 
       const sigType = signal.signalType || (signal.type === 'call_webrtc_offer' ? 'WEBRTC_OFFER' :
-                     (signal.type === 'call_webrtc_answer' ? 'WEBRTC_ANSWER' :
-                     (signal.type === 'call_webrtc_ice' ? 'WEBRTC_ICE' :
-                     (signal.type === 'call_webrtc_media_state' ? 'WEBRTC_MEDIA_STATE' : null))));
+        (signal.type === 'call_webrtc_answer' ? 'WEBRTC_ANSWER' :
+          (signal.type === 'call_webrtc_ice' ? 'WEBRTC_ICE' :
+            (signal.type === 'call_webrtc_media_state' ? 'WEBRTC_MEDIA_STATE' : null))));
 
       // Filter types relevant to WebRTC negotiation
       const isWebRTC = ['WEBRTC_OFFER', 'WEBRTC_ANSWER', 'WEBRTC_ICE', 'WEBRTC_MEDIA_STATE'].includes(sigType);
       if (!isWebRTC) return;
 
-      // Ignore signals older than 30 seconds
-      const now = Date.now();
-      if (signal.timestamp && (now - signal.timestamp > 30000)) {
+      // Only apply stale-timestamp check to localStorage fallback queue (same-device clock);
+      // never drop live WebSocket signals due to cross-device clock skew.
+      if (fromStorageQueue && signal.timestamp && (Date.now() - signal.timestamp > 60000)) {
         processedSignals.current.add(signal.id);
         return;
       }
@@ -423,6 +455,13 @@ export function useWebRTC({ localStream, callState, activeCall, currentUser, sen
       console.log('[WebRTC] Signal Received:', sigType);
 
       if (sigType === 'WEBRTC_OFFER') {
+        // Queue offer until call is accepted AND local media is ready (or errored)
+        // so the first ANSWER includes local audio/video tracks for true two-way media.
+        if (callState !== 'connected' || (!mediaReady && !pcRef.current)) {
+          console.log('[WebRTC] Queuing OFFER until call is connected and media is ready');
+          pendingOfferRef.current = signal.sdp;
+          return;
+        }
         handleOffer(signal.sdp);
       } else if (sigType === 'WEBRTC_ANSWER') {
         handleAnswer(signal.sdp);
@@ -457,7 +496,7 @@ export function useWebRTC({ localStream, callState, activeCall, currentUser, sen
         const queueJSON = localStorage.getItem('garage_signal_queue');
         if (!queueJSON) return;
         const queue = JSON.parse(queueJSON);
-        queue.forEach(handleIncomingSignal);
+        queue.forEach(sig => handleIncomingSignal(sig, true));
       } catch (e) { }
     };
 
@@ -474,20 +513,44 @@ export function useWebRTC({ localStream, callState, activeCall, currentUser, sen
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('garage:webrtc_signal', handleWSEvent);
     };
-  }, [currentUser?.id, activeCall, handleOffer, handleAnswer, handleIceCandidate]);
+  }, [currentUser?.id, activeCall, callState, mediaReady, handleOffer, handleAnswer, handleIceCandidate]);
 
-  // ── Trigger WebRTC offer ──────────────────────────────────────────────────
+  // ── Trigger WebRTC offer / process queued offer once call is connected ───
   useEffect(() => {
-    const isReady = (callState === 'calling' || callState === 'connected') &&
-      activeCall?.isOutgoing &&
-      localStream &&
-      !pcRef.current;
+    if (callState !== 'connected' || !activeCall) return;
 
-    if (isReady) {
-      if (activeCall.type === 'video' && localStream.getVideoTracks().length === 0) return;
-      startCall();
+    // Outgoing caller initiates WebRTC offer once call is connected and media is ready
+    if (activeCall.isOutgoing && !pcRef.current) {
+      if (mediaReady || localStream) {
+        startCall();
+      } else {
+        const timer = setTimeout(() => {
+          if (!pcRef.current && callState === 'connected') {
+            startCall();
+          }
+        }, 1800);
+        return () => clearTimeout(timer);
+      }
     }
-  }, [callState, activeCall, localStream, startCall]);
+
+    // Receiver: process queued offer once media is ready (or after 1.8s fallback)
+    if (!activeCall.isOutgoing && pendingOfferRef.current) {
+      if (mediaReady || localStream) {
+        const offer = pendingOfferRef.current;
+        pendingOfferRef.current = null;
+        handleOffer(offer);
+      } else {
+        const timer = setTimeout(() => {
+          if (pendingOfferRef.current && callState === 'connected') {
+            const offer = pendingOfferRef.current;
+            pendingOfferRef.current = null;
+            handleOffer(offer);
+          }
+        }, 1800);
+        return () => clearTimeout(timer);
+      }
+    }
+  }, [callState, activeCall, localStream, mediaReady, startCall, handleOffer]);
 
   // ── Dynamic Track Management ──────────────────────────────────────────────
   useEffect(() => {

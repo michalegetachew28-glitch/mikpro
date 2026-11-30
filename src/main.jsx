@@ -8,6 +8,16 @@ import { OfflineProvider } from './context/OfflineContext.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import './index.css';
 
+/* ── Capture PWA Install Prompt Early ─────────────────────────────── */
+window.__deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  window.__deferredInstallPrompt = e;
+});
+window.addEventListener('appinstalled', () => {
+  window.__deferredInstallPrompt = null;
+});
+
 /* ── Register Service Worker ──────────────────────────────────────── */
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {

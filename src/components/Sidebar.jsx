@@ -80,7 +80,7 @@ const Sidebar = () => {
         { path: '/vehicles', label: t('vehicles'), icon: <Car size={20} />, roles: ['admin', 'mechanic', 'receptionist', 'manager', 'coder', 'cashier'] },
         { path: '/repairs', label: t('repairs'), icon: <Wrench size={20} />, roles: ['admin', 'mechanic', 'receptionist', 'manager', 'coder', 'cashier'] },
         { path: '/my-repairs', label: t('My Repairs'), icon: <Wrench size={20} />, roles: ['customer'] },
-        { path: '/attendance', label: t('Attendance'), icon: <ClipboardList size={20} />, roles: ['admin', 'manager', 'coder'] },
+        { path: '/attendance', label: t('Attendance'), icon: <ClipboardList size={20} />, roles: ['admin', 'manager', 'coder', 'mechanic', 'cashier', 'receptionist', 'storekeeper', 'inventoryManager'] },
         { path: '/bonus', label: t("Bonus"), icon: <Landmark size={20} />, roles: ['mechanic', 'coder'] },
       ]
     },

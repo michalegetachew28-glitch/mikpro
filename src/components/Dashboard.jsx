@@ -7,6 +7,7 @@ import {
   CheckCircle2, Clock, Trash2, CalendarClock, Package, Receipt, FileText, MessageSquare, Navigation, History, ClipboardList, Plus, Briefcase
 } from 'lucide-react';
 import { SkeletonDashboard } from './SkeletonLoader';
+import { InteractiveCommandDock, InteractiveRepairPipeline } from './DashboardInteractive';
 import './Dashboard.css';
 
 /* ─────────────────────────────────────────────
@@ -41,27 +42,6 @@ const AdminDashboard = ({ navigate, context, user }) => {
           <h1>{t('dashboard')}</h1>
           <p className="subtitle">{t('welcome')}! {t('dashboardSubtitle')}</p>
         </div>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-          {user?.garage?.displayId && (
-            <div style={{
-              display: 'flex', alignItems: 'center', gap: 6,
-              padding: '6px 14px', borderRadius: 20,
-              background: 'var(--primary-subtle, rgba(99,102,241,0.12))',
-              border: '1.5px solid var(--primary)',
-              color: 'var(--primary)', fontWeight: 700,
-              fontSize: '0.85rem', letterSpacing: '0.04em',
-              userSelect: 'all', cursor: 'text',
-            }} title="Garage ID">
-              🆔 {user.garage.displayId}
-            </div>
-          )}
-          <button className="btn-outline" onClick={() => navigate('/attendance')}>
-            <ClipboardList size={18} />{t('Take Attendance')}
-          </button>
-          <button className="btn-primary" onClick={() => navigate('/repairs')}>
-            <Wrench size={18} />{t('newRepairOrder')}
-          </button>
-        </div>
       </div>
 
       <div className="stats-grid">
@@ -80,37 +60,14 @@ const AdminDashboard = ({ navigate, context, user }) => {
       </div>
 
       <div className="dashboard-content-grid">
-        <div className="content-card">
-          <div className="card-header">
-            <h3>{t('recentRepairs')}</h3>
-            <button className="btn-text" onClick={() => navigate('/repairs')}>{t('viewAll')}</button>
-          </div>
-          <div className="table-responsive">
-            <table className="modern-table">
-              <thead><tr><th>{t('vehicle')}</th><th>{t('customer')}</th><th>{t('dateIn')}</th><th>{t('status')}</th></tr></thead>
-              <tbody>
-                {[...(repairs || [])].reverse().slice(0, 5).map(repair => {
-                  const vehicle = repair.vehicle || (vehicles || []).find(v => v.id === repair.vehicleId);
-                  const customer = vehicle?.customer || (customers || []).find(c => c.id === vehicle?.customerId);
-                  const statusMap = {
-                    'pending': { icon: <Clock size={14} />, cls: 'status-pending' },
-                    'in-progress': { icon: <Wrench size={14} />, cls: 'status-progress' },
-                    'completed': { icon: <CheckCircle2 size={14} />, cls: 'status-completed' },
-                  };
-                  const s = statusMap[repair.status] || statusMap['pending'];
-                  return (
-                    <tr key={repair.id} className="clickable-row" onClick={() => navigate('/repairs')}>
-                      <td><div className="td-content"><Car size={16} className="td-icon" />{vehicle ? `${vehicle.year} ${vehicle.make} ${vehicle.model}` : t('Unknown')}</div></td>
-                      <td>{customer?.name || t('Unknown')}</td>
-                      <td>{formatDate(repair.dateIn)}</td>
-                      <td><span className={`status-badge ${s.cls}`}>{s.icon}{t(repair.status)}</span></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <InteractiveRepairPipeline
+          repairs={repairs || []}
+          vehicles={vehicles || []}
+          customers={customers || []}
+          navigate={navigate}
+          context={context}
+          canUpdateStatus={true}
+        />
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
 
@@ -257,50 +214,15 @@ const MechanicDashboard = ({ navigate, context, user }) => {
           </div>
         </div>
 
-        <div className="content-card">
-          <div className="card-header">
-            <h3>{t("Assigned Jobs")}</h3>
-            <button className="btn-text" onClick={() => navigate('/repairs')}>{t('viewAll')}</button>
-          </div>
-          <div className="table-responsive">
-            <table className="modern-table">
-              <thead><tr><th>{t('vehicle')}</th><th>{t('customer')}</th><th>{t('status')}</th><th>{t('actions')}</th></tr></thead>
-              <tbody>
-                  {[...(myRepairs || [])].reverse().filter(r => r.status !== 'completed').slice(0, 5).map(repair => {
-                    const vehicle = repair.vehicle || (vehicles || []).find(v => v.id === repair.vehicleId);
-                    const customer = vehicle?.customer || (customers || []).find(c => c.id === vehicle?.customerId);
-                    const statusMap = {
-                      'pending': { icon: <Clock size={14} />, cls: 'status-pending' },
-                      'assigned': { icon: <Clock size={14} />, cls: 'status-pending' },
-                      'in-progress': { icon: <Wrench size={14} />, cls: 'status-progress' },
-                    };
-                    const s = statusMap[repair.status] || statusMap['pending'];
-                    return (
-                      <tr key={repair.id} className="clickable-row">
-                        <td onClick={() => navigate('/repairs')}><div className="td-content">{vehicle ? `${vehicle.make} ${vehicle.model}` : '—'}</div></td>
-                        <td onClick={() => navigate('/repairs')}>{customer?.name || '—'}</td>
-                        <td onClick={() => navigate('/repairs')}><span className={`status-badge ${s.cls}`}>{s.icon} {t(repair.status === 'in-progress' ? 'inProgress' : repair.status)}</span></td>
-                        <td>
-                          {repair.status === 'pending' || repair.status === 'assigned' ? (
-                            <button
-                              className="btn-primary-small"
-                              style={{ padding: '4px 12px', fontSize: '0.75rem' }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                context.updateItem('repairs', repair.id, { assignmentStatus: 'accepted', status: 'in-progress' });
-                              }}
-                            >
-                              {t('acceptJob')}
-                            </button>
-                          ) : '—'}
-                        </td>
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <InteractiveRepairPipeline
+          repairs={myRepairs || []}
+          vehicles={vehicles || []}
+          customers={customers || []}
+          navigate={navigate}
+          context={context}
+          canUpdateStatus={true}
+          title={t('Assigned Jobs')}
+        />
       </div>
     </div>
   );
@@ -453,6 +375,18 @@ const CustomerDashboard = ({ navigate, context, user }) => {
           </div>
         </div>
       </div>
+
+      <div style={{ marginTop: 24 }}>
+        <InteractiveRepairPipeline
+          repairs={myRepairs || []}
+          vehicles={myVehicles || []}
+          customers={customers || []}
+          navigate={navigate}
+          context={context}
+          canUpdateStatus={false}
+          title={t('Active Repairs')}
+        />
+      </div>
     </div>
   );
 };
@@ -477,7 +411,7 @@ const ReceptionistDashboard = ({ navigate, context, user }) => {
           <h1>{t("Reception Desk")}</h1>
           <p className="subtitle">{t('welcome')}, {user.name}!</p>
         </div>
-        <div style={{ display: 'flex', gap: 12 }}>
+        <div className="dashboard-header-actions" style={{ display: 'flex', gap: 12 }}>
           <button className="btn-primary" onClick={() => navigate('/appointments')}>
             <CalendarClock size={18} /> {t("New Appointment")}
           </button>
@@ -782,37 +716,14 @@ const ManagerDashboard = ({ navigate, context, user }) => {
       </div>
 
       <div className="dashboard-content-grid">
-        <div className="content-card">
-          <div className="card-header">
-            <h3>{t('recentRepairs')}</h3>
-            <button className="btn-text" onClick={() => navigate('/repairs')}>{t('viewAll')}</button>
-          </div>
-          <div className="table-responsive">
-            <table className="modern-table">
-              <thead><tr><th>{t('vehicle')}</th><th>{t('customer')}</th><th>{t('dateIn')}</th><th>{t('status')}</th></tr></thead>
-              <tbody>
-                {[...(repairs || [])].reverse().slice(0, 5).map(repair => {
-                  const vehicle = repair.vehicle || (context.vehicles || []).find(v => v.id === repair.vehicleId);
-                  const customer = vehicle?.customer || (customers || []).find(c => c.id === vehicle?.customerId);
-                  const statusMap = {
-                    'pending': { icon: <Clock size={14} />, cls: 'status-pending' },
-                    'in-progress': { icon: <Wrench size={14} />, cls: 'status-progress' },
-                    'completed': { icon: <CheckCircle2 size={14} />, cls: 'status-completed' },
-                  };
-                  const s = statusMap[repair.status] || statusMap['pending'];
-                  return (
-                    <tr key={repair.id} className="clickable-row" onClick={() => navigate('/repairs')}>
-                      <td><div className="td-content"><Car size={16} className="td-icon" />{vehicle ? `${vehicle.year} ${vehicle.make} ${vehicle.model}` : t('Unknown')}</div></td>
-                      <td>{customer?.name || t('Unknown')}</td>
-                      <td>{formatDate(repair.dateIn)}</td>
-                      <td><span className={`status-badge ${s.cls}`}>{s.icon}{t(repair.status)}</span></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <InteractiveRepairPipeline
+          repairs={repairs || []}
+          vehicles={context.vehicles || []}
+          customers={customers || []}
+          navigate={navigate}
+          context={context}
+          canUpdateStatus={true}
+        />
 
         <div className="content-card">
           <div className="card-header">
@@ -883,7 +794,17 @@ const Dashboard = () => {
     coder: <AdminDashboard navigate={navigate} context={context} />
   };
 
-  return dashboards[currentUser.role] || dashboards.admin;
+  return (
+    <>
+      <InteractiveCommandDock
+        role={currentUser.role}
+        navigate={navigate}
+        context={context}
+        user={currentUser}
+      />
+      {dashboards[currentUser.role] || dashboards.admin}
+    </>
+  );
 };
 
 export default Dashboard;

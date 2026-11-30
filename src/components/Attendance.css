@@ -879,3 +879,350 @@
     grid-template-columns: repeat(3, 1fr);
   }
 }
+
+
+/* ── ADVANCED BIOMETRIC & GPS ATTENDANCE EXTENSIONS ── */
+
+.att-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.att-tag-pro {
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 6px;
+  letter-spacing: 0.05em;
+}
+
+.att-header-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* 7 Counter Stat Row */
+.att-stats-row-7 {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+@media (max-width: 1200px) {
+  .att-stats-row-7 {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .att-stats-row-7 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.att-stat-metric {
+  background: var(--card-bg, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.02);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.att-stat-metric .metric-val {
+  font-size: 1.7rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.att-stat-metric .metric-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary, #64748b);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.att-stat-metric.total .metric-val { color: #6366f1; }
+.att-stat-metric.present .metric-val { color: #16a34a; }
+.att-stat-metric.absent .metric-val { color: #dc2626; }
+.att-stat-metric.late .metric-val { color: #d97706; }
+.att-stat-metric.working .metric-val { color: #0284c7; }
+.att-stat-metric.clockedout .metric-val { color: #475569; }
+.att-stat-metric.pending .metric-val { color: #ea580c; }
+
+/* Filter Bar */
+.att-filters-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.att-filter-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
+.att-date-input-wrap, .att-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--card-bg, #ffffff);
+  border: 1px solid var(--border, #cbd5e1);
+  border-radius: 8px;
+  padding: 7px 12px;
+  color: var(--text-secondary, #64748b);
+}
+
+.att-date-input-wrap input, .att-search-wrap input {
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 0.88rem;
+  color: var(--text-primary, #1e293b);
+}
+
+/* Employee Cell in Table */
+.att-emp-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.att-emp-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #6366f118;
+  color: #6366f1;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+
+.att-emp-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.att-emp-name {
+  display: block;
+  font-size: 0.9rem;
+  color: var(--text-primary, #1e293b);
+}
+
+.att-emp-id {
+  font-size: 0.75rem;
+  color: var(--text-secondary, #64748b);
+}
+
+.att-dept-tag {
+  display: inline-block;
+  padding: 3px 8px;
+  background: var(--bg-surface, #f1f5f9);
+  color: var(--text-secondary, #475569);
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.att-status-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.att-status-badge.present { background: #dcfce7; color: #15803d; }
+.att-status-badge.absent { background: #fee2e2; color: #b91c1c; }
+.att-status-badge.late { background: #fef3c7; color: #b45309; }
+.att-status-badge.half-day { background: #ffedd5; color: #c2410c; }
+.att-status-badge.leave { background: #ede9fe; color: #6d28d9; }
+.att-status-badge.excused { background: #e0f2fe; color: #0369a1; }
+
+.att-time-cell {
+  display: flex;
+  flex-direction: column;
+}
+
+.att-late-badge {
+  font-size: 0.7rem;
+  color: #d97706;
+  font-weight: 700;
+}
+
+.att-live-dot {
+  font-size: 0.78rem;
+  color: #0284c7;
+  font-weight: 700;
+}
+
+.att-dim {
+  color: #94a3b8;
+  font-size: 0.85rem;
+}
+
+/* GPS & Face Badges */
+.att-gps-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.att-gps-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  width: fit-content;
+}
+
+.att-gps-pill.inside {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.att-gps-pill.outside {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.att-face-verified {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #16a34a;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.att-face-enrolled {
+  color: #6366f1;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.att-face-missing {
+  color: #94a3b8;
+  font-size: 0.78rem;
+}
+
+.att-review-pending {
+  display: inline-block;
+  padding: 3px 8px;
+  background: #ffedd5;
+  color: #c2410c;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.att-review-rejected {
+  display: inline-block;
+  padding: 3px 8px;
+  background: #fee2e2;
+  color: #b91c1c;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.att-review-ok {
+  color: #16a34a;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+/* Row Actions */
+.att-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.att-btn-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--bg-surface, #f8fafc);
+  color: var(--text-primary, #334155);
+  transition: all 0.2s;
+}
+
+.att-btn-action.review {
+  background: #ffedd5;
+  border-color: #fdba74;
+  color: #c2410c;
+}
+
+.att-btn-action:hover {
+  border-color: #6366f1;
+  color: #6366f1;
+}
+
+/* Audit Notice & Review Summary */
+.att-audit-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: rgba(99, 102, 241, 0.08);
+  border: 1px solid rgba(99, 102, 241, 0.2);
+  border-radius: 8px;
+  color: #4f46e5;
+  font-size: 0.8rem;
+  margin-bottom: 14px;
+}
+
+.att-review-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  background: var(--bg-surface, #f8fafc);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 10px;
+  font-size: 0.85rem;
+}
+
+.att-btn-danger {
+  padding: 8px 16px;
+  background: #dc2626;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}

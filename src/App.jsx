@@ -29,6 +29,7 @@ import AttendanceLayout from './components/AttendanceLayout';
 import AttendanceHistory from './components/AttendanceHistory';
 import AttendanceReports from './components/AttendanceReports';
 import AttendanceEmployeeSummary from './components/AttendanceEmployeeSummary';
+import GarageLocationSettings from './components/GarageLocationSettings';
 import Salary from './components/Salary';
 import Messaging from './components/Messaging';
 import Profile from './components/Profile';
@@ -117,7 +118,8 @@ function App() {
           <Route path="vehicles"     element={<ProtectedRoute allowedRoles={['admin', 'mechanic', 'receptionist', 'manager', 'coder']}><Vehicles /></ProtectedRoute>} />
           <Route path="repairs"      element={<ProtectedRoute allowedRoles={['admin', 'mechanic', 'receptionist', 'manager', 'coder', 'cashier']}><Repairs /></ProtectedRoute>} />
           <Route path="my-repairs"   element={<ProtectedRoute allowedRoles={['customer']}><CustomerRepairs /></ProtectedRoute>} />
-          <Route path="attendance" element={<ProtectedRoute allowedRoles={['admin', 'manager', 'coder']}><Attendance /></ProtectedRoute>} />
+          <Route path="attendance" element={<ProtectedRoute allowedRoles={['admin', 'manager', 'coder', 'mechanic', 'cashier', 'receptionist', 'storekeeper', 'inventoryManager']}><Attendance /></ProtectedRoute>} />
+          <Route path="settings/garage-location" element={<ProtectedRoute allowedRoles={['admin', 'coder']}><GarageLocationSettings /></ProtectedRoute>} />
           <Route path="inventory"    element={<ProtectedRoute allowedRoles={['admin', 'storekeeper', 'mechanic', 'inventoryManager', 'manager', 'coder']}><Inventory /></ProtectedRoute>} />
           <Route path="material-requests" element={<ProtectedRoute allowedRoles={['admin', 'storekeeper', 'inventoryManager', 'manager', 'mechanic', 'coder']}><MaterialRequests /></ProtectedRoute>} />
           <Route path="customers"    element={<ProtectedRoute allowedRoles={['admin', 'receptionist', 'manager', 'cashier', 'coder']}><Customers /></ProtectedRoute>} />

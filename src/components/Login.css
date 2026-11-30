@@ -138,6 +138,29 @@
   .lp-logo-text { font-size: 1.75rem; }
 }
 
+/* Header back button */
+.lp-header-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 11px;
+  border-radius: 20px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.07);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.2s, transform 0.2s;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.lp-header-back-btn:hover {
+  background: rgba(255,255,255,0.14);
+  transform: translateX(-1px);
+}
+
 /* Language toggle */
 .lp-lang-btn {
   display: flex;
@@ -423,6 +446,10 @@ select.lp-input option { background: #1a1a2e; color: #fff; }
   min-height: 52px;
   padding: 14px 16px;
   margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   background: var(--primary, #4361ee);
   color: #fff;
   border: none;

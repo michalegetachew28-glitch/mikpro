@@ -391,7 +391,6 @@ export const AuthProvider = ({ children }) => {
 
   // ── API-backed login (async, returns Promise) ─────────────────────────────
   const loginAsync = useCallback(async (identifier, password) => {
-    setAuthLoading(true);
     try {
       // Special case: Coder (platform owner) — handled by backend but also works offline
       if (isApiMode) {
@@ -425,8 +424,8 @@ export const AuthProvider = ({ children }) => {
       }
       // Offline-only mode (API explicitly disabled)
       return login(identifier, password);
-    } finally {
-      setAuthLoading(false);
+    } catch (err) {
+      return { success: false, message: err.message || 'Login failed. Please try again.' };
     }
   }, [isApiMode, login]);
 
@@ -526,7 +525,6 @@ export const AuthProvider = ({ children }) => {
 
   // ── API-backed register (async) ──────────────────────────────────────────
   const registerAsync = useCallback(async (name, email, phone, password, role, garageName, address = null, garageId = null) => {
-    setAuthLoading(true);
     try {
       const data = await api.register({ name, email, phone, password, role, garageName, address, garageId });
       const enriched = enrichUser(data.user);
@@ -536,8 +534,6 @@ export const AuthProvider = ({ children }) => {
       return { success: true, user: enriched };
     } catch (err) {
       return { success: false, message: err.message };
-    } finally {
-      setAuthLoading(false);
     }
   }, []);
 

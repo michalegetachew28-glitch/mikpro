@@ -1,6 +1,6 @@
 {
-  "name": "GarageSys Management",
-  "short_name": "GarageSys",
+  "name": "MechPro Management",
+  "short_name": "MechPro",
   "description": "Modern & Powerful Platform for Garage Management",
   "start_url": "/",
   "display": "standalone",

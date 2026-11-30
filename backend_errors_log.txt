@@ -1,0 +1,274 @@
+2026-11-29T19:39:29.860Z [POST /staff] PrismaClientKnownRequestError: 
+Invalid `tx.staff.create()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\staff.js:88:36
+
+  85 });
+  86 
+  87 // 2. Create Staff record
+→ 88 const staff = await tx.staff.create(
+Transaction API error: Transaction not found. Transaction ID is invalid, refers to an old closed transaction Prisma doesn't have information about anymore, or was obtained before disconnecting.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\staff.js:88:21
+    at async Proxy._transactionWithCallback (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:8000)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\staff.js:69:20
+2026-11-29T19:46:28.962Z [GET /attendances/today-status] PrismaClientKnownRequestError: 
+Invalid `prisma.employee.create()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:42
+
+  394 if (user) {
+  395   const count = await prisma.employee.count({ where: { garageId: gId } });
+  396   const employeeNumber = `EMP-${gId.slice(-4).toUpperCase()}-${String(count + 1).padStart(4, '0')}`;
+→ 397   employee = await prisma.employee.create(
+The table `public.FaceEnrollment` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:20
+2026-11-29T19:46:54.930Z [GET /attendances/today-status] PrismaClientKnownRequestError: 
+Invalid `prisma.employee.create()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:42
+
+  394 if (user) {
+  395   const count = await prisma.employee.count({ where: { garageId: gId } });
+  396   const employeeNumber = `EMP-${gId.slice(-4).toUpperCase()}-${String(count + 1).padStart(4, '0')}`;
+→ 397   employee = await prisma.employee.create(
+The table `public.FaceEnrollment` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:20
+2026-11-29T19:52:18.609Z [GET /attendances/today-status] PrismaClientKnownRequestError: 
+Invalid `prisma.employee.create()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:42
+
+  394 if (user) {
+  395   const count = await prisma.employee.count({ where: { garageId: gId } });
+  396   const employeeNumber = `EMP-${gId.slice(-4).toUpperCase()}-${String(count + 1).padStart(4, '0')}`;
+→ 397   employee = await prisma.employee.create(
+The table `public.FaceEnrollment` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:20
+2026-11-29T19:52:36.464Z [GET /attendances/today-status] PrismaClientKnownRequestError: 
+Invalid `prisma.employee.create()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:42
+
+  394 if (user) {
+  395   const count = await prisma.employee.count({ where: { garageId: gId } });
+  396   const employeeNumber = `EMP-${gId.slice(-4).toUpperCase()}-${String(count + 1).padStart(4, '0')}`;
+→ 397   employee = await prisma.employee.create(
+The table `public.FaceEnrollment` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:20
+2026-11-29T19:52:37.911Z [GET /attendances/today-status] PrismaClientKnownRequestError: 
+Invalid `prisma.employee.create()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:42
+
+  394 if (user) {
+  395   const count = await prisma.employee.count({ where: { garageId: gId } });
+  396   const employeeNumber = `EMP-${gId.slice(-4).toUpperCase()}-${String(count + 1).padStart(4, '0')}`;
+→ 397   employee = await prisma.employee.create(
+The table `public.FaceEnrollment` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:20
+2026-11-29T19:52:49.182Z [GET /attendances/today-status] PrismaClientKnownRequestError: 
+Invalid `prisma.employee.create()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:42
+
+  394 if (user) {
+  395   const count = await prisma.employee.count({ where: { garageId: gId } });
+  396   const employeeNumber = `EMP-${gId.slice(-4).toUpperCase()}-${String(count + 1).padStart(4, '0')}`;
+→ 397   employee = await prisma.employee.create(
+The table `public.FaceEnrollment` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:20
+2026-11-29T20:01:46.723Z [GET /attendances/today-status] PrismaClientKnownRequestError: 
+Invalid `prisma.employee.create()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:42
+
+  394 if (user) {
+  395   const count = await prisma.employee.count({ where: { garageId: gId } });
+  396   const employeeNumber = `EMP-${gId.slice(-4).toUpperCase()}-${String(count + 1).padStart(4, '0')}`;
+→ 397   employee = await prisma.employee.create(
+The table `public.FaceEnrollment` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:20
+2026-11-29T20:02:09.525Z [GET /attendances/today-status] PrismaClientKnownRequestError: 
+Invalid `prisma.employee.create()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:42
+
+  394 if (user) {
+  395   const count = await prisma.employee.count({ where: { garageId: gId } });
+  396   const employeeNumber = `EMP-${gId.slice(-4).toUpperCase()}-${String(count + 1).padStart(4, '0')}`;
+→ 397   employee = await prisma.employee.create(
+The table `public.FaceEnrollment` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:20
+2026-11-29T20:03:49.497Z [GET /material-requests] PrismaClientKnownRequestError: 
+Invalid `prisma.materialRequest.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\materialRequests.js:17:51
+
+  14   whereClause.mechanicId = req.user.id;
+  15 }
+  16 
+→ 17 const requests = await prisma.materialRequest.findMany(
+Timed out fetching a new connection from the connection pool. More info: http://pris.ly/d/connection-pool (Current connection pool timeout: 30, connection limit: 9)
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\materialRequests.js:17:22
+2026-11-29T20:07:15.810Z [GET /attendances/today-status] PrismaClientKnownRequestError: 
+Invalid `prisma.employee.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:385:40
+
+  382 }
+  383 
+  384 if (!employee) {
+→ 385   employee = await prisma.employee.findFirst(
+Can't reach database server at `aws-0-eu-west-1.pooler.supabase.com:6543`
+
+Please make sure your database server is running at `aws-0-eu-west-1.pooler.supabase.com:6543`.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:385:18
+2026-11-29T20:07:34.497Z [GET /material-requests] PrismaClientKnownRequestError: 
+Invalid `prisma.materialRequest.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\materialRequests.js:17:51
+
+  14   whereClause.mechanicId = req.user.id;
+  15 }
+  16 
+→ 17 const requests = await prisma.materialRequest.findMany(
+Can't reach database server at `aws-0-eu-west-1.pooler.supabase.com:6543`
+
+Please make sure your database server is running at `aws-0-eu-west-1.pooler.supabase.com:6543`.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\materialRequests.js:17:22
+2026-11-29T20:07:36.058Z [GET /attendances/today-status] PrismaClientKnownRequestError: 
+Invalid `prisma.employee.create()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:42
+
+  394 if (user) {
+  395   const count = await prisma.employee.count({ where: { garageId: gId } });
+  396   const employeeNumber = `EMP-${gId.slice(-4).toUpperCase()}-${String(count + 1).padStart(4, '0')}`;
+→ 397   employee = await prisma.employee.create(
+The table `public.FaceEnrollment` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:20
+2026-11-29T20:09:35.670Z [GET /repairs] PrismaClientKnownRequestError: 
+Invalid `prisma.invoice.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\repairs.js:123:43
+
+  120   orderBy: { entryDate: 'desc' }
+  121 });
+  122 
+→ 123 const invoices = await prisma.invoice.findMany(
+Server has closed the connection.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\repairs.js:123:22
+2026-11-29T20:33:54.491Z [GET /staff] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\staff.js:23:37
+
+  20 // GET /api/staff - Get all staff for the garage
+  21 router.get('/', authenticate, async (req, res) => {
+  22   try {
+→ 23     const users = await prisma.user.findMany(
+Timed out fetching a new connection from the connection pool. More info: http://pris.ly/d/connection-pool (Current connection pool timeout: 30, connection limit: 9)
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\staff.js:23:19
+2026-11-29T20:42:44.897Z [GET /repairs] PrismaClientKnownRequestError: 
+Invalid `prisma.invoice.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\repairs.js:123:43
+
+  120   orderBy: { entryDate: 'desc' }
+  121 });
+  122 
+→ 123 const invoices = await prisma.invoice.findMany(
+Server has closed the connection.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\repairs.js:123:22
+2026-11-29T21:08:57.269Z [GET /trackers/active] PrismaClientKnownRequestError: 
+Invalid `prisma.tracker.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\trackers.js:28:43
+
+  25   return res.status(403).json({ error: 'Access denied: Unknown role' });
+  26 }
+  27 
+→ 28 const trackers = await prisma.tracker.findMany(
+Can't reach database server at `aws-0-eu-west-1.pooler.supabase.com:6543`
+
+Please make sure your database server is running at `aws-0-eu-west-1.pooler.supabase.com:6543`.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\trackers.js:28:22
+2026-11-29T21:44:56.242Z [GET /attendances/today-status] PrismaClientKnownRequestError: 
+Invalid `prisma.employee.create()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:42
+
+  394 if (user) {
+  395   const count = await prisma.employee.count({ where: { garageId: gId } });
+  396   const employeeNumber = `EMP-${gId.slice(-4).toUpperCase()}-${String(count + 1).padStart(4, '0')}`;
+→ 397   employee = await prisma.employee.create(
+The table `public.FaceEnrollment` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:20
+2026-11-29T21:45:14.779Z [GET /attendances/today-status] PrismaClientKnownRequestError: 
+Invalid `prisma.employee.create()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:42
+
+  394 if (user) {
+  395   const count = await prisma.employee.count({ where: { garageId: gId } });
+  396   const employeeNumber = `EMP-${gId.slice(-4).toUpperCase()}-${String(count + 1).padStart(4, '0')}`;
+→ 397   employee = await prisma.employee.create(
+The table `public.FaceEnrollment` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:397:20

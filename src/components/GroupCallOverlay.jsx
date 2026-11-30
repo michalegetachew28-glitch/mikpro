@@ -6,7 +6,7 @@ import { useGroupWebRTC } from '../hooks/useGroupWebRTC';
 import './GroupCallOverlay.css';
 
 const GroupCallOverlay = ({ groupId }) => {
-  const { groupCalls, leaveGroupCall, activeCall, callState } = useAppContext();
+  const { groupCalls, leaveGroupCall, activeCall, callState, sendCallWS } = useAppContext();
   const { currentUser } = useAuth();
   const [localStream, setLocalStream] = useState(null);
   const [isMuted, setIsMuted] = useState(false);
@@ -18,18 +18,26 @@ const GroupCallOverlay = ({ groupId }) => {
     localStream,
     groupId,
     currentUser,
-    activeGroupCall: call
+    activeGroupCall: call,
+    sendCallWS
   });
 
   const localVideoRef = useRef(null);
+  const localStreamRef = useRef(null);
 
   useEffect(() => {
+    let active = true;
     const startMedia = async () => {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: activeCall?.type === 'video',
+          video: activeCall?.type === 'video' ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } : false,
           audio: true
         });
+        if (!active) {
+          stream.getTracks().forEach(t => t.stop());
+          return;
+        }
+        localStreamRef.current = stream;
         setLocalStream(stream);
         if (localVideoRef.current) localVideoRef.current.srcObject = stream;
       } catch (err) {
@@ -38,7 +46,8 @@ const GroupCallOverlay = ({ groupId }) => {
     };
     startMedia();
     return () => {
-      localStream?.getTracks().forEach(t => t.stop());
+      active = false;
+      localStreamRef.current?.getTracks().forEach(t => t.stop());
     };
   }, []);
 

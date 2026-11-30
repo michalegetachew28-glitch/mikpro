@@ -106,10 +106,27 @@ module.exports = function(server) {
     }
   }
 
+  // ── Heartbeat (keep mobile/proxy connections alive & prune dead sockets) ─
+  const heartbeatInterval = setInterval(() => {
+    wss.clients.forEach((ws) => {
+      if (ws.isAlive === false) {
+        return ws.terminate();
+      }
+      ws.isAlive = false;
+      try { ws.ping(); } catch (e) { /* ignore */ }
+    });
+  }, 25000);
+
+  wss.on('close', () => {
+    clearInterval(heartbeatInterval);
+  });
+
   // ── Connection handler ────────────────────────────────────────────────────
   wss.on('connection', (ws, req, user) => {
     console.log(`[WS] Connected: ${user.name} (${user.role}) - ID: ${user.id}`);
     ws.user = user;
+    ws.isAlive = true;
+    ws.on('pong', () => { ws.isAlive = true; });
     addUserSocket(ws, user.id);
 
     // Auto-subscribe admins/managers to their garage room so they receive all updates
@@ -127,15 +144,28 @@ module.exports = function(server) {
     }));
 
     ws.on('message', async (message) => {
+      ws.isAlive = true;
       try {
         const payload = JSON.parse(message);
         const { type } = payload;
+
+        if (type === 'ping') {
+          ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
+          return;
+        }
 
         // ── Real-Time Call Signaling Handlers ────────────────────────────
         if (type === 'call_invite') {
           const { to, callType, callId, fromName, fromPic } = payload;
           const targetKey = String(to);
           const callerKey = String(user.id);
+
+          // Prune stale 'calling' sessions older than 65 seconds
+          const existingTargetCall = activeCalls.get(targetKey);
+          if (existingTargetCall && existingTargetCall.state === 'calling' && (Date.now() - existingTargetCall.createdAt > 65000)) {
+            activeCalls.delete(existingTargetCall.callerId);
+            activeCalls.delete(existingTargetCall.receiverId);
+          }
 
           // Check if target is busy in another active call
           if (activeCalls.has(targetKey)) {
@@ -152,12 +182,12 @@ module.exports = function(server) {
           }
 
           // Register call session
-          const session = { callId, callerId: callerKey, receiverId: targetKey, callType, state: 'calling' };
+          const session = { callId, callerId: callerKey, receiverId: targetKey, callType, state: 'calling', createdAt: Date.now() };
           activeCalls.set(callerKey, session);
           activeCalls.set(targetKey, session);
 
           console.log(`[WS Call] Invite from ${callerKey} to ${targetKey} (${callType})`);
-          sendToUser(targetKey, {
+          const delivered = sendToUser(targetKey, {
             type: 'call_invite',
             signalType: 'CALL_INITIATED',
             callId,
@@ -168,6 +198,15 @@ module.exports = function(server) {
             to,
             timestamp: Date.now()
           });
+          if (!delivered) {
+            ws.send(JSON.stringify({
+              type: 'call_user_offline',
+              callId,
+              to: user.id,
+              from: to,
+              timestamp: Date.now()
+            }));
+          }
         }
 
         else if (type === 'call_delivered') {
@@ -305,6 +344,44 @@ module.exports = function(server) {
           });
         }
 
+        // ── Direct Message relay (real-time push to recipient) ──────────
+        // Note: messages are PERSISTED via the REST API (POST /api/messages).
+        // The WS only carries the real-time notification so the recipient's
+        // UI updates instantly without polling.
+        else if (type === 'message_delivered') {
+          // Recipient acknowledges receipt — update sender's UI
+          const { to, messageId } = payload;
+          sendToUser(to, {
+            type: 'message_status_update',
+            messageId,
+            status: 'delivered',
+            from: user.id,
+            timestamp: Date.now()
+          });
+        }
+
+        else if (type === 'messages_read') {
+          // Recipient opened chat — notify sender of bulk read
+          const { to, byUserId, count } = payload;
+          sendToUser(to, {
+            type: 'messages_read',
+            byUserId: byUserId || user.id,
+            count,
+            from: user.id,
+            timestamp: Date.now()
+          });
+        }
+
+        else if (type === 'typing_start' || type === 'typing_stop') {
+          const { to } = payload;
+          sendToUser(to, {
+            type,
+            from: user.id,
+            fromName: user.name,
+            timestamp: Date.now()
+          });
+        }
+
         // ── Subscribe to a specific tracker ─────────────────────────────
         else if (type === 'subscribe_tracker') {
           const { trackerId } = payload;
@@ -393,9 +470,10 @@ module.exports = function(server) {
       removeUserSocket(ws, user.id);
       leaveGarageRoom(ws);
 
-      // Clean up active calls on disconnect
+      // Clean up active calls only if the user has no remaining open sockets
       const userKey = String(user.id);
-      if (activeCalls.has(userKey)) {
+      const remainingSockets = userSockets.get(userKey)?.size || 0;
+      if (remainingSockets === 0 && activeCalls.has(userKey)) {
         const session = activeCalls.get(userKey);
         activeCalls.delete(userKey);
         const peerId = session.callerId === userKey ? session.receiverId : session.callerId;
@@ -472,5 +550,8 @@ module.exports = function(server) {
   server.broadcastNewTracker = (tracker) => {
     broadcastNewTracker(tracker);
   };
+
+  // Expose sendToUser so REST routes (e.g. messages.js) can push to specific users
+  server.sendToUser = sendToUser;
 };
 

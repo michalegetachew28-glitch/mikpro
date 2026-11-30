@@ -1,7 +1,12 @@
 // Normalize API_BASE URL so it always ends cleanly with /api (without double slashes)
 const getApiBase = () => {
   let url = (import.meta.env.VITE_API_URL || '').trim();
-  if (!url) return 'http://localhost:5000/api';
+  if (!url) {
+    if (typeof window !== 'undefined' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+      return `${window.location.protocol}//${window.location.hostname}:5000/api`;
+    }
+    return 'http://localhost:5000/api';
+  }
   // Remove trailing slash
   url = url.replace(/\/+$/, '');
   // If the user provided backend host without /api suffix, append /api
@@ -32,7 +37,7 @@ const request = async (method, path, body = null, options = {}) => {
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 30000); // 30-second timeout
+    const timeoutId = setTimeout(() => controller.abort(new Error('Request timed out. Please check your connection and try again.')), 45000);
 
     let res;
     try {
@@ -42,6 +47,11 @@ const request = async (method, path, body = null, options = {}) => {
         body: body ? JSON.stringify(body) : undefined,
         signal: controller.signal
       });
+    } catch (fetchErr) {
+      if (fetchErr?.name === 'AbortError' || controller.signal.aborted) {
+        throw new Error('Request timed out. Please check your connection and try again.');
+      }
+      throw fetchErr;
     } finally {
       clearTimeout(timeoutId);
     }
@@ -72,8 +82,8 @@ export const api = {
     onRequestEnd = endCb;
   },
   // AUTH
-  register: (payload) => request('POST', '/auth/register', payload),
-  login: (payload) => request('POST', '/auth/login', payload),
+  register: (payload) => request('POST', '/auth/register', payload, { silent: true }),
+  login: (payload) => request('POST', '/auth/login', payload, { silent: true }),
   getMe: () => request('GET', '/auth/me'),
   getActiveGarages: () => request('GET', '/auth/garages'),
 
@@ -169,6 +179,21 @@ export const api = {
   updateAttendance: (id, data) => request('PUT', `/attendances/${id}`, data),
   deleteAttendance: (id) => request('DELETE', `/attendances/${id}`),
 
+  // ADVANCED BIOMETRIC & GPS ATTENDANCE
+  getAttendanceSettings: () => request('GET', '/attendances/settings'),
+  updateAttendanceSettings: (data) => request('PATCH', '/attendances/settings', data),
+  getAttendanceTodayStatus: (employeeId) => request('GET', `/attendances/today-status${employeeId ? `?employeeId=${employeeId}` : ''}`),
+  clockInAttendance: (data) => request('POST', '/attendances/clock-in', data),
+  clockOutAttendance: (data) => request('POST', '/attendances/clock-out', data),
+  enrollFaceBiometrics: (data) => request('POST', '/attendances/face/enroll', data),
+  getFaceEnrollmentStatus: (employeeId) => request('GET', `/attendances/face/status/${employeeId}`),
+  getFaceDescriptor: (employeeId) => request('GET', `/attendances/face/descriptor/${employeeId}`),
+  deleteFaceEnrollment: (employeeId) => request('DELETE', `/attendances/face/${employeeId}`),
+  getAdminLiveAttendance: (date) => request('GET', `/attendances/admin/live${date ? `?date=${date}` : ''}`),
+  getAttendanceMapData: (date) => request('GET', `/attendances/map-data${date ? `?date=${date}` : ''}`),
+  reviewAttendanceRecord: (id, data) => request('PUT', `/attendances/${id}/review`, data),
+  adjustAttendanceRecord: (id, data) => request('PUT', `/attendances/${id}/adjust`, data),
+
   // LEAVE REQUESTS
   getLeaveRequests: (params = {}) => request('GET', `/leave-requests?${new URLSearchParams(params)}`),
   createLeaveRequest: (data) => request('POST', '/leave-requests', data),
@@ -239,6 +264,28 @@ export const api = {
   getFinancialReportSummary: (params = {}) => request('GET', `/financial-reports/summary?${new URLSearchParams(params)}`),
 
   // MESSAGING CONTACTS
-  getGarageContacts: () => request('GET', '/users/garage-contacts')
+  getGarageContacts: () => request('GET', '/users/garage-contacts'),
+
+  // MESSAGES — persistent PostgreSQL-backed messaging
+  getConversations: () => request('GET', '/messages/conversations', null, { silent: true }),
+  getMessages: (contactId, page = 1, limit = 50) =>
+    request('GET', `/messages/${contactId}?page=${page}&limit=${limit}`, null, { silent: true }),
+  sendMessage: (data) => request('POST', '/messages', data, { silent: true }),
+  updateMessageStatus: (id, status) => request('PATCH', `/messages/${id}/status`, { status }, { silent: true }),
+  markMessagesRead: (contactId) => request('PATCH', `/messages/mark-read/${contactId}`, null, { silent: true }),
+  deleteMessage: (id) => request('DELETE', `/messages/${id}`, null, { silent: true }),
+  uploadMessageFile: (formData) => {
+    // Raw fetch — bypasses the JSON wrapper so we can send multipart/form-data
+    const token = localStorage.getItem('garage_token');
+    return fetch(`${API_BASE}/messages/upload`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData
+    }).then(async r => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || 'Upload failed');
+      return data;
+    });
+  }
 };
 

@@ -27,8 +27,11 @@ const CallOverlay = () => {
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [participants, setParticipants] = useState([]); // Array of participant objects
   const [needsInteraction, setNeedsInteraction] = useState(false);
+  const [mediaError, setMediaError] = useState(null);
+  const [facingMode, setFacingMode] = useState('user');
 
   const [localStream, setLocalStream] = useState(null);
+  const mediaRequestingRef = useRef(false);
   const localVideoRef = useRef(null);
   const localVideoFullRef = useRef(null);
   const remoteVideoRef = useRef(null);
@@ -38,6 +41,7 @@ const CallOverlay = () => {
   // ── WebRTC peer connection ─────────────────────────────────────────────────
   const { remoteStream, videoState, remoteMediaState, sendMediaState } = useWebRTC({
     localStream,
+    mediaReady: Boolean(localStream || mediaError),
     callState,
     activeCall,
     currentUser,
@@ -48,7 +52,7 @@ const CallOverlay = () => {
   useEffect(() => {
     const attachStream = async (stream, element) => {
       if (!stream || !element) return;
-      
+
       // Compare tracks to see if we actually need a re-attach
       const currentTracksIds = (element.srcObject?.getTracks() || [])
         .map(t => t.id).sort().join(',');
@@ -58,10 +62,10 @@ const CallOverlay = () => {
       // If tracks are the same, don't re-attach srcObject (prevents flickering)
       // BUT always try to call play() in case it was suspended
       if (element.srcObject && currentTracksIds === newTracksIds) {
-        try { 
-          await element.play(); 
+        try {
+          await element.play();
           console.log(`[CallOverlay] <${element.tagName}> playback confirmed`);
-        } catch(e) {
+        } catch (e) {
           console.warn(`[CallOverlay] <${element.tagName}> play() failed on re-check`, e);
           setNeedsInteraction(true);
         }
@@ -69,8 +73,12 @@ const CallOverlay = () => {
       }
 
       console.log(`[CallOverlay] New tracks detected. Attaching to <${element.tagName}>...`);
+      if (element.tagName === 'AUDIO') {
+        element.muted = false;
+        element.volume = 1.0;
+      }
       element.srcObject = stream;
-      
+
       try {
         await element.play();
         console.log(`[CallOverlay] <${element.tagName}> started successfully`);
@@ -85,14 +93,20 @@ const CallOverlay = () => {
       attachStream(remoteStream, remoteVideoRef.current);
       attachStream(remoteStream, remoteAudioRef.current);
     }
-  }, [remoteStream]);
+  }, [remoteStream, callState, videoState, isMinimized]);
 
   useEffect(() => {
     if (localStream) {
-      if (localVideoRef.current) localVideoRef.current.srcObject = localStream;
-      if (localVideoFullRef.current) localVideoFullRef.current.srcObject = localStream;
+      if (localVideoRef.current && localVideoRef.current.srcObject !== localStream) {
+        localVideoRef.current.srcObject = localStream;
+        localVideoRef.current.play().catch(() => { });
+      }
+      if (localVideoFullRef.current && localVideoFullRef.current.srcObject !== localStream) {
+        localVideoFullRef.current.srcObject = localStream;
+        localVideoFullRef.current.play().catch(() => { });
+      }
     }
-  }, [localStream]);
+  }, [localStream, callState, isMinimized, isCameraOff]);
 
   // Auto-hide controls during video calls
   const resetControlsTimer = useCallback(() => {
@@ -112,20 +126,24 @@ const CallOverlay = () => {
     };
   }, [resetControlsTimer]);
 
-  // ── PiP Dragging Logic ───────────────────────────────────────────────────
+  // ── PiP Dragging Logic (Mouse & Touch) ───────────────────────────────────
   const handlePipMouseDown = (e) => {
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
     setIsDraggingPip(true);
     setDragStart({
-      x: e.clientX - pipPosition.x,
-      y: e.clientY - pipPosition.y,
+      x: clientX - pipPosition.x,
+      y: clientY - pipPosition.y,
     });
   };
 
   const handleGlobalMouseMove = useCallback((e) => {
     if (!isDraggingPip) return;
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
     setPipPosition({
-      x: e.clientX - dragStart.x,
-      y: e.clientY - dragStart.y,
+      x: clientX - dragStart.x,
+      y: clientY - dragStart.y,
     });
   }, [isDraggingPip, dragStart]);
 
@@ -137,13 +155,19 @@ const CallOverlay = () => {
     if (isDraggingPip) {
       window.addEventListener('mousemove', handleGlobalMouseMove);
       window.addEventListener('mouseup', handleGlobalMouseUp);
+      window.addEventListener('touchmove', handleGlobalMouseMove, { passive: true });
+      window.addEventListener('touchend', handleGlobalMouseUp);
     } else {
       window.removeEventListener('mousemove', handleGlobalMouseMove);
       window.removeEventListener('mouseup', handleGlobalMouseUp);
+      window.removeEventListener('touchmove', handleGlobalMouseMove);
+      window.removeEventListener('touchend', handleGlobalMouseUp);
     }
     return () => {
       window.removeEventListener('mousemove', handleGlobalMouseMove);
       window.removeEventListener('mouseup', handleGlobalMouseUp);
+      window.removeEventListener('touchmove', handleGlobalMouseMove);
+      window.removeEventListener('touchend', handleGlobalMouseUp);
     };
   }, [isDraggingPip, handleGlobalMouseMove, handleGlobalMouseUp]);
 
@@ -163,36 +187,56 @@ const CallOverlay = () => {
 
   // Media stream management
   useEffect(() => {
-    let currentStream = null;
     const startStreaming = async () => {
-      // Do NOT start receiver stream during 'incoming' state.
-      // Only start local media when outgoing 'calling' (caller ringing preview)
-      // or when 'connected' (both sides after answer).
       const shouldStream =
         callState === 'connected' ||
         (callState === 'calling' && activeCall?.isOutgoing);
 
-      if (shouldStream && !localStream) { // Only start if not already started
-        try {
-          console.log('[CallOverlay] Acquiring local media...');
-          const constraints = {
-            video: activeCall.type === 'video',
-            audio: {
-              echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true
-            }
-          };
+      if (!shouldStream || localStream || mediaRequestingRef.current) return;
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setMediaError('Camera/microphone not supported in this browser (HTTPS required).');
+        return;
+      }
 
-          currentStream = await navigator.mediaDevices.getUserMedia(constraints);
-          setLocalStream(currentStream);
-        } catch (err) {
-          console.error('Media access failed:', err);
+      mediaRequestingRef.current = true;
+      setMediaError(null);
+      const audioConstraints = {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
+      };
+
+      try {
+        console.log('[CallOverlay] Acquiring local media...');
+        const constraints = {
+          video: activeCall.type === 'video'
+            ? { facingMode, width: { ideal: 640 }, height: { ideal: 480 } }
+            : false,
+          audio: audioConstraints
+        };
+        const currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+        setLocalStream(currentStream);
+      } catch (err) {
+        console.warn('[CallOverlay] Primary media access failed, trying fallback:', err);
+        if (activeCall.type === 'video') {
+          try {
+            const audioOnly = await navigator.mediaDevices.getUserMedia({ video: false, audio: audioConstraints });
+            setLocalStream(audioOnly);
+            setIsCameraOff(true);
+            setMediaError('Camera unavailable — continuing with audio only');
+          } catch (audioErr) {
+            console.error('[CallOverlay] Audio fallback failed:', audioErr);
+            setMediaError('Microphone/camera permission denied');
+          }
+        } else {
+          setMediaError('Microphone permission denied');
         }
+      } finally {
+        mediaRequestingRef.current = false;
       }
     };
     startStreaming();
-  }, [callState, activeCall?.isOutgoing, activeCall?.type, localStream]);
+  }, [callState, activeCall?.isOutgoing, activeCall?.type, localStream, facingMode]);
 
   // Clean teardown when call ends
   useEffect(() => {
@@ -202,12 +246,38 @@ const CallOverlay = () => {
         localStream.getTracks().forEach(t => t.stop());
         setLocalStream(null);
       }
+      mediaRequestingRef.current = false;
+      setIsMuted(false);
+      setIsCameraOff(false);
+      setMediaError(null);
+      setNeedsInteraction(false);
+      setFacingMode('user');
       if (localVideoRef.current) localVideoRef.current.srcObject = null;
       if (localVideoFullRef.current) localVideoFullRef.current.srcObject = null;
       if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
       if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
     }
   }, [callState, localStream]);
+
+  const handleSwitchCamera = useCallback(async () => {
+    if (!localStream || activeCall?.type !== 'video') return;
+    const nextMode = facingMode === 'user' ? 'environment' : 'user';
+    try {
+      localStream.getVideoTracks().forEach(t => t.stop());
+      const newVideoStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: nextMode, width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false
+      });
+      const newVideoTrack = newVideoStream.getVideoTracks()[0];
+      if (newVideoTrack) {
+        const combined = new MediaStream([...localStream.getAudioTracks(), newVideoTrack]);
+        setFacingMode(nextMode);
+        setLocalStream(combined);
+      }
+    } catch (err) {
+      console.warn('[CallOverlay] Failed to switch camera:', err);
+    }
+  }, [localStream, activeCall?.type, facingMode]);
 
   useEffect(() => {
     if (localStream) {
@@ -304,49 +374,57 @@ const CallOverlay = () => {
         {isVideo && (
           <div className="fco-video-container">
             {/* Remote video - Main View */}
-            <video
-              ref={remoteVideoRef}
-              autoPlay
-              playsInline
-              muted
-              className={`remote-view ${videoState === 'live' ? 'show' : 'fade'}`}
-              style={{ 
-                opacity: videoState === 'live' ? 1 : 0,
-                transition: 'opacity 0.5s ease-in-out'
-              }}
-            />
+            {(() => {
+              const hasLiveRemoteVideo = Boolean(remoteStream?.getVideoTracks().some(t => t.readyState === 'live')) && remoteMediaState.video !== false;
+              const showRemoteVideo = videoState === 'live' || hasLiveRemoteVideo;
+              return (
+                <>
+                  <video
+                    ref={remoteVideoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className={`remote-view ${showRemoteVideo ? 'show' : 'fade'}`}
+                    style={{
+                      opacity: showRemoteVideo ? 1 : 0,
+                      transition: 'opacity 0.5s ease-in-out'
+                    }}
+                  />
 
-            {/* Status Overlays over video area */}
-            <div className={`fco-video-status-overlay ${videoState !== 'live' ? 'visible' : 'hidden'}`}>
-              {videoState === 'connecting' && (
-                <>
-                  <RefreshCw size={48} className="spin-anim" />
-                  <span className="fco-video-status-label">Connecting...</span>
+                  {/* Status Overlays over video area */}
+                  <div className={`fco-video-status-overlay ${!showRemoteVideo ? 'visible' : 'hidden'}`}>
+                    {videoState === 'connecting' && (
+                      <>
+                        <RefreshCw size={48} className="spin-anim" />
+                        <span className="fco-video-status-label">Connecting...</span>
+                      </>
+                    )}
+                    {isConnected && videoState === 'waiting' && (
+                      <>
+                        <User size={48} />
+                        <span className="fco-video-status-label">Waiting for remote video...</span>
+                      </>
+                    )}
+                    {isConnected && videoState === 'camera-off' && (
+                      <>
+                        <VideoOff size={48} />
+                        <span className="fco-video-status-label">Remote camera is off</span>
+                      </>
+                    )}
+                    {isConnected && needsInteraction && (
+                      <button className="fco-interaction-overlay-btn" onClick={() => {
+                        setNeedsInteraction(false);
+                        remoteVideoRef.current?.play();
+                        remoteAudioRef.current?.play();
+                      }}>
+                        <Volume2 size={24} />
+                        <span>Click to enable sound/video</span>
+                      </button>
+                    )}
+                  </div>
                 </>
-              )}
-              {isConnected && videoState === 'waiting' && (
-                <>
-                  <User size={48} />
-                  <span className="fco-video-status-label">Waiting for remote video...</span>
-                </>
-              )}
-              {isConnected && videoState === 'camera-off' && (
-                <>
-                  <VideoOff size={48} />
-                  <span className="fco-video-status-label">Remote camera is off</span>
-                </>
-              )}
-              {isConnected && needsInteraction && (
-                <button className="fco-interaction-overlay-btn" onClick={() => {
-                  setNeedsInteraction(false);
-                  remoteVideoRef.current?.play();
-                  remoteAudioRef.current?.play();
-                }}>
-                  <Volume2 size={24} />
-                  <span>Click to enable sound/video</span>
-                </button>
-              )}
-            </div>
+              );
+            })()}
 
             {/* Self-preview during outgoing phase - Fullscreen mirror */}
             {!isConnected && (
@@ -371,7 +449,8 @@ const CallOverlay = () => {
             <span className="duration">
               {isConnected ? formatTime(duration) : (
                 callSubStatus === 'ringing' ? 'Ringing...' :
-                  callSubStatus === 'delivered' ? 'Delivered' : 'Calling...'
+                  callSubStatus === 'delivered' ? 'Delivered' :
+                    callSubStatus === 'offline' ? 'User Offline' : 'Calling...'
               )}
             </span>
           </div>
@@ -395,6 +474,7 @@ const CallOverlay = () => {
               <div
                 className={`fco-local-preview-mini ${isDraggingPip ? 'dragging' : ''}`}
                 onMouseDown={handlePipMouseDown}
+                onTouchStart={handlePipMouseDown}
                 style={{
                   transform: `translate(${pipPosition.x}px, ${pipPosition.y}px)`,
                   cursor: isDraggingPip ? 'grabbing' : 'grab'
@@ -403,6 +483,11 @@ const CallOverlay = () => {
                 <video ref={localVideoRef} autoPlay playsInline muted className="local-view-mirror" />
                 <span className="preview-label">You</span>
               </div>
+              {mediaError && (
+                <div className="perm-warning" style={{ marginTop: 8 }}>
+                  <MicOff size={14} /> <span>{mediaError}</span>
+                </div>
+              )}
             </div>
           ) : (
             <div className="fco-voice-content">
@@ -462,7 +547,7 @@ const CallOverlay = () => {
                 </button>
               )}
               {isVideo && (
-                <button className="ctrl-btn-round" title="Switch Camera">
+                <button className="ctrl-btn-round" onClick={handleSwitchCamera} title="Switch Camera">
                   <RefreshCw size={22} />
                 </button>
               )}
@@ -476,7 +561,7 @@ const CallOverlay = () => {
               )}
             </div>
 
-            <button className="ctrl-btn end-call" onClick={endCall} title="End Call">
+            <button className="ctrl-btn end-call" onClick={() => endCall('ended')} title="End Call">
               <PhoneOff size={28} />
             </button>
 

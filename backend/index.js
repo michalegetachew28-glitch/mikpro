@@ -1,5 +1,6 @@
 const express = require('express');
 const cors = require('cors');
+const path = require('path');
 require('dotenv').config();
 // Reload trigger v7
 
@@ -29,6 +30,7 @@ const paymentAccountRoutes = require('./routes/paymentAccounts');
 const bonusRoutes = require('./routes/bonuses');
 const financialReportRoutes = require('./routes/financialReports');
 const userRoutes = require('./routes/users');
+const messageRoutes = require('./routes/messages');
 
 const { globalErrorHandler } = require('./middleware/errorHandler');
 
@@ -77,6 +79,9 @@ app.use(cors({
 
 app.use(express.json({ limit: '50mb' })); // Allow large payloads for image receipts
 
+// Serve uploaded message media (audio, images, video) as static files
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
 // Health check
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
@@ -109,6 +114,7 @@ app.use('/api/payment-accounts', paymentAccountRoutes);
 app.use('/api/bonuses', bonusRoutes);
 app.use('/api/financial-reports', financialReportRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/messages', messageRoutes);
 
 // Global error handler — logs full error server-side, returns safe generic message to client
 app.use(globalErrorHandler);
@@ -120,9 +126,10 @@ const server = http.createServer(app);
 const initWebsocket = require('./websocket');
 initWebsocket(server);
 
-// Share broadcast methods
+// Share broadcast methods and sendToUser with REST routes
 app.set('broadcastTrackerUpdate', server.broadcastTrackerUpdate);
 app.set('broadcastNewTracker', server.broadcastNewTracker);
+app.set('sendToUser', server.sendToUser);
 
 const PORT = process.env.PORT || 5000;
 server.listen(PORT, '0.0.0.0', () => {

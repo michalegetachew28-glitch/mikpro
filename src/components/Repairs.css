@@ -68,6 +68,25 @@
   border-left: 4px solid var(--primary);
   transition: var(--transition);
   cursor: grab;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.repair-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.action-buttons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .repair-card:hover {
@@ -646,22 +665,97 @@
 }
 
 @media (max-width: 768px) {
+  .repairs-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+
+  .header-actions {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .view-mode-tabs {
+    display: flex;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 6px;
+  }
+
   .controls-bar {
     padding: 12px;
   }
-  
+
+  .controls-bar .search-box {
+    min-width: 0 !important;
+    width: 100%;
+  }
+
   .date-filters-container {
     width: 100%;
     margin-top: 8px;
   }
-  
+
   .date-filter-chips {
     justify-content: flex-start;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    flex-wrap: nowrap;
+    padding-bottom: 4px;
+    width: 100%;
   }
-  
+
   .custom-date-row {
     width: 100%;
     flex-direction: column;
     align-items: flex-start !important;
+  }
+
+  .kanban-column {
+    padding: 12px;
+    border-radius: var(--radius-md);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .repair-card {
+    padding: 12px 14px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .plate-badge-small {
+    font-size: 1rem !important;
+    max-width: 100%;
+    word-break: break-all;
+  }
+
+  .vehicle-name {
+    font-size: 0.95rem;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+
+  .repair-notes {
+    font-size: 0.8rem;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+
+  .repair-details {
+    gap: 4px;
+    margin-top: 8px;
+    padding-top: 8px;
+  }
+
+  .modal-lg {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
   }
 }

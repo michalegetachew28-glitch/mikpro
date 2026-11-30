@@ -44,68 +44,124 @@ const generateVideoThumbnail = (file) => {
   });
 };
 
+const getMediaHost = () => {
+  const defaultHost = typeof window !== 'undefined' && window.location.hostname !== 'localhost'
+    ? `${window.location.protocol}//${window.location.hostname}:5000`
+    : 'http://localhost:5000';
+  return (import.meta.env.VITE_API_URL || defaultHost).replace(/\/api\/?$/, '').replace(/\/+$/, '');
+};
+
+const resolveMediaUrl = (msg) => {
+  if (!msg) return '';
+  if (msg.fileData) return msg.fileData;
+  if (msg.fileUrl) {
+    if (msg.fileUrl.startsWith('http') || msg.fileUrl.startsWith('blob:') || msg.fileUrl.startsWith('data:')) return msg.fileUrl;
+    const apiHost = getMediaHost();
+    return `${apiHost}${msg.fileUrl.startsWith('/') ? '' : '/'}${msg.fileUrl}`;
+  }
+  if (msg.text && (msg.text.startsWith('data:') || msg.text.startsWith('blob:') || msg.text.startsWith('http') || msg.text.startsWith('/'))) {
+    if (msg.text.startsWith('/')) {
+      const apiHost = getMediaHost();
+      return `${apiHost}${msg.text}`;
+    }
+    return msg.text;
+  }
+  return '';
+};
+
+// Track currently playing voice audio so only one plays at a time
+let activeVoiceAudio = null;
+
 // ── Voice Message Bubble ──────────────────────────────────────────────────
-const VoiceMessageBubble = ({ msg, isOwn, formatTime }) => {
+const VoiceMessageBubble = ({ msg, isOwn }) => {
   const audioRef = useRef(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [audioDuration, setAudioDuration] = useState(msg.duration || 0);
-  const waveform = useMemo(() => msg.waveform || Array.from({ length: 40 }, () => Math.floor(Math.random() * 15 + 5)), [msg.waveform]);
+  const [loadError, setLoadError] = useState(false);
+  const waveform = useMemo(() => (Array.isArray(msg.waveform) && msg.waveform.length > 0) ? msg.waveform : Array.from({ length: 40 }, () => Math.floor(Math.random() * 15 + 5)), [msg.waveform]);
+
+  useEffect(() => {
+    if (msg.duration && Number.isFinite(msg.duration) && msg.duration > 0) {
+      setAudioDuration(msg.duration);
+    }
+  }, [msg.duration]);
 
   const togglePlay = (e) => {
     e?.stopPropagation();
-    if (!audioRef.current) return;
-    if (isPlaying) {
-      audioRef.current.pause();
+    const audio = audioRef.current;
+    if (!audio || !audioSource) return;
+    if (!audio.paused) {
+      audio.pause();
     } else {
-      audioRef.current.play().catch(err => console.warn("Audio play blocked", err));
+      if (activeVoiceAudio && activeVoiceAudio !== audio) {
+        try { activeVoiceAudio.pause(); } catch (err) { /* ignore */ }
+      }
+      activeVoiceAudio = audio;
+      setLoadError(false);
+      audio.play().catch(err => {
+        console.warn("Audio play blocked", err);
+        setIsPlaying(false);
+      });
     }
-    setIsPlaying(!isPlaying);
   };
 
   const onTimeUpdate = () => {
     if (audioRef.current) {
       setCurrentTime(audioRef.current.currentTime);
+      const d = audioRef.current.duration;
+      if (Number.isFinite(d) && d > 0 && !audioDuration) {
+        setAudioDuration(d);
+      }
     }
   };
 
   const onLoadedMetadata = () => {
-    if (audioRef.current && !msg.duration) {
-      setAudioDuration(audioRef.current.duration);
+    if (audioRef.current) {
+      const d = audioRef.current.duration;
+      if (Number.isFinite(d) && d > 0 && !msg.duration) {
+        setAudioDuration(d);
+      }
     }
   };
 
   const onEnded = () => {
     setIsPlaying(false);
     setCurrentTime(0);
+    if (activeVoiceAudio === audioRef.current) activeVoiceAudio = null;
   };
 
   const seek = (index, e) => {
     e.stopPropagation();
-    if (!audioRef.current || !audioDuration) return;
+    if (!audioRef.current || !audioDuration || !Number.isFinite(audioDuration)) return;
     const seekTime = (index / waveform.length) * audioDuration;
     audioRef.current.currentTime = seekTime;
     setCurrentTime(seekTime);
   };
 
   const formatSeconds = (secs) => {
-    if (isNaN(secs)) return "0:00";
+    if (!Number.isFinite(secs) || isNaN(secs) || secs < 0) return "0:00";
     const m = Math.floor(secs / 60);
     const s = Math.floor(secs % 60);
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
+  const audioSource = useMemo(() => resolveMediaUrl(msg), [msg.fileData, msg.fileUrl, msg.text]);
+
   return (
     <div className={`voice-bubble ${isOwn ? 'own' : ''}`}>
       <audio
         ref={audioRef}
-        src={msg.fileData || msg.text}
+        src={audioSource || undefined}
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
         onTimeUpdate={onTimeUpdate}
         onLoadedMetadata={onLoadedMetadata}
         onEnded={onEnded}
+        onError={() => { setIsPlaying(false); setLoadError(true); }}
         preload="metadata"
       />
-      <button className="voice-play-btn" onClick={togglePlay} type="button">
+      <button className="voice-play-btn" onClick={togglePlay} type="button" disabled={!audioSource}>
         {isPlaying ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" style={{ marginLeft: '2px' }} />}
       </button>
 
@@ -126,7 +182,7 @@ const VoiceMessageBubble = ({ msg, isOwn, formatTime }) => {
         </div>
         <div className="voice-info">
           <span className="voice-duration">
-            {isPlaying ? formatSeconds(currentTime) : formatSeconds(audioDuration)}
+            {loadError ? 'Audio unavailable' : (isPlaying ? formatSeconds(currentTime) : formatSeconds(audioDuration))}
           </span>
         </div>
       </div>
@@ -852,7 +908,7 @@ const Messaging = () => {
     leaveGroup, deleteGroup, pinMessage, unpinMessage, moderateGroupMember,
     startGroupCall, joinGroupCall, leaveGroupCall,
     isChatOpen, setIsChatOpen, clearMessages, isSyncing, isInitialLoadComplete,
-    repairs, garageUsers
+    repairs, garageUsers, loadMessagesForContact
   } = useAppContext();
 
   const { currentUser } = useAuth();
@@ -890,6 +946,8 @@ const Messaging = () => {
   const audioContextRef = useRef(null);
   const analyserRef = useRef(null);
   const autoSendRef = useRef(false);
+  const recorderRef = useRef(null);
+  const recordingStartRef = useRef(0);
   const recordingTimeRef = useRef(0); // Use ref to avoid closure bugs with state
   const waveformDataRef = useRef([]);
 
@@ -903,41 +961,52 @@ const Messaging = () => {
 
   const startRecording = async () => {
     if (isRecording) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      alert("Voice recording is not supported in this browser.");
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm; codecs=opus')
-        ? 'audio/webm; codecs=opus'
-        : MediaRecorder.isTypeSupported('audio/ogg; codecs=opus')
-          ? 'audio/ogg; codecs=opus'
-          : 'audio/webm';
-
-      const mediaRecorder = new MediaRecorder(stream, { mimeType });
+      const candidates = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/ogg;codecs=opus',
+        'audio/mp4',
+      ];
+      const mimeType = candidates.find(t => MediaRecorder.isTypeSupported(t)) || '';
+      const mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       const chunks = [];
 
-      // Setup Visualizer
-      const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-      const analyser = audioContext.createAnalyser();
-      const source = audioContext.createMediaStreamSource(stream);
-      source.connect(analyser);
-      analyser.fftSize = 64;
-      audioContextRef.current = audioContext;
-      analyserRef.current = analyser;
+      // Setup Visualizer (optional, non-fatal if AudioContext fails)
+      try {
+        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        const analyser = audioContext.createAnalyser();
+        const source = audioContext.createMediaStreamSource(stream);
+        source.connect(analyser);
+        analyser.fftSize = 64;
+        audioContextRef.current = audioContext;
+        analyserRef.current = analyser;
+      } catch (ctxErr) {
+        console.warn("AudioContext visualizer unavailable", ctxErr);
+      }
 
       mediaRecorder.ondataavailable = e => {
-        if (e.data.size > 0) chunks.push(e.data);
+        if (e.data && e.data.size > 0) chunks.push(e.data);
       };
 
       mediaRecorder.onstop = async () => {
-        const duration = recordingTimeRef.current;
+        const elapsedMs = Date.now() - (recordingStartRef.current || Date.now());
+        const duration = Math.max(1, Math.round(elapsedMs / 1000));
 
-        // Prevent 0:00 or too-short recordings
-        if (duration < 1 && !autoSendRef.current) {
-          console.warn("Recording too short, discarding");
+        // Discard only if empty or accidental tap (< 300ms)
+        if (chunks.length === 0 || (elapsedMs < 300 && !autoSendRef.current)) {
+          console.warn("Recording too short or empty, discarding");
           cleanupRecording(stream);
           return;
         }
 
-        const blob = new Blob(chunks, { type: chunks[0]?.type || mediaRecorder.mimeType || 'audio/webm' });
+        const recordedType = chunks[0]?.type || mediaRecorder.mimeType || mimeType || 'audio/webm';
+        const blob = new Blob(chunks, { type: recordedType });
         const url = URL.createObjectURL(blob);
 
         // Finalize waveform from collected data
@@ -957,15 +1026,17 @@ const Messaging = () => {
 
         const preview = { blob, url, waveform, duration };
 
-        if (autoSendRef.current && duration >= 1) {
+        if (autoSendRef.current) {
           await sendVoiceMessage(preview);
-        } else if (duration >= 1) {
+        } else {
           setVoicePreview(preview);
         }
 
         cleanupRecording(stream);
       };
 
+      recordingStartRef.current = Date.now();
+      recorderRef.current = mediaRecorder;
       mediaRecorder.start(200); // Collect data every 200ms
       setRecorder(mediaRecorder);
       setIsRecording(true);
@@ -1001,6 +1072,7 @@ const Messaging = () => {
     if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
       audioContextRef.current.close().catch(() => { });
     }
+    recorderRef.current = null;
     setRecorder(null);
     setIsRecording(false);
     setIsLocked(false);
@@ -1010,15 +1082,20 @@ const Messaging = () => {
   };
 
   const stopRecording = (autoSend = false) => {
-    if (recorder && recorder.state !== 'inactive') {
+    const activeRec = recorderRef.current || recorder;
+    if (activeRec && activeRec.state !== 'inactive') {
       autoSendRef.current = autoSend;
-      recorder.stop();
+      activeRec.stop();
     }
   };
 
   const cancelRecording = () => {
-    if (recorder) {
-      if (recorder.state !== 'inactive') recorder.stop();
+    const activeRec = recorderRef.current || recorder;
+    if (activeRec) {
+      autoSendRef.current = false;
+      recordingStartRef.current = Date.now() + 10000; // force discard onstop
+      if (activeRec.state !== 'inactive') activeRec.stop();
+      recorderRef.current = null;
       setRecorder(null);
       setIsRecording(false);
       setIsLocked(false);
@@ -1038,29 +1115,31 @@ const Messaging = () => {
       return;
     }
 
-    const msgId = 'msg_' + Date.now();
+    const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
     setIsUploading(true);
 
     try {
-      const reader = new FileReader();
-      const fileData = await new Promise((resolve) => {
-        reader.onload = e => resolve(e.target.result);
-        reader.readAsDataURL(preview.blob);
-      });
+      const mime = preview.blob.type || '';
+      const ext = mime.includes('mp4') || mime.includes('m4a') ? 'm4a'
+        : mime.includes('ogg') ? 'ogg'
+        : 'webm';
+      const voiceFileName = `voice_message.${ext}`;
+
+      if (!previewOverride) setVoicePreview(null);
 
       await sendMessage(
         activeChatContact.id,
-        fileData,
+        preview.url,
         'audio',
-        'voice_message.ogg',
+        voiceFileName,
         replyTo?.id,
         msgId,
         null,
         'sent',
-        { waveform: preview.waveform, duration: preview.duration }
+        { waveform: preview.waveform, duration: preview.duration, fileBlob: preview.blob }
       );
 
-      if (!previewOverride) setVoicePreview(null);
+      setReplyTo(null);
       setIsUploading(false);
     } catch (err) {
       console.error("Voice upload failed", err);
@@ -1174,12 +1253,14 @@ const Messaging = () => {
 
   const activeMessages = useMemo(() => {
     if (!activeChatContact) return [];
+    const myId = String(currentUser?.id || '');
+    const contactId = String(activeChatContact.id || '');
     if (activeChatContact.type === 'group') {
-      return messages.filter(m => m.recipientId === activeChatContact.id);
+      return messages.filter(m => String(m.recipientId) === contactId);
     }
     return messages.filter(m =>
-      (m.senderId === currentUser?.id && m.recipientId === activeChatContact.id) ||
-      (m.senderId === activeChatContact.id && m.recipientId === currentUser?.id)
+      (String(m.senderId) === myId && String(m.recipientId) === contactId) ||
+      (String(m.senderId) === contactId && String(m.recipientId) === myId)
     );
   }, [messages, activeChatContact, currentUser?.id]);
 
@@ -1188,11 +1269,29 @@ const Messaging = () => {
     return () => setIsChatOpen(false);
   }, [setIsChatOpen]);
 
+  // Load message history from backend when switching conversations or after WS reconnect
   useEffect(() => {
-    if (activeChatContact) {
+    if (!activeChatContact || activeChatContact.isGroup) return;
+    loadMessagesForContact(activeChatContact.id, 1).catch(() => {});
+
+    const handleWsReconnected = () => {
+      loadMessagesForContact(activeChatContact.id, 1).catch(() => {});
+    };
+    window.addEventListener('garage:ws_reconnected', handleWsReconnected);
+    return () => window.removeEventListener('garage:ws_reconnected', handleWsReconnected);
+  }, [activeChatContact?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!activeChatContact) return;
+    const hasUnread = messages.some(m =>
+      String(m.senderId) === String(activeChatContact.id) &&
+      String(m.recipientId) === String(currentUser?.id) &&
+      !m.read && m.status !== 'read' && m.status !== 'seen'
+    );
+    if (hasUnread) {
       markMessagesRead(activeChatContact.id);
     }
-  }, [activeChatContact, messages.length, markMessagesRead]);
+  }, [activeChatContact, messages, currentUser?.id, markMessagesRead]);
 
   useEffect(() => {
     if (activeChatContact && scrollRef.current) {
@@ -1221,12 +1320,18 @@ const Messaging = () => {
   }, [activeChatContact?.id, activeMessages.length]);
 
   const getUnreadCount = (contactId) =>
-    messages.filter(m => m.senderId === String(contactId) && m.recipientId === currentUser?.id && !m.read).length;
+    messages.filter(m =>
+      String(m.senderId) === String(contactId) &&
+      String(m.recipientId) === String(currentUser?.id) &&
+      !m.read && m.status !== 'read' && m.status !== 'seen'
+    ).length;
 
   const getLastMessage = (contactId) => {
+    const myId = String(currentUser?.id || '');
+    const cId = String(contactId);
     const ms = messages.filter(m =>
-      (m.senderId === currentUser?.id && m.recipientId === String(contactId)) ||
-      (m.senderId === String(contactId) && m.recipientId === currentUser?.id)
+      (String(m.senderId) === myId && String(m.recipientId) === cId) ||
+      (String(m.senderId) === cId && String(m.recipientId) === myId)
     );
     return ms[ms.length - 1];
   };
@@ -1579,7 +1684,7 @@ const Messaging = () => {
                     <p>Messages are end-to-end encrypted</p>
                   </div>
                 ) : activeMessages.map((msg, idx) => {
-                  const isOwn = msg.senderId === currentUser?.id;
+                  const isOwn = String(msg.senderId) === String(currentUser?.id);
                   const prevMsg = activeMessages[idx - 1];
                   const showDate = !prevMsg || new Date(msg.time).toDateString() !== new Date(prevMsg.time).toDateString();
                   const isGroup = activeChatContact.type === 'group';
@@ -1643,9 +1748,9 @@ const Messaging = () => {
                             {msg.type === 'image' ? (
                               <div className="msg-media image-container no-hover-effect">
                                 <img
-                                  src={msg.fileData || msg.text}
+                                  src={resolveMediaUrl(msg)}
                                   alt={msg.fileName || 'Image'}
-                                  onClick={() => setFullScreenMedia({ type: 'image', url: msg.fileData || msg.text, name: msg.fileName })}
+                                  onClick={() => setFullScreenMedia({ type: 'image', url: resolveMediaUrl(msg), name: msg.fileName })}
                                   onLoad={() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }}
                                   onError={(e) => {
                                     e.target.onerror = null;
@@ -1678,7 +1783,7 @@ const Messaging = () => {
                             ) : msg.type === 'video' ? (
                               <div className="msg-media video-container">
                                 <video controls poster={msg.thumbnail} style={{ opacity: (msg.status === 'uploading' || msg.status === 'processing') ? 0.3 : 1 }}>
-                                  <source src={msg.fileData || msg.text} />
+                                  <source src={resolveMediaUrl(msg)} />
                                   Your browser does not support video.
                                 </video>
                                 {(msg.status === 'uploading' || msg.status === 'processing') && (
@@ -1715,7 +1820,7 @@ const Messaging = () => {
                                 </div>
                                 {msg.status === 'failed' && <button className="retry-btn small" onClick={() => handleRetryUpload(msg.id)}>Retry</button>}
                                 {msg.status !== 'uploading' && msg.status !== 'processing' && msg.status !== 'failed' && (
-                                  <a href={msg.fileData || msg.text} download={msg.fileName} className="file-download-btn" onClick={e => e.stopPropagation()}>
+                                  <a href={resolveMediaUrl(msg)} download={msg.fileName} className="file-download-btn" onClick={e => e.stopPropagation()}>
                                     <Download size={18} />
                                   </a>
                                 )}
@@ -1782,10 +1887,23 @@ const Messaging = () => {
                               <span className="msg-time">{formatTime(msg.time)}</span>
                               {isOwn && (
                                 <span className="msg-status-icon">
-                                  {msg.status === 'seen' ? <CheckCheck size={14} className="status-seen" /> :
+                                  {(msg.status === 'read' || msg.status === 'seen') ? <CheckCheck size={14} className="status-seen" /> :
                                     msg.status === 'delivered' ? <CheckCheck size={14} className="status-delivered" /> :
                                       msg.status === 'sent' ? <Check size={14} /> :
-                                        <Clock size={12} />}
+                                        msg.status === 'failed' ? (
+                                          <button
+                                            type="button"
+                                            className="retry-btn small"
+                                            title="Failed to send — tap to retry"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              sendMessage(msg.recipientId, msg.fileData || msg.text, msg.type, msg.fileName, msg.replyToId, msg.id, msg.thumbnail, null, { waveform: msg.waveform, duration: msg.duration });
+                                            }}
+                                            style={{ color: '#ef4444', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '11px', fontWeight: 600 }}
+                                          >
+                                            Retry
+                                          </button>
+                                        ) : <Clock size={12} />}
                                 </span>
                               )}
                             </div>

@@ -36,6 +36,8 @@ model User {
   bonuses          Bonus[]
   staffRecord      Staff?
   employee         Employee?
+  sentMessages     Message[]    @relation("SentMessages")
+  receivedMessages Message[]    @relation("ReceivedMessages")
 }
 
 model Garage {
@@ -51,6 +53,9 @@ model Garage {
   description     String?
   services        String?
   status          String           @default("active")
+  latitude        Float?
+  longitude       Float?
+  geofenceRadius  Float            @default(100)
   createdAt       DateTime         @default(now())
   
   // Relations
@@ -63,11 +68,13 @@ model Garage {
   paymentRequests PaymentRequest[]
   paymentAccounts    PaymentAccount[]
   billingSettings    GarageBillingSettings?
+  attendanceSettings AttendanceSetting?
   invoices        Invoice[]
   staff           Staff[]
   bonuses         Bonus[]
   materialRequests MaterialRequest[]
   employees        Employee[]
+  faceEnrollments  FaceEnrollment[]
   salaryStructures SalaryStructure[]
   attendances      Attendance[]
   leaveRequests    LeaveRequest[]
@@ -373,6 +380,7 @@ model Employee {
 
   salaryStructures SalaryStructure[]
   attendances      Attendance[]
+  faceEnrollment   FaceEnrollment?
   leaveRequests    LeaveRequest[]
   salaryCalculations SalaryCalculation[]
   salaryPayments   SalaryPayment[]
@@ -413,6 +421,35 @@ model Attendance {
   status            String // Present, Absent, Half Day, Leave, Holiday, Weekend
   approvedBy        String?
   remarks           String?
+  
+  // GPS & Biometrics Verification
+  clockInLat              Float?
+  clockInLng              Float?
+  clockInAccuracy         Float?
+  clockInDistance         Float?
+  clockInAddress          String?
+  clockInFaceVerified     Boolean         @default(false)
+  clockInFaceConfidence   Float?
+  clockInLivenessVerified Boolean         @default(false)
+  clockInPhoto            String?         @db.Text
+  clockInGeofenceStatus   String?         @default("verified") // inside, outside, bypassed, review_needed
+  clockOutLat             Float?
+  clockOutLng             Float?
+  clockOutAccuracy        Float?
+  clockOutDistance        Float?
+  clockOutAddress         String?
+  clockOutFaceVerified    Boolean         @default(false)
+  clockOutFaceConfidence  Float?
+  clockOutLivenessVerified Boolean        @default(false)
+  clockOutPhoto           String?         @db.Text
+  clockOutGeofenceStatus  String?
+  verificationStatus      String          @default("verified") // verified, flagged, rejected, pending_review
+  flagReason              String?
+  reviewedBy              String?
+  reviewedAt              DateTime?
+  reviewNotes             String?
+  correctionHistory       Json?
+
   isDeleted         Boolean         @default(false)
   deletedAt         DateTime?
   createdAt         DateTime        @default(now())
@@ -420,6 +457,43 @@ model Attendance {
   attendanceLogs    AttendanceLog[]
 
   @@unique([employeeId, attendanceDate])
+}
+
+model AttendanceSetting {
+  id                      String   @id @default(cuid())
+  garageId                String   @unique
+  garage                  Garage   @relation(fields: [garageId], references: [id])
+  latitude                Float?
+  longitude               Float?
+  address                 String?
+  geofenceRadius          Float    @default(100) // in meters
+  geofenceEnabled         Boolean  @default(true)
+  workStartTime           String   @default("08:00") // HH:mm
+  workEndTime             String   @default("17:00") // HH:mm
+  gracePeriodMinutes      Int      @default(15)
+  halfDayHours            Float    @default(4.5)
+  fullDayHours            Float    @default(9.0)
+  requireFaceVerification Boolean  @default(true)
+  requireLiveness         Boolean  @default(true)
+  requireGps              Boolean  @default(true)
+  allowSelfRegistration  Boolean  @default(false)
+  updatedAt               DateTime @updatedAt
+  updatedBy               String?
+}
+
+model FaceEnrollment {
+  id             String   @id @default(cuid())
+  garageId       String
+  garage         Garage   @relation(fields: [garageId], references: [id])
+  employeeId     String   @unique
+  employee       Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  descriptor     Json     // 128-dimensional face embedding float array
+  photoUrl       String?  @db.Text
+  enrolledBy     String?  // userId
+  status         String   @default("active") // active, revoked
+  reEnrollReason String?
+  enrolledAt     DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
 
 model LeaveRequest {
@@ -566,4 +640,48 @@ model GarageBillingSettings {
   taxRate   Float    @default(15.0)
   currency  String   @default("ETB")
   updatedAt DateTime @updatedAt
+}
+
+// ── Messaging ─────────────────────────────────────────────────────────────────
+
+model Message {
+  id          String    @id @default(cuid())
+  senderId    String
+  sender      User      @relation("SentMessages", fields: [senderId], references: [id])
+  recipientId String
+  recipient   User      @relation("ReceivedMessages", fields: [recipientId], references: [id])
+  groupId     String?   // null for direct messages
+  garageId    String?   // scoping: both users must be in this garage
+  type        String    @default("text") // text | image | video | audio | file | call | missed_call | declined_call
+  text        String?   @db.Text        // message body or filename for media
+  fileUrl     String?   @db.Text        // URL to stored file (Supabase Storage / CDN)
+  fileName    String?
+  fileSize    Int?
+  mimeType    String?
+  duration    Int?      // voice/video duration in seconds
+  thumbnail   String?   @db.Text        // base64 thumbnail for video messages
+  waveform    Int[]     // audio waveform bars
+  replyToId   String?
+  replyTo     Message?  @relation("Replies", fields: [replyToId], references: [id])
+  replies     Message[] @relation("Replies")
+  status      String    @default("sent")  // sent | delivered | read | failed
+  readAt      DateTime?
+  deliveredAt DateTime?
+  reactions   Json?     // { emoji: userId[] }
+  isDeleted   Boolean   @default(false)
+  deletedAt   DateTime?
+  isEdited    Boolean   @default(false)
+  editedAt    DateTime?
+  metadata    Json?     // extra call metadata (callType, callId, duration, reason)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model MessageReadReceipt {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  readAt    DateTime @default(now())
+
+  @@unique([messageId, userId])
 }

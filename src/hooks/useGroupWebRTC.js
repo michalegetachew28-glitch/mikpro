@@ -16,9 +16,10 @@ const ICE_SERVERS = {
  * @param {object}           params.currentUser
  * @param {object}           params.activeGroupCall - From AppContext state
  */
-export function useGroupWebRTC({ localStream, groupId, currentUser, activeGroupCall }) {
+export function useGroupWebRTC({ localStream, groupId, currentUser, activeGroupCall, sendCallWS }) {
   const [participants, setParticipants] = useState({}); // userId -> { stream, videoState, audioEnabled, isSpeaking }
   const pcsRef = useRef({}); // userId -> RTCPeerConnection
+  const pendingIceRef = useRef({}); // userId -> ICE candidates before remoteDescription
   const processedSignals = useRef(new Set());
 
   const sendSignal = useCallback((toId, payload) => {
@@ -34,6 +35,14 @@ export function useGroupWebRTC({ localStream, groupId, currentUser, activeGroupC
     };
 
     try {
+      if (typeof sendCallWS === 'function') {
+        const typeMap = {
+          'WEBRTC_OFFER': 'call_webrtc_offer',
+          'WEBRTC_ANSWER': 'call_webrtc_answer',
+          'WEBRTC_ICE': 'call_webrtc_ice',
+        };
+        sendCallWS({ ...signal, type: typeMap[payload.signalType] || payload.signalType });
+      }
       const queueKey = 'garage_signal_queue';
       const existingQueue = JSON.parse(localStorage.getItem(queueKey) || '[]');
       localStorage.setItem(queueKey, JSON.stringify([...existingQueue, signal].slice(-50)));
@@ -41,7 +50,7 @@ export function useGroupWebRTC({ localStream, groupId, currentUser, activeGroupC
     } catch (e) {
       console.error("[GroupWebRTC] Signaling failed", e);
     }
-  }, [currentUser?.id, groupId]);
+  }, [currentUser?.id, groupId, sendCallWS]);
 
   const createPC = useCallback((targetId, isOffer) => {
     if (pcsRef.current[targetId]) {
@@ -125,6 +134,11 @@ export function useGroupWebRTC({ localStream, groupId, currentUser, activeGroupC
   const handleOffer = useCallback(async (fromId, sdp) => {
     const pc = createPC(fromId, false);
     await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+    const queued = pendingIceRef.current[fromId] || [];
+    for (const c of queued) {
+      await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+    }
+    delete pendingIceRef.current[fromId];
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
     sendSignal(fromId, { signalType: 'WEBRTC_ANSWER', sdp: answer });
@@ -134,13 +148,20 @@ export function useGroupWebRTC({ localStream, groupId, currentUser, activeGroupC
     const pc = pcsRef.current[fromId];
     if (pc) {
       await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      const queued = pendingIceRef.current[fromId] || [];
+      for (const c of queued) {
+        await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+      }
+      delete pendingIceRef.current[fromId];
     }
   }, []);
 
   const handleIce = useCallback(async (fromId, candidate) => {
     const pc = pcsRef.current[fromId];
-    if (pc) {
+    if (pc && pc.remoteDescription) {
       await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(console.warn);
+    } else {
+      pendingIceRef.current[fromId] = [...(pendingIceRef.current[fromId] || []), candidate];
     }
   }, []);
 
@@ -149,20 +170,28 @@ export function useGroupWebRTC({ localStream, groupId, currentUser, activeGroupC
     if (!currentUser?.id || !groupId) return;
 
     const handleSignal = async (signal) => {
-      if (processedSignals.current.has(signal.id)) return;
+      if (!signal?.id || processedSignals.current.has(signal.id)) return;
       if (String(signal.to) !== String(currentUser.id)) return;
-      if (signal.groupId !== groupId) return;
+      if (signal.groupId && signal.groupId !== groupId) return;
 
       processedSignals.current.add(signal.id);
+      const sigType = signal.signalType || (signal.type === 'call_webrtc_offer' ? 'WEBRTC_OFFER' :
+        (signal.type === 'call_webrtc_answer' ? 'WEBRTC_ANSWER' :
+        (signal.type === 'call_webrtc_ice' ? 'WEBRTC_ICE' : null)));
 
-      if (signal.signalType === 'WEBRTC_OFFER') {
+      if (sigType === 'WEBRTC_OFFER') {
         await handleOffer(signal.from, signal.sdp);
-      } else if (signal.signalType === 'WEBRTC_ANSWER') {
+      } else if (sigType === 'WEBRTC_ANSWER') {
         await handleAnswer(signal.from, signal.sdp);
-      } else if (signal.signalType === 'WEBRTC_ICE') {
+      } else if (sigType === 'WEBRTC_ICE') {
         await handleIce(signal.from, signal.candidate);
       }
     };
+
+    const handleWSEvent = (e) => {
+      if (e.detail) handleSignal(e.detail);
+    };
+    window.addEventListener('garage:webrtc_signal', handleWSEvent);
 
     const handleStorageChange = (e) => {
       if (e.key === 'garage_signal_queue' || e.key === 'garage_webrtc_signal') {
@@ -174,7 +203,10 @@ export function useGroupWebRTC({ localStream, groupId, currentUser, activeGroupC
     };
 
     window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('garage:webrtc_signal', handleWSEvent);
+    };
   }, [currentUser?.id, groupId, handleOffer, handleAnswer, handleIce]);
 
   // Handle participant changes from AppContext
