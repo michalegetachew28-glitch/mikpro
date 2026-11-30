@@ -874,7 +874,7 @@
 
 .services-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 2rem;
 }
 
@@ -1017,7 +1017,7 @@
 
 .features-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 2rem;
 }
 
@@ -1587,7 +1587,7 @@
 
 @media (max-width: 480px) {
   .hero-section {
-    padding: 9.5rem 1.25rem 3rem;
+    padding: 12.25rem 1.25rem 3rem;
     gap: 2rem;
   }
 
@@ -1646,10 +1646,19 @@
   }
 
   .header-actions {
-    gap: 0.5rem;
+    gap: 0.4rem;
     width: 100%;
     justify-content: center;
     flex-wrap: wrap;
+  }
+
+  .language-select,
+  .btn-get-started,
+  .btn-login,
+  .btn-install-pwa,
+  .btn-primary {
+    padding: 0.42rem 0.7rem;
+    font-size: 0.78rem;
   }
 
   .services-section,
@@ -1663,6 +1672,10 @@
   .landing-header {
     width: 98%;
     padding: 0.7rem 0.5rem;
+  }
+
+  .hero-section {
+    padding-top: 12.75rem;
   }
 
   .hero-title {

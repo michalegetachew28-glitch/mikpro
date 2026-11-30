@@ -23,7 +23,8 @@
   background: var(--bg-main);
   border-radius: var(--radius-md);
   padding: 10px 16px;
-  width: 400px;
+  width: min(100%, 400px);
+  max-width: 100%;
   border: 1px solid var(--border);
   transition: var(--transition);
 }
@@ -45,7 +46,7 @@
 
 .customers-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 24px;
 }
 

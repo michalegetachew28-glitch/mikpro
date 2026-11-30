@@ -103,7 +103,7 @@ const SubscriptionPage = () => {
       }
    };
 
-   if (loading && !settings) return <div className="sub-page-loading">Loading subscription details...</div>;
+   if (loading && !settings) return <SubscriptionSkeleton />;
 
    const trialDays = settings?.trialDays || 14;
    const sub = currentUser.subscription || {
@@ -124,8 +124,6 @@ const SubscriptionPage = () => {
    const diffDays = Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
    const isExpiringSoon = sub.status === 'active' && diffDays <= 3 && sub.type !== 'unlimited';
    const isExpired = sub.status === 'suspended' || (sub.type !== 'unlimited' && diffTime <= 0);
-
-   const totalDays = Math.max(0, Math.ceil((expiry - start) / (1000 * 60 * 60 * 24)));
 
    const pendingRequests = requests.filter(r => r.status === 'pending');
    const rejectedRequests = requests.filter(r => r.status === 'rejected');
@@ -192,8 +190,6 @@ const SubscriptionPage = () => {
                            {sub?.type === 'unlimited' ? '∞' : (
                               <div className="days-breakdown">
                                  <span className="days-current">{diffDays}</span>
-                                 <span className="days-separator">/</span>
-                                 <span className="days-total">{totalDays}</span>
                                  <span className="days-unit">{t('days')}</span>
                               </div>
                            )}
@@ -506,6 +502,104 @@ const Check = ({ size }) => (
    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
       <polyline points="20 6 9 17 4 12"></polyline>
    </svg>
+);
+
+/* ── Skeleton Loading UI ──────────────────────────────────── */
+const S = ({ className, style }) => <div className={`sub-skeleton ${className}`} style={style} />;
+
+const SubscriptionSkeleton = () => (
+   <div className="sub-skeleton-root">
+      {/* Header */}
+      <div className="sub-skel-header">
+         <div>
+            <S className="sub-skel-title" />
+            <S className="sub-skel-sub" style={{ marginTop: 10 }} />
+         </div>
+         <S className="sub-skel-pill sub-skeleton" />
+      </div>
+
+      {/* Two-col grid */}
+      <div className="sub-skel-grid">
+         {/* Main plan card */}
+         <div className="sub-skel-card">
+            <div className="sub-skel-card-top">
+               <S className="sub-skel-icon" />
+               <div>
+                  <S className="sub-skel-name" />
+                  <S className="sub-skel-desc" />
+               </div>
+            </div>
+            <div className="sub-skel-divider" />
+            <div className="sub-skel-stats">
+               {[90, 110, 100, 80].map((w, i) => (
+                  <div className="sub-skel-stat" key={i}>
+                     <S className="sub-skel-stat-label" />
+                     <S className="sub-skel-stat-val" style={{ width: w }} />
+                  </div>
+               ))}
+            </div>
+         </div>
+
+         {/* History card */}
+         <div className="sub-skel-card">
+            <S className="sub-skel-name" style={{ width: 180, height: 20 }} />
+            {[1, 2, 3].map(i => (
+               <div className="sub-skel-history-row" key={i}>
+                  <div>
+                     <S className="sub-skel-hr-name" />
+                     <S className="sub-skel-hr-date" />
+                  </div>
+                  <S className="sub-skel-hr-badge" />
+               </div>
+            ))}
+         </div>
+      </div>
+
+      {/* Section heading */}
+      <div>
+         <S className="sub-skel-section-title" />
+         <S className="sub-skel-section-sub" />
+      </div>
+
+      {/* Plan cards */}
+      <div className="sub-skel-plans">
+         {[1, 2, 3, 4].map(i => (
+            <div className="sub-skel-plan-card" key={i}>
+               <S className="sub-skel-plan-name" />
+               <S className="sub-skel-plan-price" />
+               <S className="sub-skel-plan-dur" />
+               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, margin: '8px 0' }}>
+                  {[85, 100, 70, 90].map((w, j) => (
+                     <S key={j} className="sub-skel-feat-line" style={{ width: `${w}%` }} />
+                  ))}
+               </div>
+               <S className="sub-skel-btn" />
+            </div>
+         ))}
+      </div>
+
+      {/* Section heading */}
+      <div>
+         <S className="sub-skel-section-title" style={{ width: 180 }} />
+         <S className="sub-skel-section-sub" style={{ width: 280 }} />
+      </div>
+
+      {/* Table */}
+      <div className="sub-skel-table-wrap">
+         <div className="sub-skel-table-head">
+            {[120, 80, 100, 100, 70, 60].map((w, i) => (
+               <S key={i} className="sub-skel-th sub-skeleton" style={{ width: w, flexShrink: 0 }} />
+            ))}
+         </div>
+         {[1, 2, 3].map(r => (
+            <div className="sub-skel-table-row" key={r}>
+               {[140, 80, 100, 100, 80, 70].map((w, i) => (
+                  <S key={i} className="sub-skel-td sub-skeleton" style={{ width: w, flexShrink: 0 }} />
+               ))}
+            </div>
+         ))}
+      </div>
+   </div>
 );
 
 export default SubscriptionPage;

@@ -368,7 +368,7 @@ const CustomerDashboard = ({ navigate, context, user }) => {
                   <div style={{ width: 44, height: 44, borderRadius: 10, background: ql.color, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                     {ql.icon}
                   </div>
-                  <span style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.95rem' }}>{ql.label}</span>
+                  <span className="quick-access-label" style={{ fontWeight: 600, fontSize: '0.95rem' }}>{ql.label}</span>
                 </button>
               ))}
             </div>

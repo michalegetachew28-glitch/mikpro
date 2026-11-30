@@ -931,3 +931,151 @@
     overflow-x: auto;
   }
 }
+
+
+/* ══════════════════════════════════════════
+   SKELETON LOADING
+   ══════════════════════════════════════════ */
+@keyframes sub-shimmer {
+  0%   { background-position: -600px 0; }
+  100% { background-position: 600px 0; }
+}
+
+.sub-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(255,255,255,0.04) 25%,
+    rgba(255,255,255,0.10) 50%,
+    rgba(255,255,255,0.04) 75%
+  );
+  background-size: 600px 100%;
+  animation: sub-shimmer 1.4s ease-in-out infinite;
+  border-radius: 10px;
+}
+
+/* Page skeleton wrapper */
+.sub-skeleton-root {
+  padding: 32px;
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+/* Header row */
+.sub-skel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+}
+.sub-skel-title { width: 260px; height: 32px; }
+.sub-skel-sub   { width: 360px; height: 16px; margin-top: 10px; }
+.sub-skel-pill  { width: 120px; height: 36px; border-radius: 100px; }
+
+/* Two-column grid cards */
+.sub-skel-grid {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 24px;
+}
+.sub-skel-card {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 20px;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.sub-skel-card-top {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.sub-skel-icon   { width: 64px; height: 64px; border-radius: 16px; flex-shrink: 0; }
+.sub-skel-name   { width: 180px; height: 24px; }
+.sub-skel-desc   { width: 240px; height: 14px; margin-top: 8px; }
+.sub-skel-divider { height: 1px; background: var(--glass-border); margin: 4px 0; }
+.sub-skel-stats  { display: flex; gap: 40px; padding: 8px 0; }
+.sub-skel-stat   { display: flex; flex-direction: column; gap: 8px; }
+.sub-skel-stat-label { width: 80px;  height: 11px; }
+.sub-skel-stat-val   { width: 100px; height: 20px; }
+
+/* History card shimmer rows */
+.sub-skel-history-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 16px;
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+  gap: 12px;
+}
+.sub-skel-hr-name   { width: 120px; height: 14px; }
+.sub-skel-hr-date   { width: 80px;  height: 11px; margin-top: 6px; }
+.sub-skel-hr-badge  { width: 60px;  height: 22px; border-radius: 6px; }
+
+/* Section heading */
+.sub-skel-section-title  { width: 220px; height: 24px; }
+.sub-skel-section-sub    { width: 320px; height: 14px; margin-top: 10px; }
+
+/* Plan cards */
+.sub-skel-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 20px;
+}
+.sub-skel-plan-card {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 20px;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.sub-skel-plan-name    { width: 100px; height: 16px; margin: 0 auto; }
+.sub-skel-plan-price   { width: 140px; height: 40px; margin: 0 auto; }
+.sub-skel-plan-dur     { width: 100px; height: 12px; margin: 0 auto; }
+.sub-skel-feat-line    { height: 13px; border-radius: 8px; }
+.sub-skel-btn          { height: 42px; border-radius: 12px; }
+
+/* Table skeleton */
+.sub-skel-table-wrap {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 20px;
+  overflow: hidden;
+  margin-top: 20px;
+}
+.sub-skel-table-head {
+  display: flex;
+  gap: 16px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--glass-border);
+  background: rgba(255,255,255,0.03);
+}
+.sub-skel-th { height: 12px; border-radius: 6px; }
+.sub-skel-table-row {
+  display: flex;
+  gap: 16px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--glass-border);
+  align-items: center;
+}
+.sub-skel-table-row:last-child { border-bottom: none; }
+.sub-skel-td { height: 14px; border-radius: 6px; }
+
+@media (max-width: 992px) {
+  .sub-skel-grid { grid-template-columns: 1fr; }
+  .sub-skeleton-root { padding: 20px; }
+}
+@media (max-width: 640px) {
+  .sub-skel-header { flex-direction: column; gap: 12px; }
+  .sub-skel-stats  { flex-wrap: wrap; gap: 20px; }
+  .sub-skel-plans  { grid-template-columns: 1fr; }
+  .sub-skel-title  { width: 180px; }
+  .sub-skel-sub    { width: 240px; }
+}

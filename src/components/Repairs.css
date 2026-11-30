@@ -1,6 +1,9 @@
 .repairs-page {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .repairs-kanban {
@@ -640,13 +643,55 @@
   border-radius: 8px;
 }
 
+.date-filters-container {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.date-filter-icon {
+  flex-shrink: 0;
+}
+
 .date-filter-chips {
   display: flex;
+  flex: 1 1 0%;
+  width: 0;
+  min-width: 0;
+  max-width: 100%;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  padding-bottom: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(76, 201, 240, 0.75) rgba(148, 163, 184, 0.16);
+}
+
+.date-filter-chips::-webkit-scrollbar {
+  height: 6px;
+  display: block;
+}
+
+.date-filter-chips::-webkit-scrollbar-track {
+  background: rgba(148, 163, 184, 0.16);
+  border-radius: 999px;
+}
+
+.date-filter-chips::-webkit-scrollbar-thumb {
+  background: linear-gradient(90deg, #4361ee, #4cc9f0);
+  border-radius: 999px;
 }
 
 .chip-mini {
+  flex-shrink: 0;
+  white-space: nowrap;
   transition: all 0.2s ease;
 }
 
@@ -698,16 +743,46 @@
 
   .date-filters-container {
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
     margin-top: 8px;
   }
 
   .date-filter-chips {
+    display: flex;
+    flex: 1 1 0%;
+    width: 0;
+    min-width: 0;
+    max-width: 100%;
     justify-content: flex-start;
     overflow-x: auto;
+    overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
+    touch-action: pan-x;
     flex-wrap: nowrap;
-    padding-bottom: 4px;
-    width: 100%;
+    padding-bottom: 10px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(76, 201, 240, 0.75) rgba(148, 163, 184, 0.16);
+  }
+
+  .date-filter-chips::-webkit-scrollbar {
+    height: 6px;
+    display: block;
+  }
+
+  .date-filter-chips::-webkit-scrollbar-track {
+    background: rgba(148, 163, 184, 0.14);
+    border-radius: 999px;
+  }
+
+  .date-filter-chips::-webkit-scrollbar-thumb {
+    background: linear-gradient(90deg, #4361ee, #4cc9f0);
+    border-radius: 999px;
+  }
+
+  .date-filter-chips .chip-mini {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 
   .custom-date-row {
@@ -757,5 +832,31 @@
     width: 100%;
     max-width: 100%;
     margin: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .repairs-page .status-tabs button {
+    padding: 8px 12px;
+    font-size: 0.82rem;
+    white-space: nowrap;
+  }
+
+  .repair-card-header,
+  .repair-card-footer,
+  .repair-card-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .repair-card-actions button {
+    flex: 1 1 auto;
+    min-height: 38px;
+  }
+
+  .material-browser-modal {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    border-radius: 12px !important;
   }
 }

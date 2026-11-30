@@ -79,7 +79,7 @@
 /* Stats Grid */
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 24px;
   margin-bottom: 32px;
 }
@@ -478,7 +478,7 @@
 /* Manager Quick Actions Grid */
 .manager-quick-actions {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 24px;
   margin: 32px 0;
   width: 100%;
@@ -1028,8 +1028,79 @@
     padding: 12px;
   }
 
+  .interactive-pills-row {
+    gap: 8px;
+  }
+
+  .interactive-qa-pill {
+    flex: 1 1 calc(50% - 8px);
+    min-width: 0;
+    justify-content: flex-start;
+    padding: 7px 10px 7px 7px;
+    font-size: 0.8rem;
+  }
+
+  .interactive-qa-pill > span:not(.iqa-dot) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pipeline-overview-row {
+    justify-content: center;
+    padding: 12px;
+    gap: 14px;
+  }
+
+  .pipeline-filter-chips {
+    justify-content: center;
+  }
+
+  .pipeline-chip {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 6px 10px;
+    font-size: 0.78rem;
+  }
+
   .rid-steps {
     flex-direction: column;
     align-items: stretch;
   }
+}
+
+@media (max-width: 360px) {
+  .interactive-qa-pill {
+    flex: 1 1 100%;
+  }
+
+  .dashboard-container .stat-icon {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    border-radius: 10px;
+  }
+
+  .dashboard-container .stat-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* Unified Admin Dashboard text color applied across all user role dashboards */
+.dashboard-container .dashboard-header h1,
+.dashboard-container .stat-title,
+.dashboard-container .stat-value,
+.dashboard-container .card-header h3,
+.dashboard-container .action-info h3,
+.dashboard-container .quick-action-card span,
+.dashboard-container .quick-action-card strong,
+.dashboard-container .quick-access-label,
+.dashboard-container .notif-title,
+.dashboard-container .command-text,
+.dashboard-container .interactive-qa-pill > span:not(.iqa-dot) {
+  background: linear-gradient(90deg, #4361ee 0%, #38bdf8 52%, #4cc9f0 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
 }

@@ -168,16 +168,17 @@ const LandingPage = () => {
             <Globe size={18} />
             <span>{language === 'am' ? 'English' : 'አማርኛ'}</span>
           </button>
-          <button
-            type="button"
-            className={`btn-install-pwa ${isAppInstalled ? 'is-installed' : ''}`}
-            onClick={handleInstallClick}
-            disabled={isAppInstalled}
-            title={isAppInstalled ? 'MechPro is installed' : 'Install MechPro App'}
-          >
-            {isAppInstalled ? <CheckCircle size={16} /> : <Download size={16} />}
-            <span>{isAppInstalled ? 'Installed ✓' : (t['Install App'] || 'Install App')}</span>
-          </button>
+          {!isAppInstalled && (
+            <button
+              type="button"
+              className="btn-install-pwa"
+              onClick={handleInstallClick}
+              title="Install MechPro App"
+            >
+              <Download size={16} />
+              <span>{t['Install App'] || 'Install App'}</span>
+            </button>
+          )}
           {isLogged ? (
             <Link to="/dashboard" className="btn-get-started">{t.goToDashboard}</Link>
           ) : (

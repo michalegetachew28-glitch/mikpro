@@ -271,7 +271,8 @@
 .invoice-table .text-right { text-align: right; }
 
 .invoice-summary {
-  width: 350px;
+  width: min(100%, 350px);
+  max-width: 100%;
   margin-left: auto;
 }
 

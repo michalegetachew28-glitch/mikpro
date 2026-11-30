@@ -1,4 +1,4 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import NetworkStatusBar from './components/NetworkStatusBar';
@@ -60,10 +60,19 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
 function App() {
   const { currentUser, globalLoading, initializing } = useAuth();
 
+  // ── Safety net: if initializing is still true after 10s, force it false.
+  // This protects against any edge-case where the AuthContext cleanup doesn't fire.
+  const [forceReady, setForceReady] = useState(false);
+  useEffect(() => {
+    if (!initializing) return;
+    const t = setTimeout(() => setForceReady(true), 10000);
+    return () => clearTimeout(t);
+  }, [initializing]);
+
   // Block ALL routes until the session check (JWT validation) is complete.
   // This prevents stale localStorage from flashing a "logged in" state before
   // we confirm the token is still valid with the backend.
-  if (initializing) {
+  if (initializing && !forceReady) {
     return (
       <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 16, background: 'var(--bg-main, #f4f7fe)' }}>
         <div className="loader-spinner" style={{ width: 48, height: 48 }} />

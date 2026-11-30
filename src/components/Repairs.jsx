@@ -601,9 +601,9 @@ const Repairs = () => {
         </div>
       </div>
 
-      <div className="controls-bar" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
-          <div className="search-box" style={{ flex: 1, minWidth: '300px' }}>
+      <div className="controls-bar" style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%', maxWidth: '100%', minWidth: 0 }}>
+        <div className="controls-bar-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16, width: '100%', maxWidth: '100%', minWidth: 0 }}>
+          <div className="search-box" style={{ flex: '1 1 240px', minWidth: 0, maxWidth: '100%' }}>
             <Search size={18} className="search-icon" />
             <input
               type="text"
@@ -614,8 +614,8 @@ const Repairs = () => {
           </div>
 
           {viewMode === 'history' && (
-            <div className="date-filters-container" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <Filter size={16} color="var(--text-secondary)" />
+            <div className="date-filters-container">
+              <Filter size={16} color="var(--text-secondary)" className="date-filter-icon" />
               <div className="date-filter-chips">
                 {['today', 'yesterday', 'week', 'month', 'year', 'earlier', 'specific', 'custom'].map(f => (
                   <button

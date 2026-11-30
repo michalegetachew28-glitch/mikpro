@@ -173,15 +173,13 @@ export const AuthProvider = ({ children }) => {
     if (!token) {
       const storedUser = safeStorageRead('garage_current_user', null);
       if (storedUser?.role === 'coder') {
-        // Automatically fetch the token if the backend has come back online
+        // Optimistic restore: show coder immediately, then try to get a fresh token
+        setCurrentUser(storedUser);
+        setInitializing(false);
+        // Background token refresh (silent, no spinner)
         api.login({ emailOrPhone: '251987360873', password: '987360873' })
-          .then(data => {
-            localStorage.setItem('garage_token', data.token);
-            setInitializing(false);
-          })
-          .catch(() => {
-            setInitializing(false);
-          });
+          .then(data => { localStorage.setItem('garage_token', data.token); })
+          .catch(() => {});
         return;
       }
       
@@ -199,21 +197,47 @@ export const AuthProvider = ({ children }) => {
       return;
     }
 
-    api.getMe()
+    // ── Optimistic restore ─────────────────────────────────────────────────
+    // If we have a cached user, show the app IMMEDIATELY with that cached data
+    // while we validate the token in the background (max 8 seconds).
+    // This eliminates the blank spinner on every page load.
+    if (storedUser) {
+      setCurrentUser(storedUser);
+      setInitializing(false); // let the app render with cached data right away
+    }
+
+    // ── Background token validation (with 8s timeout) ─────────────────────
+    const controller = new AbortController();
+    const hardTimeout = setTimeout(() => {
+      controller.abort();
+      // If we had no cached user, force un-block the UI
+      setInitializing(false);
+    }, 8000);
+
+    api.getMe({ signal: controller.signal })
       .then((freshUser) => {
         const enriched = enrichUser(freshUser);
         localStorage.setItem('garage_current_user', JSON.stringify(enriched));
         setCurrentUser(enriched);
       })
-      .catch(() => {
-        // Token is expired, invalid, or server error — clear the session
-        localStorage.removeItem('garage_token');
-        localStorage.removeItem('garage_current_user');
-        setCurrentUser(null);
+      .catch((err) => {
+        const isTimeout = err?.name === 'AbortError' || (err?.message || '').includes('timed out');
+        if (isTimeout && storedUser) {
+          // Backend is slow / cold-starting — keep the cached session, don't log out
+          console.warn('[AuthContext] Token validation timed out — keeping cached session.');
+        } else if (!isTimeout) {
+          // Genuine auth error (401/403) — clear the session
+          localStorage.removeItem('garage_token');
+          localStorage.removeItem('garage_current_user');
+          setCurrentUser(null);
+        }
       })
       .finally(() => {
-        setInitializing(false);
+        clearTimeout(hardTimeout);
+        setInitializing(false); // always un-block (no-op if already false)
       });
+
+    return () => { clearTimeout(hardTimeout); controller.abort(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // Only run once on mount
 
@@ -483,7 +507,11 @@ export const AuthProvider = ({ children }) => {
   const getPaymentRequestsAsync = useCallback(async () => {
     try {
       const data = await api.getMySubscription();
-      return data.requests || [];
+      const reqs = data.requests || [];
+      try {
+        localStorage.setItem('garage_payment_requests', JSON.stringify(reqs));
+      } catch {}
+      return reqs;
     } catch {
       return safeStorageRead('garage_payment_requests', []);
     }

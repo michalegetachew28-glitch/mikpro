@@ -36,8 +36,20 @@ const request = async (method, path, body = null, options = {}) => {
     const headers = { 'Content-Type': 'application/json' };
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(new Error('Request timed out. Please check your connection and try again.')), 45000);
+    // Support an external AbortController signal (e.g., for fast-timeout init validation).
+    // If provided, we still set our own internal timeout but link both signals together.
+    const internalController = new AbortController();
+    const timeoutMs = options.timeout || 45000;
+    const timeoutId = setTimeout(() => internalController.abort(), timeoutMs);
+
+    // If caller passed their own signal, abort us when it fires too
+    if (options.signal) {
+      if (options.signal.aborted) {
+        clearTimeout(timeoutId);
+        throw new Error('Request timed out. Please check your connection and try again.');
+      }
+      options.signal.addEventListener('abort', () => internalController.abort(), { once: true });
+    }
 
     let res;
     try {
@@ -45,11 +57,13 @@ const request = async (method, path, body = null, options = {}) => {
         method,
         headers,
         body: body ? JSON.stringify(body) : undefined,
-        signal: controller.signal
+        signal: internalController.signal
       });
     } catch (fetchErr) {
-      if (fetchErr?.name === 'AbortError' || controller.signal.aborted) {
-        throw new Error('Request timed out. Please check your connection and try again.');
+      if (fetchErr?.name === 'AbortError' || internalController.signal.aborted) {
+        const err = new Error('Request timed out. Please check your connection and try again.');
+        err.name = 'AbortError';
+        throw err;
       }
       throw fetchErr;
     } finally {
@@ -84,15 +98,15 @@ export const api = {
   // AUTH
   register: (payload) => request('POST', '/auth/register', payload, { silent: true }),
   login: (payload) => request('POST', '/auth/login', payload, { silent: true }),
-  getMe: () => request('GET', '/auth/me'),
+  getMe: (opts = {}) => request('GET', '/auth/me', null, { silent: true, timeout: 8000, ...opts }),
   getActiveGarages: () => request('GET', '/auth/garages'),
 
   // SUBSCRIPTIONS
-  getMySubscription: () => request('GET', '/subscriptions/my'),
+  getMySubscription: () => request('GET', '/subscriptions/my', null, { silent: true, timeout: 8000 }),
   submitPayment: (payload) => request('POST', '/subscriptions/submit', payload),
 
   // SETTINGS (platform plans & bank accounts)
-  getSettings: () => request('GET', '/settings'),
+  getSettings: () => request('GET', '/settings', null, { silent: true, timeout: 8000 }),
   updateSettings: (data) => request('PATCH', '/settings', data),
 
   // GARAGE PROFILE (admin)
