@@ -11,6 +11,10 @@ import { api } from '../services/api';
 import './Login.css';
 import InstallPWA from './InstallPWA';
 import './InstallPWA.css';
+import PasswordStrengthIndicator from './PasswordStrengthIndicator';
+import { evaluatePasswordStrength, ADMIN_PASSWORD_ERROR } from '../utils/passwordPolicy';
+import EthiopiaAddressSelector from './EthiopiaAddressSelector';
+import { EMPTY_ETHIOPIA_ADDRESS, isEthiopiaAddressComplete, formatEthiopiaAddress } from '../data/ethiopiaAddresses';
 
 const SIGNUP_STEP = { ROLE: 0, GARAGE: 1, SERVICES: 2, FORM: 3 };
 
@@ -32,6 +36,8 @@ const Login = () => {
   // Forgot password
   const [verificationCode, setVerificationCode] = useState('');
   const [userCodeInput, setUserCodeInput] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpVerified, setOtpVerified] = useState(false);
   const [showSmsToast, setShowSmsToast] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [accountMap, setAccountMap] = useState([]);
@@ -53,6 +59,7 @@ const Login = () => {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [garageAddress, setGarageAddress] = useState(EMPTY_ETHIOPIA_ADDRESS);
   const [garageName, setGarageName] = useState('');
   const [signupPhone, setSignupPhone] = useState('');
   const [signupPhoneValid, setSignupPhoneValid] = useState(true);
@@ -146,17 +153,30 @@ const Login = () => {
   const handleSignup = async (e) => {
     e.preventDefault();
     setError('');
-    if (!signupPhoneValid) { setError('Please enter a valid phone number.'); return; }
-    if (password.length < 6) { setError(t('passwordMinChar')); return; }
+    if (!signupPhoneValid) { setError(t('Please enter a valid phone number.')); return; }
+    if (signupRole === 'admin') {
+      if (!isEthiopiaAddressComplete(garageAddress)) {
+        setError(t('Please complete all required garage address fields.'));
+        return;
+      }
+      if (!evaluatePasswordStrength(password).isValid) {
+        setError(t(ADMIN_PASSWORD_ERROR));
+        return;
+      }
+    } else if (password.length < 6) {
+      setError(t('passwordMinChar'));
+      return;
+    }
     if (password !== confirmPassword) { setError(t('passwordsDoNotMatch')); return; }
     if (signupRole !== 'admin' && !selectedGarageId) { setError(t('Please select a garage.')); return; }
     setLoading(true);
     try {
+      const finalAddress = signupRole === 'admin' ? formatEthiopiaAddress(garageAddress) : address;
       const result = await registerAsync(
         name, email, signupPhone, password,
         signupRole,
         signupRole === 'admin' ? garageName : (selectedGarageObj?.name || ''),
-        address,
+        finalAddress,
         signupRole !== 'admin' ? selectedGarageId : null
       );
       if (!result.success) setError(result.message);
@@ -171,23 +191,41 @@ const Login = () => {
     const result = requestPasswordReset(identifier);
     if (result.success) {
       setVerificationCode(result.code);
-      setError('Verification code sent! Expires in 5m.');
+      setOtpSent(true);
+      setOtpVerified(false);
+      setError(t('Verification code sent! Expires in 5m.'));
       setResendCooldown(60);
       setShowSmsToast(true);
       setTimeout(() => setShowSmsToast(false), 8000);
-    } else { setError(result.message); }
+    } else { setError(t(result.message)); }
   };
+
+  const isForgotAdmin = (() => {
+    const finalIdentifier = loginEmail || loginPhone;
+    if (!finalIdentifier) return false;
+    const accounts = getAccounts();
+    const matched = accounts.find(a =>
+      (a.email && a.email.toLowerCase() === finalIdentifier.toLowerCase()) ||
+      (a.phone && a.phone === finalIdentifier)
+    );
+    return matched?.role === 'admin';
+  })();
 
   const handleReset = (e) => {
     e.preventDefault(); setError('');
-    if (password.length < 6) { setError('Password must be at least 6 characters.'); return; }
-    if (password !== confirmPassword) { setError('Passwords do not match.'); return; }
+    if (isForgotAdmin) {
+      if (!evaluatePasswordStrength(password).isValid) { setError(t(ADMIN_PASSWORD_ERROR)); return; }
+    } else if (password.length < 6) {
+      setError(t('passwordMinChar')); return;
+    }
+    if (password !== confirmPassword) { setError(t('passwordsDoNotMatch')); return; }
     const finalIdentifier = loginEmail || loginPhone;
     const result = resetPassword(finalIdentifier, password);
     if (result.success) {
-      alert(result.message); setTab('login');
-      setPassword(''); setVerificationCode(''); setUserCodeInput('');
-    } else { setError(result.message); }
+      alert(t(result.message)); setTab('login');
+      setPassword(''); setConfirmPassword(''); setVerificationCode(''); setUserCodeInput('');
+      setOtpSent(false); setOtpVerified(false);
+    } else { setError(t(result.message)); }
   };
 
   const toggleLanguage = () => setLanguage(t('am'));
@@ -195,12 +233,15 @@ const Login = () => {
     setSignupStep(SIGNUP_STEP.ROLE);
     setSelectedGarageId('');
     setGarageSearch('');
+    setGarageAddress(EMPTY_ETHIOPIA_ADDRESS);
     setSignupRole('customer');
     setError('');
   };
 
   // Step labels for progress bar
-  const stepLabels = signupRole === 'admin' ? ['Role', 'Account'] : ['Role', 'Garage', 'Services', 'Account'];
+  const stepLabels = signupRole === 'admin'
+    ? [t('Role'), t('Account')]
+    : [t('Role'), t('Garage'), t('Services'), t('Account')];
   const currentStepDisplay = signupRole === 'admin'
     ? (signupStep === SIGNUP_STEP.ROLE ? 1 : 2)
     : signupStep + 1;
@@ -300,7 +341,7 @@ const Login = () => {
                 </button>
               </div>
 
-              {error && <div className="lp-alert">{error}</div>}
+              {error && <div className="lp-alert">{t(error)}</div>}
 
               <button type="submit" className="lp-submit" disabled={loading}>
                 {loading ? <span className="loader-spinner xsmall" /> : `${t('signIn')} →`}
@@ -328,7 +369,7 @@ const Login = () => {
                   />
                   {(!verificationCode || error.includes('expired')) && (
                     <button type="button" className="btn-primary-small" disabled={resendCooldown > 0} onClick={handleSendOtp}>
-                      {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : t('Send Code')}
+                      {resendCooldown > 0 ? t('Resend in {seconds}s', { seconds: resendCooldown }) : t('Send Code')}
                     </button>
                   )}
                 </div>
@@ -348,14 +389,14 @@ const Login = () => {
                   </div>
                   {(!verificationCode || error.includes('expired')) && (
                     <button type="button" className="btn-primary-small" disabled={resendCooldown > 0 || !isPhoneValid} onClick={handleSendOtp}>
-                      {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : t('Send Code')}
+                      {resendCooldown > 0 ? t('Resend in {seconds}s', { seconds: resendCooldown }) : t('Send Code')}
                     </button>
                   )}
                 </div>
               </div>
 
               {/* OTP input */}
-              {verificationCode && !error.includes('Verified') && (
+              {verificationCode && !otpVerified && (
                 <div className="lp-field">
                   <label>{t('Verification Code')}</label>
                   <input
@@ -370,8 +411,13 @@ const Login = () => {
                       if (val.length === 6) {
                         const finalIdentifier = loginEmail || loginPhone;
                         const res = verifyResetOtp(finalIdentifier, val);
-                        if (res.success) { setError('Verified! Create your new password.'); setPassword(''); }
-                        else setError(res.message);
+                        if (res.success) {
+                          setOtpVerified(true);
+                          setError(t('Verified! Create your new password.'));
+                          setPassword('');
+                        } else {
+                          setError(t(res.message));
+                        }
                       }
                     }}
                   />
@@ -379,11 +425,14 @@ const Login = () => {
               )}
 
               {/* New password fields */}
-              {error.includes('Verified') && (
+              {otpVerified && (
                 <>
                   <div className="lp-field">
                     <label>{t('New Password')}</label>
                     <input className="lp-input" type="password" placeholder="••••••••" required value={password} onChange={e => setPassword(e.target.value)} />
+                    {isForgotAdmin && (
+                      <PasswordStrengthIndicator password={password} t={t} showWhenEmpty={true} />
+                    )}
                   </div>
                   <div className="lp-field">
                     <label>{t('Confirm New Password')}</label>
@@ -393,21 +442,27 @@ const Login = () => {
               )}
 
               {error && !error.includes('Enter code') && (
-                <div className={`lp-alert${error.includes('Verified') || error.includes('sent') ? ' success' : ''}`}>
-                  {error.includes('sent')
+                <div className={`lp-alert${otpVerified || otpSent ? ' success' : ''}`}>
+                  {otpSent && !otpVerified
                     ? <><strong>{t('CODE SENT')}</strong><br />{error}</>
                     : error}
                 </div>
               )}
 
-              {error.includes('Verified') && (
-                <button type="submit" className="lp-submit">{t('Save New Password')}</button>
+              {otpVerified && (
+                <button
+                  type="submit"
+                  className="lp-submit"
+                  disabled={isForgotAdmin && !evaluatePasswordStrength(password).isValid}
+                >
+                  {t('Save New Password')}
+                </button>
               )}
 
               <button
                 type="button"
                 className="lp-cancel-btn"
-                onClick={() => { setTab('login'); setLoginEmail(''); setLoginPhone(''); setPassword(''); setError(''); }}
+                onClick={() => { setTab('login'); setLoginEmail(''); setLoginPhone(''); setPassword(''); setError(''); setOtpSent(false); setOtpVerified(false); }}
               >
                 {t('cancel')}
               </button>
@@ -445,8 +500,8 @@ const Login = () => {
                 <p className="lp-subtitle">{t('Who are you?')}</p>
                 <div className="lp-roles">
                   {[
-                    { value: 'customer', label: t('customer') || 'Customer', icon: '👤', desc: 'Book services & track vehicles' },
-                    { value: 'admin', label: t('garageOwner') || 'Garage Owner', icon: '🏢', desc: 'Manage your own garage' },
+                    { value: 'customer', label: t('customer') || 'Customer', icon: '👤', desc: t('Book services & track vehicles') },
+                    { value: 'admin', label: t('garageOwner') || 'Garage Owner', icon: '🏢', desc: t('Manage your own garage') },
                   ].map(r => (
                     <button
                       key={r.value}
@@ -479,7 +534,7 @@ const Login = () => {
                     className="lp-input"
                     style={{ paddingLeft: 36 }}
                     type="text"
-                    placeholder="Search garage by name or location..."
+                    placeholder={t('Search garage by name or location...')}
                     value={garageSearch}
                     onChange={e => setGarageSearch(e.target.value)}
                   />
@@ -488,26 +543,26 @@ const Login = () => {
                 {garagesLoading && (
                   <div className="lp-loading">
                     <span className="loader-spinner xsmall" style={{ display: 'inline-block', marginBottom: 6 }} />
-                    <p style={{ margin: 0 }}>Loading garages…</p>
+                    <p style={{ margin: 0 }}>{t('Loading garages…')}</p>
                   </div>
                 )}
 
                 {garagesError && !garagesLoading && (
                   <div className="lp-error-box">
-                    ⚠ {garagesError}
+                    ⚠ {t(garagesError)}
                     <br />
                     <button className="lp-cancel-btn" style={{ margin: '6px auto 0', display: 'inline-block', width: 'auto', padding: '4px 10px' }}
                       onClick={() => {
                         setGaragesLoading(true); setGaragesError('');
                         api.getActiveGarages().then(d => setGarages(Array.isArray(d) ? d : [])).catch(e => setGaragesError(e.message)).finally(() => setGaragesLoading(false));
-                      }}>Retry</button>
+                      }}>{t('Retry')}</button>
                   </div>
                 )}
 
                 {!garagesLoading && !garagesError && filteredGarages.length === 0 && (
                   <div className="lp-empty">
                     <Building2 size={34} style={{ marginBottom: 8, opacity: 0.35 }} />
-                    <p style={{ margin: 0 }}>{garageSearch ? 'No garages match your search.' : 'No active garages available.'}</p>
+                    <p style={{ margin: 0 }}>{garageSearch ? t('No garages match your search.') : t('No active garages available.')}</p>
                   </div>
                 )}
 
@@ -619,19 +674,19 @@ const Login = () => {
                   <div className="lp-garage-badge">
                     <CheckCircle2 size={15} style={{ color: 'var(--primary)', flexShrink: 0 }} />
                     <span className="lp-garage-badge-name">{selectedGarageObj.name}</span>
-                    <button type="button" className="lp-garage-badge-change" onClick={() => setSignupStep(SIGNUP_STEP.GARAGE)}>Change</button>
+                    <button type="button" className="lp-garage-badge-change" onClick={() => setSignupStep(SIGNUP_STEP.GARAGE)}>{t('Change')}</button>
                   </div>
                 )}
 
                 <div className="lp-field">
                   <label>{t('name')}</label>
-                  <input className="lp-input" type="text" value={name} onChange={e => setName(e.target.value)} placeholder="John Doe" required />
+                  <input className="lp-input" type="text" value={name} onChange={e => setName(e.target.value)} placeholder={t('John Doe')} required />
                 </div>
 
                 {signupRole === 'admin' && (
                   <div className="lp-field">
                     <label>{t('garageName')}</label>
-                    <input className="lp-input" type="text" value={garageName} onChange={e => setGarageName(e.target.value)} placeholder="e.g. Addis Garage" required />
+                    <input className="lp-input" type="text" value={garageName} onChange={e => setGarageName(e.target.value)} placeholder={t('e.g. Addis Garage')} required />
                   </div>
                 )}
 
@@ -651,14 +706,26 @@ const Login = () => {
                   </div>
                 </div>
 
-                <div className="lp-field">
-                  <label>{t('address')} ({t('Opt.')})</label>
-                  <input className="lp-input" type="text" value={address} onChange={e => setAddress(e.target.value)} placeholder="e.g. Bole, Addis Ababa" />
-                </div>
+                {signupRole === 'admin' ? (
+                  <EthiopiaAddressSelector
+                    value={garageAddress}
+                    onChange={setGarageAddress}
+                    t={t}
+                    required={true}
+                  />
+                ) : (
+                  <div className="lp-field">
+                    <label>{t('address')} ({t('Opt.')})</label>
+                    <input className="lp-input" type="text" value={address} onChange={e => setAddress(e.target.value)} placeholder={t('e.g. Bole, Addis Ababa')} />
+                  </div>
+                )}
 
                 <div className="lp-field">
                   <label>{t('password')}</label>
                   <input className="lp-input" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••" required autoComplete="new-password" />
+                  {signupRole === 'admin' && (
+                    <PasswordStrengthIndicator password={password} t={t} showWhenEmpty={true} />
+                  )}
                 </div>
 
                 <div className="lp-field">
@@ -666,13 +733,23 @@ const Login = () => {
                   <input className="lp-input" type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="••••••••" required autoComplete="new-password" />
                 </div>
 
-                {error && <div className="lp-alert">{error}</div>}
+                {error && <div className="lp-alert">{t(error)}</div>}
 
                 <div className="lp-btn-row">
                   <button type="button" className="lp-back-btn" onClick={handleSignupBack}>
                     <ChevronLeft size={16} />{t('Back')}
                   </button>
-                  <button type="submit" className="lp-submit" disabled={loading}>
+                  <button
+                    type="submit"
+                    className="lp-submit"
+                    disabled={
+                      loading ||
+                      (signupRole === 'admin' && (
+                        !evaluatePasswordStrength(password).isValid ||
+                        !isEthiopiaAddressComplete(garageAddress)
+                      ))
+                    }
+                  >
                     {loading ? <span className="loader-spinner xsmall" /> : `${t('createAccount')} →`}
                   </button>
                 </div>
@@ -688,8 +765,8 @@ const Login = () => {
         <div className="lp-sms-toast">
           <div className="lp-sms-icon"><MessageSquare size={18} /></div>
           <div className="lp-sms-content">
-            <h4>MechPro Messages</h4>
-            <p>Your verification code is: <strong>{verificationCode}</strong></p>
+            <h4>{t('MechPro Messages')}</h4>
+            <p>{t('Your verification code is:')} <strong>{verificationCode}</strong></p>
           </div>
         </div>
       )}

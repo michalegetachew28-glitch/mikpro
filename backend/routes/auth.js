@@ -5,6 +5,7 @@ const jwt = require('jsonwebtoken');
 const router = express.Router();
 const prisma = require('../db');
 const { handleRouteError } = require('../middleware/errorHandler');
+const { validateStrongPassword } = require('../utils/passwordPolicy');
 
 // POST /api/auth/register
 router.post('/register', async (req, res) => {
@@ -13,6 +14,16 @@ router.post('/register', async (req, res) => {
 
     if (!name || !phone || !password) {
       return res.status(400).json({ error: 'Name, phone and password are required' });
+    }
+
+    if (role === 'admin' || !role) {
+      if (!address || !String(address).trim()) {
+        return res.status(400).json({ error: 'Garage address is required' });
+      }
+      const pwCheck = validateStrongPassword(password);
+      if (!pwCheck.valid) {
+        return res.status(400).json({ error: pwCheck.message });
+      }
     }
 
     const finalEmail = email ? email.trim() : `user_${phone}@temp.com`;
@@ -66,7 +77,7 @@ router.post('/register', async (req, res) => {
           displayId: customGarageId,
           ownerId: finalEmail,
           name: garageName || `${name}'s Garage`,
-          address: address || '',
+          address: address ? String(address).trim() : '',
           ownerName: name,
           email: finalEmail,
           phone,
@@ -93,45 +104,48 @@ router.post('/register', async (req, res) => {
       finalOwnerId = selectedGarage.ownerId;
     }
 
-    const user = await prisma.$transaction(async (tx) => {
-      // 1. Create User
-      const u = await tx.user.create({
-        data: {
-          ownerId: finalOwnerId,
-          name,
-          email: finalEmail,
-          phone,
-          password: hashedPassword,
-          role: role || 'admin',
-          garageName: finalGarageName,
-          address: address || '',
-          expiryDate: trialExpiry,
-          garageId: finalGarageId,
-          permissions: role === 'admin' ? ['all'] : (role === 'customer' ? ['my_data_view'] : [])
-        },
-        include: {
-          garage: {
-            select: { displayId: true }
-          }
-        }
-      });
+    const userData = {
+      ownerId: finalOwnerId,
+      name,
+      email: finalEmail,
+      phone,
+      password: hashedPassword,
+      role: role || 'admin',
+      garageName: finalGarageName,
+      address: address || '',
+      expiryDate: trialExpiry,
+      garageId: finalGarageId,
+      permissions: (role === 'admin' || !role) ? ['all'] : (role === 'customer' ? ['my_data_view'] : [])
+    };
 
-      // 2. Create Customer if role is customer
-      if (role === 'customer') {
-        await tx.customer.create({
-          data: {
-            id: u.id,
-            garageId: finalGarageId,
-            name,
-            phone,
-            email: finalEmail,
-            address: address || ''
-          }
-        });
+    const userInclude = {
+      garage: {
+        select: { displayId: true }
       }
+    };
 
-      return u;
-    });
+    const user = role === 'customer'
+      ? await prisma.$transaction(async (tx) => {
+          const u = await tx.user.create({
+            data: userData,
+            include: userInclude
+          });
+          await tx.customer.create({
+            data: {
+              id: u.id,
+              garageId: finalGarageId,
+              name,
+              phone,
+              email: finalEmail,
+              address: address || ''
+            }
+          });
+          return u;
+        }, { maxWait: 15000, timeout: 30000 })
+      : await prisma.user.create({
+          data: userData,
+          include: userInclude
+        });
 
     const token = jwt.sign(
       { id: user.id, role: user.role, garageId: user.garageId },

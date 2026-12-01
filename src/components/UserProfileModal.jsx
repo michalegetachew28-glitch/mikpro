@@ -3,6 +3,8 @@ import { X, Camera, User, Mail, Phone, Shield, Calendar, Edit2, Check, Trash2, L
 import { useAuth } from '../context/AuthContext';
 import { useAppContext } from '../context/AppContext';
 import './UserProfileModal.css';
+import PasswordStrengthIndicator from './PasswordStrengthIndicator';
+import { evaluatePasswordStrength, ADMIN_PASSWORD_ERROR } from '../utils/passwordPolicy';
 
 const UserProfileModal = ({ isOpen, onClose, userId = null }) => {
   const { currentUser, updateAccountInfo, getAccounts, verifyPassword, resetPassword } = useAuth();
@@ -61,6 +63,9 @@ const UserProfileModal = ({ isOpen, onClose, userId = null }) => {
   const handlePasswordChange = () => {
     if (!passwordData.current || !passwordData.new || !passwordData.confirm) {
       return setError('All fields are required');
+    }
+    if (currentUser?.role === 'admin' && !evaluatePasswordStrength(passwordData.new).isValid) {
+      return setError(t(ADMIN_PASSWORD_ERROR));
     }
     if (passwordData.new !== passwordData.confirm) {
       return setError('Passwords do not match');
@@ -280,6 +285,9 @@ const UserProfileModal = ({ isOpen, onClose, userId = null }) => {
                   value={passwordData.new} 
                   onChange={e => setPasswordData({...passwordData, new: e.target.value})}
                 />
+                {currentUser?.role === 'admin' && (
+                  <PasswordStrengthIndicator password={passwordData.new} t={t} showWhenEmpty={true} />
+                )}
               </div>
               <div className="form-group">
                 <label>{t('Confirm New Password')}</label>
@@ -292,7 +300,11 @@ const UserProfileModal = ({ isOpen, onClose, userId = null }) => {
               </div>
               <div className="profile-modal-actions">
                 <button className="btn-profile-secondary" onClick={() => setIsChangingPassword(false)}>{t('Cancel')}</button>
-                <button className="btn-profile-primary flex items-center gap-2" onClick={handlePasswordChange}>
+                <button
+                  className="btn-profile-primary flex items-center gap-2"
+                  onClick={handlePasswordChange}
+                  disabled={currentUser?.role === 'admin' && !evaluatePasswordStrength(passwordData.new).isValid}
+                >
                   <Check size={18} /> {t('Update Password')}
                 </button>
               </div>

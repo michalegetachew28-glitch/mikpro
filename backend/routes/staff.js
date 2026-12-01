@@ -4,6 +4,7 @@ const { authenticate } = require('../middleware/auth');
 const { handleRouteError } = require('../middleware/errorHandler');
 const router = express.Router();
 const prisma = require('../db');
+const { validateStrongPassword } = require('../utils/passwordPolicy');
 
 // Role-based default permissions
 const ROLE_DEFAULTS = {
@@ -56,11 +57,17 @@ router.post('/', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'A user with this phone or email already exists' });
     }
 
-    const hashedPassword = await bcrypt.hash(password, 10);
     const staffRole = role || 'mechanic';
     if (staffRole === 'customer') {
       return res.status(400).json({ error: 'Cannot create a customer account via staff routes' });
     }
+    if (staffRole === 'admin') {
+      const pwCheck = validateStrongPassword(password);
+      if (!pwCheck.valid) {
+        return res.status(400).json({ error: pwCheck.message });
+      }
+    }
+    const hashedPassword = await bcrypt.hash(password, 10);
     const permissions = ROLE_DEFAULTS[staffRole] || [];
 
     // Get garage info for ownerId linkage
@@ -117,6 +124,14 @@ router.put('/:id', authenticate, async (req, res) => {
     const existingUser = await prisma.user.findUnique({ where: { id } });
     if (!existingUser) return res.status(404).json({ error: 'Staff member not found' });
     if (existingUser.garageId !== req.user.garageId) return res.status(403).json({ error: 'Unauthorized' });
+
+    const targetRole = role || existingUser.role;
+    if (targetRole === 'admin' && password && password.trim() !== '') {
+      const pwCheck = validateStrongPassword(password);
+      if (!pwCheck.valid) {
+        return res.status(400).json({ error: pwCheck.message });
+      }
+    }
 
     const finalPhone = phone ? phone.trim() : undefined;
     const finalEmail = (email && email.trim() !== '') ? email.trim() : undefined;

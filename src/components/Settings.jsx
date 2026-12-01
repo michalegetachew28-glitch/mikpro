@@ -9,6 +9,8 @@ import { api } from '../services/api';
 import { SkeletonPageHeader, SkeletonBlock } from './SkeletonLoader';
 import GarageLocationSettings from './GarageLocationSettings';
 import './Settings.css';
+import PasswordStrengthIndicator from './PasswordStrengthIndicator';
+import { evaluatePasswordStrength, ADMIN_PASSWORD_ERROR } from '../utils/passwordPolicy';
 
 const Settings = () => {
   const { 
@@ -160,6 +162,11 @@ const Settings = () => {
     }
     
     if (profileData.password) {
+        if (currentUser?.role === 'admin' && !evaluatePasswordStrength(profileData.password).isValid) {
+            setSaveStatus('error');
+            alert(t(ADMIN_PASSWORD_ERROR));
+            return;
+        }
         if (!profileData.oldPassword) {
             setSaveStatus('error');
             alert(t('oldPasswordRequired'));
@@ -389,6 +396,9 @@ const Settings = () => {
                         className="auth-input"
                         placeholder="••••••••"
                     />
+                    {currentUser?.role === 'admin' && (
+                      <PasswordStrengthIndicator password={profileData.password} t={t} showWhenEmpty={false} />
+                    )}
                  </div>
                  <div className="form-group flex-1">
                     <label><Key size={14} /> {t('confirmPassword')}</label>
@@ -402,7 +412,11 @@ const Settings = () => {
                  </div>
               </div>
 
-              <button type="submit" className={`btn-primary save-profile-btn ${saveStatus}`}>
+              <button
+                type="submit"
+                className={`btn-primary save-profile-btn ${saveStatus}`}
+                disabled={Boolean(currentUser?.role === 'admin' && profileData.password && !evaluatePasswordStrength(profileData.password).isValid)}
+              >
                  <Save size={18} />
                  {t("Update Profile")}
               </button>

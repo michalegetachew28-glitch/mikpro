@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useAppContext } from '../context/AppContext';
 import './PhoneInput.css';
 
 const COUNTRY_CODES = [
   { code: '+251', label: '🇪🇹 +251 (ET)', flag: '🇪🇹' }
 ];
 
-const PhoneInput = ({ value, onChange, placeholder = "9XXXXXXXX or 7XXXXXXXX", required = false }) => {
+const PhoneInput = ({ value, onChange, placeholder, required = false }) => {
+  const { t } = useAppContext();
   const [countryCode, setCountryCode] = useState('+251');
   const [localNumber, setLocalNumber] = useState('');
   const [touched, setTouched] = useState(false);
@@ -84,14 +86,14 @@ const PhoneInput = ({ value, onChange, placeholder = "9XXXXXXXX or 7XXXXXXXX", r
           value={localNumber}
           onChange={handleNumberChange}
           onBlur={() => setTouched(true)}
-          placeholder={placeholder}
+          placeholder={placeholder || t('9XXXXXXXX or 7XXXXXXXX')}
           required={required}
           maxLength={9}
         />
       </div>
       {showError && (
         <span className="phone-error-msg">
-          Must be 9 digits starting with 7 or 9 (e.g. 911223344)
+          {t('Must be 9 digits starting with 7 or 9 (e.g. 911223344)')}
         </span>
       )}
     </div>

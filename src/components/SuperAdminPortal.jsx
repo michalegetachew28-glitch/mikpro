@@ -15,6 +15,8 @@ import {
   Paperclip, Image as ImageIcon, FileText, Mic
 } from 'lucide-react';
 import './SuperAdminPortal.css';
+import PasswordStrengthIndicator from './PasswordStrengthIndicator';
+import { evaluatePasswordStrength, ADMIN_PASSWORD_ERROR } from '../utils/passwordPolicy';
 
 /* ─── helpers ─────────────────────────────────────── */
 const fmt = (n) => Number(n || 0).toLocaleString();
@@ -197,6 +199,10 @@ const ClientsPanel = ({ accounts, garages, onRefresh, filterStatus, setFilterSta
     setOnboardErr('');
     if (!onboardForm.name || !onboardForm.garageName || (!onboardForm.email && !onboardForm.phone) || !onboardForm.password) {
       setOnboardErr('Please fill all required fields.');
+      return;
+    }
+    if (!evaluatePasswordStrength(onboardForm.password).isValid) {
+      setOnboardErr(ADMIN_PASSWORD_ERROR);
       return;
     }
     const result = await registerAsync(onboardForm.name, onboardForm.email, onboardForm.phone, onboardForm.password, 'admin', onboardForm.garageName);
@@ -427,12 +433,21 @@ const ClientsPanel = ({ accounts, garages, onRefresh, filterStatus, setFilterSta
                   <label className="sap-form-label">{f.label}</label>
                   <input className="sap-form-input" type={f.type} placeholder={f.placeholder}
                     value={onboardForm[f.key]} onChange={e => setOnboardForm(p => ({ ...p, [f.key]: e.target.value }))} />
+                  {f.key === 'password' && (
+                    <PasswordStrengthIndicator password={onboardForm.password} showWhenEmpty={true} />
+                  )}
                 </div>
               ))}
             </div>
             <div className="sap-modal-footer">
               <button className="sap-btn-ghost" onClick={() => setShowOnboard(false)}>Cancel</button>
-              <button className="sap-btn-primary" onClick={handleOnboard}><Check size={16} /> Onboard Client</button>
+              <button
+                className="sap-btn-primary"
+                onClick={handleOnboard}
+                disabled={!evaluatePasswordStrength(onboardForm.password).isValid}
+              >
+                <Check size={16} /> Onboard Client
+              </button>
             </div>
           </div>
         </div>
@@ -627,11 +642,20 @@ const UsersPanel = ({ accounts, garages, onRefresh }) => {
                     {showPw ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>
                 </div>
+                {editForm.role === 'admin' && (
+                  <PasswordStrengthIndicator password={editForm.password} showWhenEmpty={false} />
+                )}
               </div>
             </div>
             <div className="sap-modal-footer">
               <button className="sap-btn-ghost" onClick={() => setEditUser(null)}>Cancel</button>
-              <button className="sap-btn-primary" onClick={saveEdit}><Check size={16} /> Save Changes</button>
+              <button
+                className="sap-btn-primary"
+                onClick={saveEdit}
+                disabled={Boolean(editForm.role === 'admin' && editForm.password && !evaluatePasswordStrength(editForm.password).isValid)}
+              >
+                <Check size={16} /> Save Changes
+              </button>
             </div>
           </div>
         </div>

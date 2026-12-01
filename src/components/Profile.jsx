@@ -7,6 +7,8 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useAppContext } from '../context/AppContext';
 import './Profile.css';
+import PasswordStrengthIndicator from './PasswordStrengthIndicator';
+import { evaluatePasswordStrength, ADMIN_PASSWORD_ERROR } from '../utils/passwordPolicy';
 
 const Profile = () => {
   const { userId } = useParams();
@@ -103,6 +105,9 @@ const Profile = () => {
   const handlePasswordChange = () => {
     if (!passwordData.current || !passwordData.new || !passwordData.confirm) {
       return setError(t('All fields are required'));
+    }
+    if (currentUser?.role === 'admin' && !evaluatePasswordStrength(passwordData.new).isValid) {
+      return setError(t(ADMIN_PASSWORD_ERROR));
     }
     if (passwordData.new !== passwordData.confirm) {
       return setError(t('Passwords do not match'));
@@ -365,6 +370,9 @@ const Profile = () => {
                     value={passwordData.new}
                     onChange={e => setPasswordData({ ...passwordData, new: e.target.value })}
                   />
+                  {currentUser?.role === 'admin' && (
+                    <PasswordStrengthIndicator password={passwordData.new} t={t} showWhenEmpty={true} />
+                  )}
                 </div>
                 <div className="edit-field">
                   <label>{t('Verify New Password')}</label>
@@ -378,7 +386,11 @@ const Profile = () => {
 
                 <div className="profile-cta-buttons">
                   <button className="btn-premium-ghost" onClick={() => setIsChangingPassword(false)}>{t('Go Back')}</button>
-                  <button className="btn-premium-primary" onClick={handlePasswordChange}>
+                  <button
+                    className="btn-premium-primary"
+                    onClick={handlePasswordChange}
+                    disabled={currentUser?.role === 'admin' && !evaluatePasswordStrength(passwordData.new).isValid}
+                  >
                     <Check size={20} /> {t('Commit Password Change')}
                   </button>
                 </div>

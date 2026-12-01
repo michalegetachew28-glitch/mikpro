@@ -8,6 +8,8 @@ import { api } from '../services/api';
 import { SkeletonCardGrid } from './SkeletonLoader';
 import ErrorState from './ErrorState';
 import './Staff.css';
+import PasswordStrengthIndicator from './PasswordStrengthIndicator';
+import { evaluatePasswordStrength, ADMIN_PASSWORD_ERROR } from '../utils/passwordPolicy';
 
 const ALL_PERMISSIONS = [
   'repairs_view', 'repairs_manage',
@@ -152,6 +154,10 @@ const Staff = () => {
     }
 
     if (editingId) {
+      if (formData.password && formData.role === 'admin' && !evaluatePasswordStrength(formData.password).isValid) {
+        setError(t(ADMIN_PASSWORD_ERROR));
+        return;
+      }
       if (formData.password && formData.password !== formData.confirmPassword) {
         setError(t('passwordsDoNotMatch'));
         return;
@@ -177,6 +183,10 @@ const Staff = () => {
     } else {
       if (!formData.phone || !formData.password) {
         setError(t("Phone and password are required for new accounts."));
+        return;
+      }
+      if (formData.role === 'admin' && !evaluatePasswordStrength(formData.password).isValid) {
+        setError(t(ADMIN_PASSWORD_ERROR));
         return;
       }
       if (formData.password !== formData.confirmPassword) {
@@ -344,6 +354,12 @@ const Staff = () => {
                 </div>
               </div>
 
+              {formData.role === 'admin' && (
+                <div className="form-group">
+                  <PasswordStrengthIndicator password={formData.password} t={t} showWhenEmpty={!editingId} />
+                </div>
+              )}
+
               <div className="form-group">
                 <label>{t("Role")} *</label>
                 <select value={formData.role} onChange={(e) => setFormData({ ...formData, role: e.target.value })} required>
@@ -359,7 +375,13 @@ const Staff = () => {
 
               <div className="modal-actions">
                 <button type="button" className="btn-text" onClick={handleCloseModal}>{t('cancel')}</button>
-                <button type="submit" className="btn-primary">{editingId ? t('save') : t('add')}</button>
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={formData.role === 'admin' && (!editingId || Boolean(formData.password)) && !evaluatePasswordStrength(formData.password).isValid}
+                >
+                  {editingId ? t('save') : t('add')}
+                </button>
               </div>
             </form>
           </div>
