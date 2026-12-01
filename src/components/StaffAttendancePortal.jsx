@@ -87,12 +87,12 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
       const data = await api.getAttendanceTodayStatus(selectedEmployeeId);
       setTodayData(data);
     } catch (err) {
-      setLoadError(err.message || 'Unable to load attendance profile.');
-      showToast('Error loading attendance status: ' + err.message, 'error');
+      setLoadError(err.message || t('Unable to load attendance profile.'));
+      showToast(`${t('Error loading attendance status')}: ${err.message}`, 'error');
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [selectedEmployeeId, showToast]);
+  }, [selectedEmployeeId, showToast, t]);
 
   useEffect(() => {
     loadTodayStatus();
@@ -101,7 +101,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
   // Request GPS Location when component mounts
   const acquireGps = useCallback(() => {
     if (!navigator.geolocation) {
-      setGpsError('Geolocation is not supported by your browser');
+      setGpsError(t('Geolocation is not supported by your browser'));
       setGpsLoading(false);
       return;
     }
@@ -124,16 +124,16 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
         }
       },
       (err) => {
-        let msg = 'Location access denied or unavailable.';
-        if (err.code === 1) msg = 'Location permission denied. Please allow location access to verify attendance.';
-        else if (err.code === 2) msg = 'GPS position unavailable. Check device settings.';
-        else if (err.code === 3) msg = 'GPS request timed out.';
+        let msg = t('Location access denied or unavailable.');
+        if (err.code === 1) msg = t('Location permission denied. Please allow location access to verify attendance.');
+        else if (err.code === 2) msg = t('GPS position unavailable. Check device settings.');
+        else if (err.code === 3) msg = t('GPS request timed out.');
         setGpsError(msg);
         setGpsLoading(false);
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
-  }, [todayData?.garageSettings]);
+  }, [todayData?.garageSettings, t]);
 
   useEffect(() => {
     if (todayData) {
@@ -154,10 +154,10 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
     setLivenessPassed(false);
     setLivenessStage('blink');
     baselineEarRef.current = null;
-    setLivenessMessage('Look straight and blink both eyes (close briefly)');
+    setLivenessMessage(t('Look straight and blink both eyes (close briefly)'));
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setCameraError('Camera API is not supported in this browser or requires HTTPS/localhost.');
+      setCameraError(t('Camera API is not supported in this browser or requires HTTPS/localhost.'));
       setStartingCamera(false);
       return;
     }
@@ -165,7 +165,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
     try {
       // Ensure any previous stream is closed before opening a new one
       if (cameraStreamRef.current) {
-        cameraStreamRef.current.getTracks().forEach(t => t.stop());
+        cameraStreamRef.current.getTracks().forEach(tr => tr.stop());
         cameraStreamRef.current = null;
       }
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -174,7 +174,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
       cameraStreamRef.current = stream;
       setCameraActive(true);
     } catch (err) {
-      setCameraError('Camera access denied or unavailable. Please enable camera permission and try again.');
+      setCameraError(t('Camera access denied or unavailable. Please enable camera permission and try again.'));
       setCameraActive(false);
     } finally {
       setStartingCamera(false);
@@ -262,15 +262,15 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
               if (passed) {
                 if (livenessStage === 'blink') {
                   setLivenessStage('smile');
-                  setLivenessMessage('Blink detected! Now please smile for the camera');
+                  setLivenessMessage(t('Blink detected! Now please smile for the camera'));
                 } else if (livenessStage === 'smile') {
                   setLivenessStage('passed');
                   setLivenessPassed(true);
                   currentLivenessPassed = true;
-                  setLivenessMessage('Liveness verified! Real person confirmed.');
+                  setLivenessMessage(t('Liveness verified! Real person confirmed.'));
                 }
               } else {
-                setLivenessMessage(check.message);
+                setLivenessMessage(t(check.message));
               }
             }
           }
@@ -293,7 +293,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
                 } else {
                   setFaceVerified(false);
                   setMatchScore(comparison.confidence);
-                  setVerificationError(`Face mismatch (${comparison.confidence}% match). Must match registered profile.`);
+                  setVerificationError(`${t('Face mismatch')} (${comparison.confidence}% ${t('Match')}). ${t('Must match registered profile.')}`);
                 }
               }
             } catch (e) {
@@ -305,7 +305,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
         }
       } catch (err) {
         if (!cancelled) {
-          setVerificationError(err.message || 'Face detection error');
+          setVerificationError(err.message || t('Face detection error'));
         }
       } finally {
         if (!cancelled) {
@@ -327,12 +327,12 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
     if (submitting) return;
 
     if (!gpsCoords) {
-      showToast('Cannot clock in: GPS location coordinates not detected yet.', 'error');
+      showToast(t('Cannot clock in: GPS location coordinates not detected yet.'), 'error');
       return;
     }
 
     if (todayData?.garageSettings?.requireFaceVerification && !faceVerified) {
-      showToast('Cannot clock in: Live face identity verification required.', 'error');
+      showToast(t('Cannot clock in: Live face identity verification required.'), 'error');
       return;
     }
 
@@ -349,12 +349,12 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
         livenessVerified: livenessPassed || !todayData?.garageSettings?.requireLiveness
       });
 
-      showToast(res.message || 'Clocked in successfully!', 'success');
+      showToast(res.message || t('Clocked in successfully!'), 'success');
       stopCamera();
       await loadTodayStatus();
       if (onRefreshAdminData) onRefreshAdminData();
     } catch (err) {
-      showToast('Clock-in failed: ' + err.message, 'error');
+      showToast(`${t('Clock-in failed')}: ${err.message}`, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -365,12 +365,12 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
     if (submitting) return;
 
     if (!gpsCoords) {
-      showToast('Cannot clock out: GPS location coordinates not detected yet.', 'error');
+      showToast(t('Cannot clock out: GPS location coordinates not detected yet.'), 'error');
       return;
     }
 
     if (todayData?.garageSettings?.requireFaceVerification && !faceVerified) {
-      showToast('Cannot clock out: Live face identity verification required.', 'error');
+      showToast(t('Cannot clock out: Live face identity verification required.'), 'error');
       return;
     }
 
@@ -387,12 +387,12 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
         livenessVerified: livenessPassed || !todayData?.garageSettings?.requireLiveness
       });
 
-      showToast(res.message || 'Clocked out successfully!', 'success');
+      showToast(res.message || t('Clocked out successfully!'), 'success');
       stopCamera();
       await loadTodayStatus();
       if (onRefreshAdminData) onRefreshAdminData();
     } catch (err) {
-      showToast('Clock-out failed: ' + err.message, 'error');
+      showToast(`${t('Clock-out failed')}: ${err.message}`, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -402,7 +402,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
   const startEnrollCamera = async () => {
     setEnrollCameraError(null);
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      const msg = 'Camera API is not supported in this browser or requires HTTPS/localhost.';
+      const msg = t('Camera API is not supported in this browser or requires HTTPS/localhost.');
       setEnrollCameraError(msg);
       showToast(msg, 'error');
       return;
@@ -414,7 +414,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
       enrollStreamRef.current = stream;
       setEnrollCameraActive(true);
     } catch (err) {
-      const msg = 'Cannot access camera for enrollment: ' + err.message;
+      const msg = `${t('Cannot access camera for enrollment')}: ${err.message}`;
       setEnrollCameraError(msg);
       showToast(msg, 'error');
     }
@@ -446,7 +446,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
     try {
       const detection = await detectFace(enrollVideoRef.current);
       if (!detection) {
-        showToast('No clear face detected. Please face the camera in good lighting.', 'error');
+        showToast(t('No clear face detected. Please face the camera in good lighting.'), 'error');
         setEnrolling(false);
         return;
       }
@@ -461,12 +461,12 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
       });
 
       enrolledDescriptorRef.current = descriptorArr;
-      showToast(`Face enrolled successfully for ${todayData.employee.fullName}!`, 'success');
+      showToast(`${t('Face enrolled successfully for')} ${todayData.employee.fullName}!`, 'success');
       stopEnrollCamera();
       setShowEnrollModal(false);
       await loadTodayStatus(true);
     } catch (err) {
-      showToast('Enrollment failed: ' + err.message, 'error');
+      showToast(`${t('Enrollment failed')}: ${err.message}`, 'error');
     } finally {
       setEnrolling(false);
     }
@@ -476,7 +476,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
     return (
       <div className="staff-loading-card">
         <RefreshCw className="staff-spin" size={32} />
-        <p>Loading biometric attendance profile...</p>
+        <p>{t('Loading biometric attendance profile...')}</p>
       </div>
     );
   }
@@ -485,11 +485,11 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
     return (
       <div className="staff-loading-card">
         <AlertTriangle size={36} style={{ color: '#ef4444' }} />
-        <p style={{ color: '#ef4444', fontWeight: 600 }}>Unable to load attendance profile</p>
+        <p style={{ color: '#ef4444', fontWeight: 600 }}>{t('Unable to load attendance profile')}</p>
         <p style={{ fontSize: '0.85rem', opacity: 0.8 }}>{loadError}</p>
         <button type="button" className="staff-btn-camera-start" onClick={loadTodayStatus}>
           <RefreshCw size={16} />
-          <span>Retry</span>
+          <span>{t('Retry')}</span>
         </button>
       </div>
     );
@@ -521,25 +521,25 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
               </div>
             )}
             {emp?.faceEnrolled ? (
-              <span className="staff-enrolled-badge" title="Face Biometrics Registered">
+              <span className="staff-enrolled-badge" title={t('Face Biometrics Registered')}>
                 <ShieldCheck size={14} />
               </span>
             ) : (
-              <span className="staff-unenrolled-badge" title="Face Not Enrolled">
+              <span className="staff-unenrolled-badge" title={t('Face Not Enrolled')}>
                 <AlertTriangle size={14} />
               </span>
             )}
           </div>
           <div>
-            <div className="staff-greeting">Welcome,</div>
+            <div className="staff-greeting">{t('Welcome')},</div>
             <h2>{emp?.fullName || currentUser?.name}</h2>
             <div className="staff-meta-row">
-              <span className="staff-badge">{emp?.employeeNumber || 'STAFF'}</span>
-              <span className="staff-badge-dept">{emp?.department || currentUser?.role}</span>
+              <span className="staff-badge">{emp?.employeeNumber || t('STAFF')}</span>
+              <span className="staff-badge-dept">{t(emp?.department || currentUser?.role)}</span>
               {emp?.faceEnrolled ? (
-                <span className="staff-badge-success"><CheckCircle2 size={12} /> Biometrics Active</span>
+                <span className="staff-badge-success"><CheckCircle2 size={12} /> {t('Biometrics Active')}</span>
               ) : (
-                <span className="staff-badge-warning"><AlertTriangle size={12} /> Biometrics Not Enrolled</span>
+                <span className="staff-badge-warning"><AlertTriangle size={12} /> {t('Biometrics Not Enrolled')}</span>
               )}
             </div>
           </div>
@@ -557,11 +557,11 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
 
           <div className="staff-shift-status">
             {!hasClockedIn ? (
-              <span className="shift-pill not-started">Shift Not Started</span>
+              <span className="shift-pill not-started">{t('Shift Not Started')}</span>
             ) : !hasClockedOut ? (
-              <span className="shift-pill working">● Active on Shift</span>
+              <span className="shift-pill working">● {t('Active on Shift')}</span>
             ) : (
-              <span className="shift-pill completed">✓ Shift Completed</span>
+              <span className="shift-pill completed">✓ {t('Shift Completed')}</span>
             )}
           </div>
         </div>
@@ -572,7 +572,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
         {/* Left Column: Verification Camera & Actions */}
         <div className="staff-action-card">
           <div className="staff-card-header">
-            <h3><Camera size={18} /> Biometric Identity Verification</h3>
+            <h3><Camera size={18} /> {t('Biometric Identity Verification')}</h3>
             {emp?.faceEnrolled ? (
               (isAdminOrManager || garageSettings?.allowSelfRegistration) && (
                 <button
@@ -580,7 +580,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
                   className="staff-btn-text"
                   onClick={() => { setShowEnrollModal(true); startEnrollCamera(); }}
                 >
-                  Re-enroll Face
+                  {t('Re-enroll Face')}
                 </button>
               )
             ) : (
@@ -589,7 +589,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
                 className="staff-btn-enroll-prompt"
                 onClick={() => { setShowEnrollModal(true); startEnrollCamera(); }}
               >
-                + Enroll Face Now
+                + {t('Enroll Face Now')}
               </button>
             )}
           </div>
@@ -602,10 +602,10 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
                 {!emp?.faceEnrolled ? (
                   <>
                     <p style={{ fontWeight: 600, color: '#f8fafc', margin: 0 }}>
-                      Step 1: Save Your Face Profile First
+                      {t('Step 1: Save Your Face Profile First')}
                     </p>
                     <p style={{ fontSize: '0.85rem', margin: 0 }}>
-                      Register your face once before clocking in or out.
+                      {t('Register your face once before clocking in or out.')}
                     </p>
                     <button
                       type="button"
@@ -613,12 +613,12 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
                       onClick={() => { setShowEnrollModal(true); startEnrollCamera(); }}
                     >
                       <Camera size={16} />
-                      <span>Start Camera &amp; Save Face</span>
+                      <span>{t('Start Camera & Save Face')}</span>
                     </button>
                   </>
                 ) : (
                   <>
-                    <p>Start live camera verification to clock in or out.</p>
+                    <p>{t('Start live camera verification to clock in or out.')}</p>
                     <button
                       type="button"
                       className="staff-btn-camera-start"
@@ -626,7 +626,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
                       disabled={startingCamera}
                     >
                       <Camera size={16} />
-                      <span>{startingCamera ? 'Starting Camera...' : 'Start Camera'}</span>
+                      <span>{startingCamera ? t('Starting Camera...') : t('Start Camera')}</span>
                     </button>
                   </>
                 )}
@@ -655,7 +655,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
                 <div className="staff-video-overlay-pill">
                   {faceVerified ? (
                     <span className="pill-success">
-                      <CheckCircle2 size={16} /> Verified ({matchScore}% Match)
+                      <CheckCircle2 size={16} /> {t('Verified')} ({matchScore}% {t('Match')})
                     </span>
                   ) : faceDetected ? (
                     <span className="pill-action">
@@ -664,7 +664,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
                     </span>
                   ) : (
                     <span className="pill-waiting">
-                      <Crosshair size={16} /> Align face inside frame
+                      <Crosshair size={16} /> {t('Align face inside frame')}
                     </span>
                   )}
                 </div>
@@ -673,7 +673,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
                   type="button"
                   className="staff-btn-stop-camera"
                   onClick={stopCamera}
-                  title="Close Camera"
+                  title={t('Close Camera')}
                 >
                   ✕
                 </button>
@@ -699,8 +699,8 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
             >
               <UserCheck size={20} />
               <div>
-                <strong>{submitting ? 'Verifying...' : 'Clock In'}</strong>
-                <small>{hasClockedIn ? `Clocked in at ${new Date(rec.checkIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : !emp?.faceEnrolled && requireFace ? 'Save Face First' : 'Start Work Shift'}</small>
+                <strong>{submitting ? t('Verifying...') : t('Clock In')}</strong>
+                <small>{hasClockedIn ? `${t('Clocked in at')} ${new Date(rec.checkIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : !emp?.faceEnrolled && requireFace ? t('Save Face First') : t('Start Work Shift')}</small>
               </div>
             </button>
 
@@ -712,8 +712,8 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
             >
               <CheckCircle2 size={20} />
               <div>
-                <strong>{submitting ? 'Verifying...' : 'Clock Out'}</strong>
-                <small>{hasClockedOut ? `Clocked out at ${new Date(rec.checkOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : !emp?.faceEnrolled && requireFace ? 'Save Face First' : 'End Work Shift'}</small>
+                <strong>{submitting ? t('Verifying...') : t('Clock Out')}</strong>
+                <small>{hasClockedOut ? `${t('Clocked out at')} ${new Date(rec.checkOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : !emp?.faceEnrolled && requireFace ? t('Save Face First') : t('End Work Shift')}</small>
               </div>
             </button>
           </div>
@@ -724,8 +724,8 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
           {/* GPS Radar Card */}
           <div className="staff-card">
             <div className="staff-card-header">
-              <h3><Navigation size={18} /> GPS Geofence Radar</h3>
-              <button type="button" className="staff-btn-refresh" onClick={acquireGps} disabled={gpsLoading} title="Refresh GPS">
+              <h3><Navigation size={18} /> {t('GPS Geofence Radar')}</h3>
+              <button type="button" className="staff-btn-refresh" onClick={acquireGps} disabled={gpsLoading} title={t('Refresh GPS')}>
                 <RefreshCw size={14} className={gpsLoading ? 'staff-spin' : ''} />
               </button>
             </div>
@@ -734,14 +734,14 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
               {gpsLoading ? (
                 <div className="gps-state-loading">
                   <RefreshCw className="staff-spin" size={24} />
-                  <span>Acquiring high-accuracy GPS coordinates...</span>
+                  <span>{t('Acquiring high-accuracy GPS coordinates...')}</span>
                 </div>
               ) : gpsError ? (
                 <div className="gps-state-error">
                   <AlertTriangle size={24} />
                   <span>{gpsError}</span>
                   <button type="button" className="staff-btn-secondary" onClick={acquireGps}>
-                    Retry GPS Access
+                    {t('Retry GPS Access')}
                   </button>
                 </div>
               ) : (
@@ -751,20 +751,20 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
                       {distanceToGarage !== null ? (
                         <>
                           <strong>{distanceToGarage}</strong>
-                          <span>meters from garage</span>
+                          <span>{t('meters from garage')}</span>
                         </>
                       ) : (
-                        <span>Garage location pending setup</span>
+                        <span>{t('Garage location pending setup')}</span>
                       )}
                     </div>
                     <div>
                       {isInsideGeofence ? (
                         <span className="geofence-badge-inside">
-                          <CheckCircle2 size={16} /> Inside Geofence
+                          <CheckCircle2 size={16} /> {t('Inside Geofence')}
                         </span>
                       ) : (
                         <span className="geofence-badge-outside">
-                          <AlertTriangle size={16} /> Outside Geofence
+                          <AlertTriangle size={16} /> {t('Outside Geofence')}
                         </span>
                       )}
                     </div>
@@ -772,15 +772,15 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
 
                   <div className="gps-stats-list">
                     <div className="gps-stat-item">
-                      <span>Accuracy</span>
+                      <span>{t('Accuracy')}</span>
                       <strong>±{gpsAccuracy}m</strong>
                     </div>
                     <div className="gps-stat-item">
-                      <span>Allowed Radius</span>
+                      <span>{t('Allowed Radius')}</span>
                       <strong>{garageSettings?.geofenceRadius || 100}m</strong>
                     </div>
                     <div className="gps-stat-item">
-                      <span>Coordinates</span>
+                      <span>{t('Coordinates')}</span>
                       <strong>{gpsCoords?.latitude?.toFixed(4)}, {gpsCoords?.longitude?.toFixed(4)}</strong>
                     </div>
                   </div>
@@ -791,20 +791,20 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
 
           {/* Today's Log Card */}
           <div className="staff-card">
-            <h3><Clock size={18} /> Today's Attendance Timeline</h3>
+            <h3><Clock size={18} /> {t("Today's Attendance Timeline")}</h3>
             <div className="staff-timeline">
               <div className={`timeline-item ${hasClockedIn ? 'done' : 'pending'}`}>
                 <div className="timeline-icon">
                   {hasClockedIn ? <Check size={14} /> : '1'}
                 </div>
                 <div className="timeline-content">
-                  <div className="timeline-title">Clock-In</div>
+                  <div className="timeline-title">{t('Clock-In')}</div>
                   <div className="timeline-time">
-                    {hasClockedIn ? new Date(rec.checkIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Not recorded'}
+                    {hasClockedIn ? new Date(rec.checkIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : t('Not recorded')}
                   </div>
                   {rec?.clockInDistance !== null && rec?.clockInDistance !== undefined && (
                     <div className="timeline-sub">
-                      Distance: {rec.clockInDistance}m | Face Verified: {rec.clockInFaceVerified ? 'Yes' : 'No'}
+                      {t('Distance')}: {rec.clockInDistance}m | {t('Face Verified')}: {rec.clockInFaceVerified ? t('Yes') : t('No')}
                     </div>
                   )}
                 </div>
@@ -815,13 +815,13 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
                   {hasClockedOut ? <Check size={14} /> : '2'}
                 </div>
                 <div className="timeline-content">
-                  <div className="timeline-title">Clock-Out</div>
+                  <div className="timeline-title">{t('Clock-Out')}</div>
                   <div className="timeline-time">
-                    {hasClockedOut ? new Date(rec.checkOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Pending shift completion'}
+                    {hasClockedOut ? new Date(rec.checkOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : t('Pending shift completion')}
                   </div>
                   {rec?.workingHours > 0 && (
                     <div className="timeline-sub">
-                      Total Shift: {rec.workingHours} hrs {rec.overtimeHours > 0 ? `(${rec.overtimeHours}h OT)` : ''}
+                      {t('Total Shift')}: {rec.workingHours} {t('hrs')} {rec.overtimeHours > 0 ? `(${rec.overtimeHours}h OT)` : ''}
                     </div>
                   )}
                 </div>
@@ -832,7 +832,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
           {/* Past History Table */}
           {todayData?.history && todayData.history.length > 0 && (
             <div className="staff-card">
-              <h3><Calendar size={18} /> Recent Attendance History</h3>
+              <h3><Calendar size={18} /> {t('Recent Attendance History')}</h3>
               <div className="staff-history-list">
                 {todayData.history.slice(0, 5).map(h => (
                   <div key={h.id} className="history-row">
@@ -844,9 +844,9 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
                     </div>
                     <div className="history-right">
                       <span className={`status-pill ${h.status.toLowerCase().replace(' ', '-')}`}>
-                        {h.status}
+                        {t(h.status)}
                       </span>
-                      <small>{h.workingHours || 0} hrs</small>
+                      <small>{h.workingHours || 0} {t('hrs')}</small>
                     </div>
                   </div>
                 ))}
@@ -861,7 +861,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
         <div className="staff-modal-overlay">
           <div className="staff-modal-content">
             <div className="staff-modal-header">
-              <h3>Enroll Face Biometrics: {emp?.fullName}</h3>
+              <h3>{t('Enroll Face Biometrics')}: {emp?.fullName}</h3>
               <button
                 type="button"
                 className="staff-modal-close"
@@ -873,7 +873,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
 
             <div className="staff-modal-body">
               <p className="staff-modal-desc">
-                Look directly into the camera in a well-lit area without sunglasses or hats. The system will extract your unique 128-d face descriptor vector.
+                {t('Look directly into the camera in a well-lit area without sunglasses or hats. The system will extract your unique 128-d face descriptor vector.')}
               </p>
 
               <div className="staff-enroll-camera-box">
@@ -900,7 +900,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
                   onClick={() => { stopEnrollCamera(); setShowEnrollModal(false); }}
                   disabled={enrolling}
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 {!enrollCameraActive && (
                   <button
@@ -910,7 +910,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
                     disabled={enrolling}
                   >
                     <Camera size={16} />
-                    <span>Retry Camera</span>
+                    <span>{t('Retry Camera')}</span>
                   </button>
                 )}
                 <button
@@ -920,7 +920,7 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
                   disabled={enrolling || !enrollCameraActive}
                 >
                   {enrolling ? <RefreshCw className="staff-spin" size={16} /> : <Camera size={16} />}
-                  <span>{enrolling ? 'Saving Face...' : 'Capture & Save Face'}</span>
+                  <span>{enrolling ? t('Saving Face...') : t('Capture & Save Face')}</span>
                 </button>
               </div>
             </div>

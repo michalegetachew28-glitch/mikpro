@@ -3,7 +3,7 @@
 .att-layout {
   display: flex;
   min-height: 100vh;
-  background: var(--bg-body);
+  background: var(--bg-main);
 }
 
 /* ─── Desktop Sidebar ─── */
@@ -128,7 +128,7 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  background: var(--bg-body);
+  background: var(--bg-surface);
   transition: all 0.2s ease;
 }
 

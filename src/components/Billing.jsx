@@ -28,7 +28,7 @@ const Billing = () => {
   const { currentUser } = useAuth();
 
   const location = useLocation();
-  const [activeTab, setActiveTab] = useState('invoices'); // invoices, settings, reports
+  const [activeTab, setActiveTab] = useState('invoices'); // invoices, settings
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [currency, setCurrency] = useState(billingSettings.currency || 'ETB');
@@ -47,7 +47,7 @@ const Billing = () => {
   const [dateFilter, setDateFilter] = useState({ from: '', to: '', exact: '' }); // URL of image to zoom or null
   useEffect(() => {
     const hash = location.hash.replace('#', '');
-    if (['invoices', 'settings', 'reports'].includes(hash)) {
+    if (['invoices', 'settings'].includes(hash)) {
       setActiveTab(hash);
     }
 
@@ -370,14 +370,9 @@ const Billing = () => {
         <FileText size={18} /> {t('invoices')}
       </button>
       {(currentUser?.permissions?.includes('all') || (currentUser?.permissions?.includes('billing_manage') && currentUser?.role !== 'cashier')) && (
-        <>
-          <button className={`billing-tab ${activeTab === 'settings' ? 'active' : ''}`} onClick={() => setActiveTab('settings')}>
-            <Settings size={18} /> {t('paymentSettings')}
-          </button>
-          <button className={`billing-tab ${activeTab === 'reports' ? 'active' : ''}`} onClick={() => setActiveTab('reports')}>
-            <BarChart3 size={18} /> {t('financialReports')}
-          </button>
-        </>
+        <button className={`billing-tab ${activeTab === 'settings' ? 'active' : ''}`} onClick={() => setActiveTab('settings')}>
+          <Settings size={18} /> {t('paymentSettings')}
+        </button>
       )}
     </div>
   );
@@ -1139,7 +1134,7 @@ const Billing = () => {
     <div className="settings-grid">
       <div className="settings-card" style={{ gridColumn: '1 / -1' }}>
         <h2><Settings size={24} /> {t("Global Billing Preferences")}</h2>
-        <form onSubmit={handleSaveGlobalSettings} className="glass-panel" style={{ padding: 24, display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 20, alignItems: 'end' }}>
+        <form onSubmit={handleSaveGlobalSettings} className="glass-panel billing-preferences-form">
           <div className="form-group">
             <label style={{ color: 'var(--text-primary)', fontWeight: 700 }}>{t('tax')} (%)</label>
             <input
@@ -1216,23 +1211,6 @@ const Billing = () => {
           ))}
           <button className="btn-outline" style={{ width: '100%' }} onClick={() => { setEditingAccountId(null); setShowAccountModal('phone'); }}><Plus size={16} /> {t('addAccount')}</button>
         </div>
-      </div>
-    </div>
-  );
-
-  const renderReports = () => (
-    <div className="reports-dashboard">
-      <div className="stat-card">
-        <div className="stat-label">{t('TOTAL BILLED (ETB)')}</div>
-        <div className="stat-value">{stats.total.toLocaleString()}</div>
-      </div>
-      <div className="stat-card">
-        <div className="stat-label">{t('TOTAL PAID (ETB)')}</div>
-        <div className="stat-value" style={{ color: 'var(--success)' }}>{stats.paid.toLocaleString()}</div>
-      </div>
-      <div className="stat-card">
-        <div className="stat-label">{t('OUTSTANDING (ETB)')}</div>
-        <div className="stat-value" style={{ color: 'var(--danger)' }}>{stats.unpaid.toLocaleString()}</div>
       </div>
     </div>
   );
@@ -1899,7 +1877,6 @@ const Billing = () => {
           </div>
         )}
         {activeTab === 'settings' && renderSettings()}
-        {activeTab === 'reports' && renderReports()}
       </div>
     </div>
   );

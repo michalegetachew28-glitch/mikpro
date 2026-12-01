@@ -136,7 +136,7 @@ const AttendanceEmployeeSummary = () => {
                 <div
                   key={stat.label}
                   style={{
-                    background: 'var(--bg-body)',
+                    background: 'var(--bg-surface)',
                     borderRadius: 10,
                     padding: '8px 4px',
                     textAlign: 'center',

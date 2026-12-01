@@ -4,9 +4,9 @@ import { api } from '../services/api';
 import { db, rtdb } from '../services/firebase';
 import {
   collection, query, where, onSnapshot, addDoc,
-  serverTimestamp, orderBy, updateDoc, doc
+  orderBy, updateDoc, doc
 } from 'firebase/firestore';
-import { ref, set, onValue, onDisconnect, off, update } from 'firebase/database';
+import { ref, set, onValue, onDisconnect, off, update, serverTimestamp as rtdbServerTimestamp } from 'firebase/database';
 import { translations } from '../data/translations';
 import { formatEthiopianDate } from '../utils/ethiopianDate';
 
@@ -573,8 +573,8 @@ export const AppProvider = ({ children }) => {
 
       // Presence Logic (RTDB)
       const presenceRef = ref(rtdb, `presence/${currentUser.id}`);
-      set(presenceRef, { online: true, lastSeen: serverTimestamp(), name: currentUser.name });
-      onDisconnect(presenceRef).set({ online: false, lastSeen: serverTimestamp(), name: currentUser.name });
+      set(presenceRef, { online: true, lastSeen: rtdbServerTimestamp(), name: currentUser.name });
+      onDisconnect(presenceRef).set({ online: false, lastSeen: rtdbServerTimestamp(), name: currentUser.name });
 
       // Listen for other users' presence
       const allPresenceRef = ref(rtdb, 'presence');
@@ -2609,7 +2609,7 @@ export const AppProvider = ({ children }) => {
   }, [currentUser, setMessages]);
 
   const sendInternalMessage = useCallback(async (recipientId, text, type = 'text', fileName = null, garageId = null) => {
-    if (!currentUser || !recipientId) return false;
+    if (!currentUser || !recipientId || !db) return false;
     try {
       const fileData = (type !== 'text' && typeof text === 'string' && (text.startsWith('data:') || text.startsWith('blob:'))) ? text : null;
       const msgText = fileData ? (fileName || type) : text;
@@ -2638,7 +2638,7 @@ export const AppProvider = ({ children }) => {
   }, [currentUser]);
 
   const markInternalMessagesRead = useCallback(async (otherUserId) => {
-    if (!currentUser) return;
+    if (!currentUser || !db) return;
     const unreadMsgs = internalMessages.filter(m =>
       m.recipientId === currentUser.id && m.senderId === otherUserId && !m.read
     );

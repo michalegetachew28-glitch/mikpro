@@ -7,6 +7,7 @@ import {
   XCircle, CreditCard, Table, PieChart, ShieldOff
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useAppContext } from '../context/AppContext';
 import { api } from '../services/api';
 import { SkeletonStatsGrid, SkeletonTable } from './SkeletonLoader';
 import ErrorState from './ErrorState';
@@ -24,11 +25,11 @@ const loadChart = () =>
   });
 
 // ─── Helpers ─────────────────────────────────────────────────
-const fmt = (n) =>
+const fmt = (n, currencyLabel = 'ETB') =>
   `${Number(n || 0).toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
-  })} ETB`;
+  })} ${currencyLabel}`;
 
 const fmtCount = (n) => (n || 0).toLocaleString('en-US');
 
@@ -48,7 +49,7 @@ const CHART_COLORS = [
 ];
 
 // ─── Mini Line Chart ─────────────────────────────────────────
-const LineChartCanvas = ({ data, label, color }) => {
+const LineChartCanvas = ({ data, label, color, currencyLabel = 'ETB' }) => {
   const ref = useRef(null);
   const chartRef = useRef(null);
 
@@ -84,7 +85,7 @@ const LineChartCanvas = ({ data, label, color }) => {
             legend: { display: false },
             tooltip: {
               callbacks: {
-                label: (ctx) => ` ${ctx.raw.toLocaleString('en-US', { minimumFractionDigits: 2 })} ETB`
+                label: (ctx) => ` ${ctx.raw.toLocaleString('en-US', { minimumFractionDigits: 2 })} ${currencyLabel}`
               }
             }
           },
@@ -111,7 +112,7 @@ const LineChartCanvas = ({ data, label, color }) => {
 };
 
 // ─── Donut / Pie Chart ────────────────────────────────────────
-const PieChartCanvas = ({ data, type = 'doughnut' }) => {
+const PieChartCanvas = ({ data, type = 'doughnut', currencyLabel = 'ETB' }) => {
   const ref = useRef(null);
   const chartRef = useRef(null);
 
@@ -142,7 +143,7 @@ const PieChartCanvas = ({ data, type = 'doughnut' }) => {
             legend: { display: false },
             tooltip: {
               callbacks: {
-                label: (ctx) => ` ${ctx.raw.toLocaleString('en-US', { minimumFractionDigits: 2 })} ETB`
+                label: (ctx) => ` ${ctx.raw.toLocaleString('en-US', { minimumFractionDigits: 2 })} ${currencyLabel}`
               }
             }
           }
@@ -150,7 +151,7 @@ const PieChartCanvas = ({ data, type = 'doughnut' }) => {
       });
     });
     return () => { cancelled = true; };
-  }, [data, type]);
+  }, [data, type, currencyLabel]);
 
   return <canvas ref={ref} />;
 };
@@ -158,6 +159,7 @@ const PieChartCanvas = ({ data, type = 'doughnut' }) => {
 // ─── Main Revenue Component ───────────────────────────────────
 const Revenue = () => {
   const { currentUser } = useAuth();
+  const { t } = useAppContext();
   const role = currentUser?.role;
 
   // ── Permission Guard ──────────────────────────────────────
@@ -167,8 +169,8 @@ const Revenue = () => {
       <div className="revenue-page">
         <div className="rev-access-denied">
           <ShieldOff size={56} style={{ color: '#ef4444', opacity: 0.5 }} />
-          <h2>Access Denied</h2>
-          <p>You do not have permission to view the Revenue page.</p>
+          <h2>{t('Access Denied')}</h2>
+          <p>{t('You do not have permission to view the Revenue page.')}</p>
         </div>
       </div>
     );
@@ -221,11 +223,11 @@ const Revenue = () => {
       const data = await api.getRevenueSummary();
       setSummary(data);
     } catch {
-      setError(e => ({ ...e, summary: 'Failed to load revenue summary.' }));
+      setError(e => ({ ...e, summary: t('Failed to load revenue summary.') }));
     } finally {
       setLoading(l => ({ ...l, summary: false }));
     }
-  }, []);
+  }, [t]);
 
   // ── Fetch List ────────────────────────────────────────────
   const fetchList = useCallback(async () => {
@@ -236,11 +238,11 @@ const Revenue = () => {
       setRevenueList(data.data || []);
       setPagination(data.pagination || {});
     } catch {
-      setError(e => ({ ...e, list: 'Failed to load revenue list.' }));
+      setError(e => ({ ...e, list: t('Failed to load revenue list.') }));
     } finally {
       setLoading(l => ({ ...l, list: false }));
     }
-  }, [buildParams]);
+  }, [buildParams, t]);
 
   // ── Fetch Analytics ───────────────────────────────────────
   const fetchAnalytics = useCallback(async () => {
@@ -250,11 +252,11 @@ const Revenue = () => {
       const data = await api.getRevenueAnalytics();
       setAnalytics(data);
     } catch {
-      setError(e => ({ ...e, analytics: 'Failed to load analytics.' }));
+      setError(e => ({ ...e, analytics: t('Failed to load analytics.') }));
     } finally {
       setLoading(l => ({ ...l, analytics: false }));
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => { fetchSummary(); }, [fetchSummary]);
   useEffect(() => { fetchList(); }, [fetchList]);
@@ -292,11 +294,11 @@ const Revenue = () => {
   };
 
   const handleExportCSV = () => {
-    const headers = ['Invoice #','Repair Order','Customer','Plate','Model','Payment Method','Amount (ETB)','Status','Payment Date','Cashier'];
+    const headers = [t('Invoice #'), t('Repair Order'), t('Customer'), t('Plate'), t('Model'), t('Payment Method'), t('Amount (ETB)'), t('Status'), t('Payment Date'), t('Cashier')];
     const rows = revenueList.map(r => [
       r.invoiceNumber, r.repairOrderNumber, r.customerName,
       r.vehiclePlate, r.vehicleModel, r.paymentMethod,
-      r.amount, r.status,
+      r.amount, t(r.status === 'paid' ? 'Paid' : r.status) || r.status,
       new Date(r.paymentDate).toLocaleDateString(),
       r.cashier
     ]);
@@ -308,11 +310,11 @@ const Revenue = () => {
 
   const handleExportExcel = () => {
     // Simple TSV (Excel-compatible)
-    const headers = ['Invoice #','Repair Order','Customer','Plate','Model','Payment Method','Amount (ETB)','Status','Payment Date','Cashier'];
+    const headers = [t('Invoice #'), t('Repair Order'), t('Customer'), t('Plate'), t('Model'), t('Payment Method'), t('Amount (ETB)'), t('Status'), t('Payment Date'), t('Cashier')];
     const rows = revenueList.map(r => [
       r.invoiceNumber, r.repairOrderNumber, r.customerName,
       r.vehiclePlate, r.vehicleModel, r.paymentMethod,
-      r.amount, r.status,
+      r.amount, t(r.status === 'paid' ? 'Paid' : r.status) || r.status,
       new Date(r.paymentDate).toLocaleDateString(),
       r.cashier
     ]);
@@ -331,13 +333,13 @@ const Revenue = () => {
         <td>${r.vehicleModel}</td>
         <td>${r.paymentMethod}</td>
         <td style="text-align:right">${Number(r.amount).toLocaleString('en-US',{minimumFractionDigits:2})}</td>
-        <td>${r.status}</td>
+        <td>${t(r.status === 'paid' ? 'Paid' : r.status) || r.status}</td>
         <td>${new Date(r.paymentDate).toLocaleDateString()}</td>
         <td>${r.cashier}</td>
       </tr>`).join('');
     win.document.write(`
       <!DOCTYPE html><html><head>
-      <title>Revenue Report</title>
+      <title>${t('Revenue Report')}</title>
       <style>
         body { font-family: Arial, sans-serif; font-size: 11px; padding: 20px; }
         h1 { font-size: 18px; margin-bottom: 4px; }
@@ -347,13 +349,13 @@ const Revenue = () => {
         td { padding:6px 8px; border-bottom:1px solid #eee; }
         tr:nth-child(even) td { background:#f9fafb; }
       </style></head><body>
-      <h1>Revenue Report</h1>
-      <p>Generated: ${new Date().toLocaleString()} &nbsp;|&nbsp; Total Records: ${pagination.total}</p>
+      <h1>${t('Revenue Report')}</h1>
+      <p>${t('Generated:')} ${new Date().toLocaleString()} &nbsp;|&nbsp; ${t('Total Records:')} ${pagination.total}</p>
       <table>
         <thead><tr>
-          <th>Invoice #</th><th>Repair Order</th><th>Customer</th><th>Plate</th>
-          <th>Model</th><th>Payment Method</th><th>Amount (ETB)</th><th>Status</th>
-          <th>Date</th><th>Cashier</th>
+          <th>${t('Invoice #')}</th><th>${t('Repair Order')}</th><th>${t('Customer')}</th><th>${t('Plate')}</th>
+          <th>${t('Model')}</th><th>${t('Payment Method')}</th><th>${t('Amount (ETB)')}</th><th>${t('Status')}</th>
+          <th>${t('Date')}</th><th>${t('Cashier')}</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>
@@ -372,7 +374,7 @@ const Revenue = () => {
     }));
 
     const weekly = (analytics.weekly || []).map(d => ({
-      label: `Week of ${formatAxisDate(d.date)}`,
+      label: `${t('Week of')} ${formatAxisDate(d.date)}`,
       amount: d.amount
     }));
 
@@ -396,26 +398,26 @@ const Revenue = () => {
 
     const paidVsUnpaid = analytics.paidVsUnpaid
       ? [
-          { label: 'Paid', value: analytics.paidVsUnpaid.paid, color: '#10b981' },
-          { label: 'Unpaid', value: analytics.paidVsUnpaid.unpaid, color: '#ef4444' }
+          { label: t('Paid'), value: analytics.paidVsUnpaid.paid, color: '#10b981' },
+          { label: t('Unpaid'), value: analytics.paidVsUnpaid.unpaid, color: '#ef4444' }
         ]
       : [];
 
     const periodMap = { daily, weekly, monthly, yearly };
 
     return { periodMap, paymentMethods, paidVsUnpaid };
-  }, [analytics]);
+  }, [analytics, t]);
 
   // ── Summary Cards ─────────────────────────────────────────
   const renderSummary = () => {
     const cards = [
-      { key: 'today',        label: 'Today\'s Revenue',     type: 'today',  value: summary?.today,        icon: <Clock size={18} />,        isAmount: true  },
-      { key: 'week',         label: 'Weekly Revenue',       type: 'week',   value: summary?.week,         icon: <Calendar size={18} />,     isAmount: true  },
-      { key: 'month',        label: 'Monthly Revenue',      type: 'month',  value: summary?.month,        icon: <TrendingUp size={18} />,   isAmount: true  },
-      { key: 'year',         label: 'Yearly Revenue',       type: 'year',   value: summary?.year,         icon: <BarChart3 size={18} />,    isAmount: true  },
-      { key: 'total',        label: 'Total Revenue',        type: 'total',  value: summary?.total,        icon: <DollarSign size={18} />,   isAmount: true  },
-      { key: 'paidInvoices', label: 'Total Paid Invoices',  type: 'paid',   value: summary?.paidInvoices, icon: <CheckCircle size={18} />,  isAmount: false },
-      { key: 'unpaidInvoices',label: 'Total Unpaid Invoices',type: 'unpaid', value: summary?.unpaidInvoices,icon: <XCircle size={18} />,    isAmount: false }
+      { key: 'today',        label: t("Today's Revenue"),     type: 'today',  value: summary?.today,        icon: <Clock size={18} />,        isAmount: true  },
+      { key: 'week',         label: t('Weekly Revenue'),       type: 'week',   value: summary?.week,         icon: <Calendar size={18} />,     isAmount: true  },
+      { key: 'month',        label: t('Monthly Revenue'),      type: 'month',  value: summary?.month,        icon: <TrendingUp size={18} />,   isAmount: true  },
+      { key: 'year',         label: t('Yearly Revenue'),       type: 'year',   value: summary?.year,         icon: <BarChart3 size={18} />,    isAmount: true  },
+      { key: 'total',        label: t('Total Revenue'),        type: 'total',  value: summary?.total,        icon: <DollarSign size={18} />,   isAmount: true  },
+      { key: 'paidInvoices', label: t('Total Paid Invoices'),  type: 'paid',   value: summary?.paidInvoices, icon: <CheckCircle size={18} />,  isAmount: false },
+      { key: 'unpaidInvoices',label: t('Total Unpaid Invoices'),type: 'unpaid', value: summary?.unpaidInvoices,icon: <XCircle size={18} />,    isAmount: false }
     ];
 
     if (loading.summary) {
@@ -434,8 +436,8 @@ const Revenue = () => {
             <div className="rev-card-label">{c.label}</div>
             <div className="rev-card-value">
               {c.isAmount
-                ? fmt(c.value)
-                : <>{fmtCount(c.value)} <small>invoices</small></>
+                ? fmt(c.value, t('ETB'))
+                : <>{fmtCount(c.value)} <small>{t('invoices')}</small></>
               }
             </div>
           </div>
@@ -446,19 +448,19 @@ const Revenue = () => {
 
   // ── Filter Bar ────────────────────────────────────────────
   const filterOptions = [
-    { id: 'all',        label: 'All Time'    },
-    { id: 'today',      label: 'Today'       },
-    { id: 'yesterday',  label: 'Yesterday'   },
-    { id: 'this_week',  label: 'This Week'   },
-    { id: 'this_month', label: 'This Month'  },
-    { id: 'this_year',  label: 'This Year'   },
-    { id: 'exact',      label: 'Specific Day'},
-    { id: 'custom',     label: 'Custom Range'}
+    { id: 'all',        label: t('All Time')     },
+    { id: 'today',      label: t('Today')        },
+    { id: 'yesterday',  label: t('Yesterday')    },
+    { id: 'this_week',  label: t('This Week')    },
+    { id: 'this_month', label: t('This Month')   },
+    { id: 'this_year',  label: t('This Year')    },
+    { id: 'exact',      label: t('Specific Day') },
+    { id: 'custom',     label: t('Custom Range') }
   ];
 
   const renderFilters = () => (
     <div className="revenue-filter-bar">
-      <label>Filter:</label>
+      <label>{t('Filter:')}</label>
       <div className="filter-btn-group">
         {filterOptions.map(f => (
           <button
@@ -481,9 +483,9 @@ const Revenue = () => {
       )}
       {dateFilter === 'custom' && (
         <div className="filter-date-inputs">
-          <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>From</span>
+          <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>{t('From')}</span>
           <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} />
-          <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>To</span>
+          <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>{t('To')}</span>
           <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} />
         </div>
       )}
@@ -491,10 +493,10 @@ const Revenue = () => {
         className="rev-export-btn"
         style={{ marginLeft: 'auto', color: 'var(--primary)', borderColor: 'var(--primary)' }}
         onClick={() => { fetchSummary(); fetchList(); fetchAnalytics(); }}
-        title="Refresh data"
+        title={t('Refresh data')}
       >
         <RefreshCw size={14} />
-        <span>Refresh</span>
+        <span>{t('Refresh')}</span>
       </button>
     </div>
   );
@@ -508,23 +510,23 @@ const Revenue = () => {
           <Search size={16} />
           <input
             type="text"
-            placeholder="Search invoice, customer, plate, order..."
+            placeholder={t('Search invoice, customer, plate, order...')}
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
         </div>
         <div className="rev-export-group">
           <button className="rev-export-btn print" onClick={handlePrint}>
-            <Printer size={14} /><span>Print</span>
+            <Printer size={14} /><span>{t('Print')}</span>
           </button>
           <button className="rev-export-btn pdf" onClick={handleExportPDF}>
-            <FileText size={14} /><span>PDF</span>
+            <FileText size={14} /><span>{t('PDF')}</span>
           </button>
           <button className="rev-export-btn excel" onClick={handleExportExcel}>
-            <FileSpreadsheet size={14} /><span>Excel</span>
+            <FileSpreadsheet size={14} /><span>{t('Excel')}</span>
           </button>
           <button className="rev-export-btn csv" onClick={handleExportCSV}>
-            <Download size={14} /><span>CSV</span>
+            <Download size={14} /><span>{t('CSV')}</span>
           </button>
         </div>
       </div>
@@ -534,18 +536,18 @@ const Revenue = () => {
         {loading.list ? (
           <div className="rev-loading-state">
             <div className="loader-spinner" />
-            <p>Loading revenue data…</p>
+            <p>{t('Loading revenue data…')}</p>
           </div>
         ) : error.list ? (
           <div className="rev-error-state">
             <AlertCircle size={40} />
             <p>{error.list}</p>
-            <button className="btn-primary" onClick={fetchList}>Retry</button>
+            <button className="btn-primary" onClick={fetchList}>{t('Retry')}</button>
           </div>
         ) : revenueList.length === 0 ? (
           <div className="rev-empty-state">
             <DollarSign size={56} />
-            <p>No revenue records found for the selected period.</p>
+            <p>{t('No revenue records found for the selected period.')}</p>
           </div>
         ) : (
           <>
@@ -554,23 +556,23 @@ const Revenue = () => {
                 <thead>
                   <tr>
                     <th onClick={() => handleSort('orderId')} className={sortBy === 'orderId' ? 'sorted' : ''}>
-                      Invoice # <SortIcon field="orderId" />
+                      {t('Invoice #')} <SortIcon field="orderId" />
                     </th>
-                    <th>Repair Order #</th>
+                    <th>{t('Repair Order #')}</th>
                     <th onClick={() => handleSort('customerName')} className={sortBy === 'customerName' ? 'sorted' : ''}>
-                      Customer <SortIcon field="customerName" />
+                      {t('Customer')} <SortIcon field="customerName" />
                     </th>
-                    <th>Plate No.</th>
-                    <th>Vehicle Model</th>
-                    <th>Payment Method</th>
+                    <th>{t('Plate No.')}</th>
+                    <th>{t('Vehicle Model')}</th>
+                    <th>{t('Payment Method')}</th>
                     <th onClick={() => handleSort('totalAmount')} className={sortBy === 'totalAmount' ? 'sorted' : ''} style={{ textAlign: 'right' }}>
-                      Amount (ETB) <SortIcon field="totalAmount" />
+                      {t('Amount (ETB)')} <SortIcon field="totalAmount" />
                     </th>
-                    <th>Status</th>
+                    <th>{t('Status')}</th>
                     <th onClick={() => handleSort('createdAt')} className={sortBy === 'createdAt' ? 'sorted' : ''}>
-                      Payment Date <SortIcon field="createdAt" />
+                      {t('Payment Date')} <SortIcon field="createdAt" />
                     </th>
-                    <th>Cashier</th>
+                    <th>{t('Cashier')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -593,7 +595,7 @@ const Revenue = () => {
                       <td>
                         <span className="rev-status-badge paid">
                           <CheckCircle size={10} style={{ marginRight: 4 }} />
-                          Paid
+                          {t('Paid')}
                         </span>
                       </td>
                       <td style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
@@ -611,7 +613,11 @@ const Revenue = () => {
             {/* Pagination */}
             <div className="rev-pagination">
               <span className="rev-pagination-info">
-                Showing {((pagination.page - 1) * pagination.limit) + 1}–{Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total} records
+                {t('Showing {start}–{end} of {total} records', {
+                  start: ((pagination.page - 1) * pagination.limit) + 1,
+                  end: Math.min(pagination.page * pagination.limit, pagination.total),
+                  total: pagination.total
+                })}
               </span>
               <div className="rev-pagination-controls">
                 <button
@@ -655,7 +661,7 @@ const Revenue = () => {
       return (
         <div className="rev-loading-state">
           <div className="loader-spinner" />
-          <p>Loading analytics…</p>
+          <p>{t('Loading analytics…')}</p>
         </div>
       );
     }
@@ -664,7 +670,7 @@ const Revenue = () => {
         <div className="rev-error-state">
           <AlertCircle size={40} />
           <p>{error.analytics}</p>
-          <button className="btn-primary" onClick={fetchAnalytics}>Retry</button>
+          <button className="btn-primary" onClick={fetchAnalytics}>{t('Retry')}</button>
         </div>
       );
     }
@@ -676,7 +682,7 @@ const Revenue = () => {
       <>
         {/* Revenue trend chart */}
         <div className="rev-chart-card" style={{ marginBottom: 20 }}>
-          <h3><TrendingUp size={16} /> Revenue Trend</h3>
+          <h3><TrendingUp size={16} /> {t('Revenue Trend')}</h3>
           <div className="chart-period-tabs">
             {['daily','weekly','monthly','yearly'].map(p => (
               <button
@@ -684,7 +690,7 @@ const Revenue = () => {
                 className={`chart-period-btn ${chartPeriod === p ? 'active' : ''}`}
                 onClick={() => setChartPeriod(p)}
               >
-                {p.charAt(0).toUpperCase() + p.slice(1)}
+                {t(p.charAt(0).toUpperCase() + p.slice(1))}
               </button>
             ))}
           </div>
@@ -692,14 +698,15 @@ const Revenue = () => {
             {currentChartData.length === 0 ? (
               <div className="rev-empty-state" style={{ padding: '24px' }}>
                 <BarChart3 size={36} />
-                <p>No revenue data for this period.</p>
+                <p>{t('No revenue data for this period.')}</p>
               </div>
             ) : (
               <LineChartCanvas
                 key={chartPeriod}
                 data={currentChartData}
-                label="Revenue (ETB)"
+                label={t('Revenue (ETB)')}
                 color="#6366f1"
+                currencyLabel={t('ETB')}
               />
             )}
           </div>
@@ -708,15 +715,15 @@ const Revenue = () => {
         {/* Pie + Donut */}
         <div className="revenue-analytics-grid">
           <div className="rev-chart-card">
-            <h3><PieChart size={16} /> Payment Method Breakdown</h3>
+            <h3><PieChart size={16} /> {t('Payment Method Breakdown')}</h3>
             <div className="rev-chart-canvas-wrapper" style={{ height: 200 }}>
               {(chartData.paymentMethods || []).length === 0 ? (
                 <div className="rev-empty-state" style={{ padding: '16px' }}>
                   <PieChart size={28} />
-                  <p>No payment data.</p>
+                  <p>{t('No payment data.')}</p>
                 </div>
               ) : (
-                <PieChartCanvas data={chartData.paymentMethods} type="pie" />
+                <PieChartCanvas data={chartData.paymentMethods} type="pie" currencyLabel={t('ETB')} />
               )}
             </div>
             {chartData.paymentMethods.length > 0 && (
@@ -726,7 +733,7 @@ const Revenue = () => {
                     <span className="rev-legend-dot" style={{ background: CHART_COLORS[i % CHART_COLORS.length] }} />
                     <span>{m.label}</span>
                     <span style={{ marginLeft: 'auto', fontWeight: 700, color: 'var(--text-primary)' }}>
-                      {Number(m.value).toLocaleString('en-US', { minimumFractionDigits: 2 })} ETB
+                      {Number(m.value).toLocaleString('en-US', { minimumFractionDigits: 2 })} {t('ETB')}
                     </span>
                   </div>
                 ))}
@@ -735,15 +742,15 @@ const Revenue = () => {
           </div>
 
           <div className="rev-chart-card">
-            <h3><ArrowUpRight size={16} /> Paid vs Unpaid</h3>
+            <h3><ArrowUpRight size={16} /> {t('Paid vs Unpaid')}</h3>
             <div className="rev-chart-canvas-wrapper" style={{ height: 200 }}>
               {(chartData.paidVsUnpaid || []).every(d => d.value === 0) ? (
                 <div className="rev-empty-state" style={{ padding: '16px' }}>
                   <BarChart3 size={28} />
-                  <p>No invoice data.</p>
+                  <p>{t('No invoice data.')}</p>
                 </div>
               ) : (
-                <PieChartCanvas data={chartData.paidVsUnpaid} type="doughnut" />
+                <PieChartCanvas data={chartData.paidVsUnpaid} type="doughnut" currencyLabel={t('ETB')} />
               )}
             </div>
             {(chartData.paidVsUnpaid || []).length > 0 && (
@@ -753,7 +760,7 @@ const Revenue = () => {
                     <span className="rev-legend-dot" style={{ background: m.color }} />
                     <span>{m.label}</span>
                     <span style={{ marginLeft: 'auto', fontWeight: 700, color: 'var(--text-primary)' }}>
-                      {Number(m.value).toLocaleString('en-US', { minimumFractionDigits: 2 })} ETB
+                      {Number(m.value).toLocaleString('en-US', { minimumFractionDigits: 2 })} {t('ETB')}
                     </span>
                   </div>
                 ))}
@@ -771,21 +778,21 @@ const Revenue = () => {
       {/* Header */}
       <div className="revenue-header">
         <div className="revenue-header-left">
-          <h1>Revenue</h1>
-          <p>Track income, invoices, and financial performance across all periods.</p>
+          <h1>{t('Revenue')}</h1>
+          <p>{t('Track income, invoices, and financial performance across all periods.')}</p>
         </div>
         <div className="revenue-header-right">
           <button
             className={`rev-tab ${activeTab === 'list' ? 'active' : ''}`}
             onClick={() => setActiveTab('list')}
           >
-            <Table size={16} /> Revenue List
+            <Table size={16} /> {t('Revenue List')}
           </button>
           <button
             className={`rev-tab ${activeTab === 'analytics' ? 'active' : ''}`}
             onClick={() => setActiveTab('analytics')}
           >
-            <BarChart3 size={16} /> Analytics
+            <BarChart3 size={16} /> {t('Analytics')}
           </button>
         </div>
       </div>

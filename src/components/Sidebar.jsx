@@ -96,7 +96,6 @@ const Sidebar = () => {
       items: [
         { path: '/revenue', label: t('Revenue'), icon: <TrendingUp size={20} />, roles: ['admin', 'manager', 'coder'] },
         { path: '/billing#invoices', label: t('invoices'), icon: <ClipboardList size={20} />, roles: ['admin', 'cashier', 'customer', 'coder'] },
-        { path: '/billing#reports', label: t('financialReports'), icon: <History size={20} />, roles: ['admin', 'coder'] },
       ]
     },
     {

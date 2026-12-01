@@ -3,9 +3,8 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useAppContext } from '../context/AppContext';
 import './LandingPage.css';
-import { Shield, Map, Box, CheckCircle, Wrench, ArrowRight, Activity, Droplet, Disc, Wind, Settings, Globe, Download } from 'lucide-react';
+import { Shield, Map, Box, CheckCircle, Fingerprint, Wrench, ArrowRight, Activity, Droplet, Disc, Wind, Settings, Globe, Download, Phone, Mail } from 'lucide-react';
 import { translations } from '../data/translations';
-import PhoneInput from './PhoneInput';
 import {
   HeroAutomotiveStage,
   AboutGarageBayGraphic,
@@ -15,8 +14,6 @@ import {
 const LandingPage = () => {
   const { currentUser } = useAuth();
   const { language, setLanguage, deferredPrompt, setDeferredPrompt } = useAppContext();
-  const [phone, setPhone] = useState('');
-  const [isPhoneValid, setIsPhoneValid] = useState(true);
   const [isScrolled, setIsScrolled] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [isAppInstalled, setIsAppInstalled] = useState(() => (
@@ -321,6 +318,14 @@ const LandingPage = () => {
             <h3>{t.feat4Title}</h3>
             <p>{t.feat4Desc}</p>
           </div>
+
+          <div className="feature-card glass-panel reveal-on-scroll reveal-delay-5">
+            <div className="feature-icon icon-purple">
+              <Fingerprint size={28} />
+            </div>
+            <h3>{t.feat5Title}</h3>
+            <p>{t.feat5Desc}</p>
+          </div>
         </div>
       </section>
 
@@ -331,43 +336,32 @@ const LandingPage = () => {
           <p>{t.contactSubtitle}</p>
         </div>
 
-        <div className="contact-wrapper glass-panel reveal-on-scroll reveal-delay-1">
-          <form
-            className="contact-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!isPhoneValid) {
-                alert(t['Please enter a valid phone number before submitting.'] || 'Please enter a valid phone number before submitting.');
-                return;
-              }
-              alert(t['Message Sent!'] || 'Message Sent!');
-            }}
+        <div className="contact-info-grid">
+          <a
+            href="tel:0906875688"
+            className="contact-card glass-panel reveal-on-scroll reveal-delay-1"
           >
-            <div className="form-group">
-              <label>{t.contactName}</label>
-              <input type="text" placeholder="John Doe" className="form-input" />
+            <div className="contact-icon icon-blue">
+              <Phone size={26} />
             </div>
-
-            <div className="form-group">
-              <label>{t.contactPhone}</label>
-              <PhoneInput
-                value={phone}
-                onChange={(val, valid) => {
-                  setPhone(val);
-                  setIsPhoneValid(valid);
-                }}
-                required={true}
-                placeholder="911 234 567"
-              />
+            <div className="contact-card-body">
+              <span className="contact-label">{t.phone || 'Phone'}</span>
+              <span className="contact-value">0906875688</span>
             </div>
+          </a>
 
-            <div className="form-group">
-              <label>{t.contactMsg}</label>
-              <textarea placeholder={t.contactPlaceholder} className="form-input textarea" rows="4"></textarea>
+          <a
+            href="mailto:mechproet@gmail.com"
+            className="contact-card glass-panel reveal-on-scroll reveal-delay-2"
+          >
+            <div className="contact-icon icon-success">
+              <Mail size={26} />
             </div>
-
-            <button type="submit" className="btn-primary-large submit-btn">{t.contactSendBtn}</button>
-          </form>
+            <div className="contact-card-body">
+              <span className="contact-label">{t.email || 'Email'}</span>
+              <span className="contact-value">mechproet@gmail.com</span>
+            </div>
+          </a>
         </div>
       </section>
 

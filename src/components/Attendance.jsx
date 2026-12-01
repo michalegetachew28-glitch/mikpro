@@ -273,34 +273,34 @@ export default function Attendance() {
       <div className="attendance-header">
         <div>
           <div className="att-title-row">
-            <h1 className="attendance-title">Biometric & GPS Attendance</h1>
-            <span className="att-tag-pro">ENTERPRISE</span>
+            <h1 className="attendance-title">{t('Biometric & GPS Attendance')}</h1>
+            <span className="att-tag-pro">{t('ENTERPRISE')}</span>
           </div>
-          <p className="attendance-sub">Real-time Face Recognition, GPS Geofencing, and Audit-Compliant Shift Management.</p>
+          <p className="attendance-sub">{t('Real-time Face Recognition, GPS Geofencing, and Audit-Compliant Shift Management.')}</p>
         </div>
 
         <div className="att-header-actions">
           <a
             href="/settings#attendance-location"
             className="att-btn att-btn-outline"
-            title="Configure garage location & geofence radius on interactive map"
+            title={t('Configure garage location & geofence radius on interactive map')}
           >
             <MapPin size={16} />
-            <span>Garage Location & Geofence</span>
+            <span>{t('Garage Location & Geofence')}</span>
           </a>
 
           <button className="att-btn att-btn-outline" onClick={() => loadLiveData(liveDate)} disabled={liveLoading}>
             <RefreshCw size={16} className={liveLoading ? 'att-spin' : ''} />
-            <span>Refresh</span>
+            <span>{t('Refresh')}</span>
           </button>
 
           <button className="att-btn att-btn-outline" onClick={handleSyncStaff} disabled={syncingStaff}>
-            {syncingStaff ? 'Syncing...' : '⟳ Sync Staff'}
+            {syncingStaff ? t('Syncing...') : `⟳ ${t('Sync Staff')}`}
           </button>
 
           <button className="att-btn att-btn-secondary" onClick={exportCSV}>
             <Download size={16} />
-            <span>Export CSV</span>
+            <span>{t('Export CSV')}</span>
           </button>
         </div>
       </div>
@@ -311,42 +311,42 @@ export default function Attendance() {
           className={`att-tab ${activeTab === 'live' ? 'active' : ''}`}
           onClick={() => setActiveTab('live')}
         >
-          <BarChart2 size={16} /> Live Dashboard
+          <BarChart2 size={16} /> {t('Live Dashboard')}
         </button>
 
         <button
           className={`att-tab ${activeTab === 'map' ? 'active' : ''}`}
           onClick={() => setActiveTab('map')}
         >
-          <Compass size={16} /> Attendance Map
+          <Compass size={16} /> {t('Attendance Map')}
         </button>
 
         <button
           className={`att-tab ${activeTab === 'portal' ? 'active' : ''}`}
           onClick={() => setActiveTab('portal')}
         >
-          <Camera size={16} /> Staff Clock In / Portal
+          <Camera size={16} /> {t('Staff Clock In / Portal')}
         </button>
 
         <button
           className={`att-tab ${activeTab === 'records' ? 'active' : ''}`}
           onClick={() => setActiveTab('records')}
         >
-          <Clock size={16} /> Historical Records
+          <Clock size={16} /> {t('Historical Records')}
         </button>
 
         <button
           className={`att-tab ${activeTab === 'mark' ? 'active' : ''}`}
           onClick={() => setActiveTab('mark')}
         >
-          <CheckCircle size={16} /> Manual Cards
+          <CheckCircle size={16} /> {t('Manual Cards')}
         </button>
 
         <button
           className={`att-tab ${activeTab === 'leaves' ? 'active' : ''}`}
           onClick={() => setActiveTab('leaves')}
         >
-          <CalendarCheck size={16} /> Leave Requests
+          <CalendarCheck size={16} /> {t('Leave Requests')}
         </button>
       </div>
 
@@ -357,31 +357,31 @@ export default function Attendance() {
           <div className="att-stats-row-7">
             <div className="att-stat-metric total">
               <div className="metric-val">{stats.total ?? 0}</div>
-              <div className="metric-label">Total Employees</div>
+              <div className="metric-label">{t('Total Employees')}</div>
             </div>
             <div className="att-stat-metric present">
               <div className="metric-val">{stats.present ?? 0}</div>
-              <div className="metric-label">Present</div>
+              <div className="metric-label">{t('Present')}</div>
             </div>
             <div className="att-stat-metric absent">
               <div className="metric-val">{stats.absent ?? 0}</div>
-              <div className="metric-label">Absent</div>
+              <div className="metric-label">{t('Absent')}</div>
             </div>
             <div className="att-stat-metric late">
               <div className="metric-val">{stats.late ?? 0}</div>
-              <div className="metric-label">Late</div>
+              <div className="metric-label">{t('Late')}</div>
             </div>
             <div className="att-stat-metric working">
               <div className="metric-val">{stats.currentlyWorking ?? 0}</div>
-              <div className="metric-label">Working Now</div>
+              <div className="metric-label">{t('Working Now')}</div>
             </div>
             <div className="att-stat-metric clockedout">
               <div className="metric-val">{stats.clockedOut ?? 0}</div>
-              <div className="metric-label">Clocked Out</div>
+              <div className="metric-label">{t('Clocked Out')}</div>
             </div>
             <div className="att-stat-metric pending">
               <div className="metric-val">{stats.pendingReviews ?? 0}</div>
-              <div className="metric-label">Pending Reviews</div>
+              <div className="metric-label">{t('Pending Reviews')}</div>
             </div>
           </div>
 
@@ -401,7 +401,7 @@ export default function Attendance() {
                 <Search size={16} />
                 <input
                   type="text"
-                  placeholder="Search staff name or ID..."
+                  placeholder={t('Search staff name or ID...')}
                   value={liveSearch}
                   onChange={(e) => setLiveSearch(e.target.value)}
                 />
@@ -412,9 +412,9 @@ export default function Attendance() {
                 value={liveDeptFilter}
                 onChange={(e) => setLiveDeptFilter(e.target.value)}
               >
-                <option value="">All Roles / Depts</option>
+                <option value="">{t('All Roles / Depts')}</option>
                 {Array.from(new Set((liveData.employees || []).map(i => i.employee?.department).filter(Boolean))).map(d => (
-                  <option key={d} value={d}>{d}</option>
+                  <option key={d} value={d}>{t(d)}</option>
                 ))}
               </select>
 
@@ -423,12 +423,12 @@ export default function Attendance() {
                 value={liveStatusFilter}
                 onChange={(e) => setLiveStatusFilter(e.target.value)}
               >
-                <option value="">All Statuses</option>
-                <option value="Present">Present</option>
-                <option value="Absent">Absent</option>
-                <option value="Working">Working Now</option>
-                <option value="Late">Late Arrivals</option>
-                <option value="Pending">Pending Review</option>
+                <option value="">{t('All Statuses')}</option>
+                <option value="Present">{t('Present')}</option>
+                <option value="Absent">{t('Absent')}</option>
+                <option value="Working">{t('Working Now')}</option>
+                <option value="Late">{t('Late Arrivals')}</option>
+                <option value="Pending">{t('Pending Review')}</option>
               </select>
             </div>
           </div>
@@ -438,15 +438,15 @@ export default function Attendance() {
             <table className="att-table">
               <thead>
                 <tr>
-                  <th>Employee</th>
-                  <th>Department</th>
-                  <th>Attendance Status</th>
-                  <th>Clock In</th>
-                  <th>Clock Out</th>
-                  <th>GPS Distance</th>
-                  <th>Face Biometrics</th>
-                  <th>Review Status</th>
-                  <th style={{ textAlign: 'right' }}>Actions</th>
+                  <th>{t('Employee')}</th>
+                  <th>{t('Department')}</th>
+                  <th>{t('Attendance Status')}</th>
+                  <th>{t('Clock In')}</th>
+                  <th>{t('Clock Out')}</th>
+                  <th>{t('GPS Distance')}</th>
+                  <th>{t('Face Biometrics')}</th>
+                  <th>{t('Review Status')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('Actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -454,13 +454,13 @@ export default function Attendance() {
                   <tr>
                     <td colSpan={9} style={{ textAlign: 'center', padding: 40 }}>
                       <RefreshCw className="att-spin" size={24} style={{ display: 'inline-block' }} />
-                      <div style={{ marginTop: 8, color: 'var(--text-secondary)' }}>Loading real-time attendance...</div>
+                      <div style={{ marginTop: 8, color: 'var(--text-secondary)' }}>{t('Loading real-time attendance...')}</div>
                     </td>
                   </tr>
                 ) : filteredLiveEmployees.length === 0 ? (
                   <tr>
                     <td colSpan={9} style={{ textAlign: 'center', padding: 40, color: 'var(--text-secondary)' }}>
-                      No employee attendance records match the selected filters for {liveDate}.
+                      {t('No employee attendance records match the selected filters for')} {liveDate}.
                     </td>
                   </tr>
                 ) : (
@@ -489,12 +489,12 @@ export default function Attendance() {
                         </td>
 
                         <td>
-                          <span className="att-dept-tag">{emp.department || 'Staff'}</span>
+                          <span className="att-dept-tag">{t(emp.department || 'Staff')}</span>
                         </td>
 
                         <td>
                           <span className={`att-status-badge ${item.status.toLowerCase().replace(' ', '-')}`}>
-                            {item.isWorking ? '● Working Now' : item.status}
+                            {item.isWorking ? `● ${t('Working Now')}` : t(item.status)}
                           </span>
                         </td>
 
@@ -503,7 +503,7 @@ export default function Attendance() {
                             <div className="att-time-cell">
                               <strong>{new Date(a.checkIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</strong>
                               {a.lateMinutes > 0 && (
-                                <span className="att-late-badge">+{a.lateMinutes}m late</span>
+                                <span className="att-late-badge">+{a.lateMinutes}{t('m late')}</span>
                               )}
                             </div>
                           ) : (
@@ -515,10 +515,10 @@ export default function Attendance() {
                           {a?.checkOut ? (
                             <div className="att-time-cell">
                               <strong>{new Date(a.checkOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</strong>
-                              <small>{a.workingHours} hrs</small>
+                              <small>{a.workingHours} {t('hrs')}</small>
                             </div>
                           ) : a?.checkIn ? (
-                            <span className="att-live-dot">● In Progress</span>
+                            <span className="att-live-dot">● {t('In Progress')}</span>
                           ) : (
                             <span className="att-dim">—</span>
                           )}
@@ -529,36 +529,36 @@ export default function Attendance() {
                             <div className="att-gps-cell">
                               <span className={`att-gps-pill ${isInside ? 'inside' : 'outside'}`}>
                                 <MapPin size={12} />
-                                {a.clockInDistance}m {isInside ? 'Inside' : 'Outside'}
+                                {a.clockInDistance}m {isInside ? t('Inside') : t('Outside')}
                               </span>
                               {a.clockInAccuracy && (
                                 <small>±{a.clockInAccuracy}m</small>
                               )}
                             </div>
                           ) : (
-                            <span className="att-dim">No GPS</span>
+                            <span className="att-dim">{t('No GPS')}</span>
                           )}
                         </td>
 
                         <td>
                           {a?.clockInFaceVerified ? (
                             <span className="att-face-verified">
-                              <ShieldCheck size={14} /> Verified
+                              <ShieldCheck size={14} /> {t('Verified')}
                             </span>
                           ) : emp.faceEnrolled ? (
-                            <span className="att-face-enrolled">Enrolled</span>
+                            <span className="att-face-enrolled">{t('Enrolled')}</span>
                           ) : (
-                            <span className="att-face-missing">Not Enrolled</span>
+                            <span className="att-face-missing">{t('Not Enrolled')}</span>
                           )}
                         </td>
 
                         <td>
                           {a?.verificationStatus === 'pending_review' ? (
-                            <span className="att-review-pending">Pending Review</span>
+                            <span className="att-review-pending">{t('Pending Review')}</span>
                           ) : a?.verificationStatus === 'rejected' ? (
-                            <span className="att-review-rejected">Rejected</span>
+                            <span className="att-review-rejected">{t('Rejected')}</span>
                           ) : a ? (
-                            <span className="att-review-ok">Verified ✓</span>
+                            <span className="att-review-ok">{t('Verified')} ✓</span>
                           ) : (
                             <span className="att-dim">—</span>
                           )}
@@ -571,18 +571,18 @@ export default function Attendance() {
                                 type="button"
                                 className="att-btn-action review"
                                 onClick={() => openReviewModal(a, emp)}
-                                title="Review flagged attendance attempt"
+                                title={t('Review flagged attendance attempt')}
                               >
-                                Review
+                                {t('Review')}
                               </button>
                             )}
                             <button
                               type="button"
                               className="att-btn-action adjust"
                               onClick={() => openAdjustModal(a, emp)}
-                              title="Audit-compliant manual adjustment"
+                              title={t('Audit-compliant manual adjustment')}
                             >
-                              <Edit2 size={13} /> Correct
+                              <Edit2 size={13} /> {t('Correct')}
                             </button>
                           </div>
                         </td>
@@ -618,53 +618,53 @@ export default function Attendance() {
           <div className="att-filters">
             <select className="att-select" value={filterMonth} onChange={e => setFilterMonth(Number(e.target.value))}>
               {['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].map((m, i) => (
-                <option key={m} value={i + 1}>{m}</option>
+                <option key={m} value={i + 1}>{t(m)}</option>
               ))}
             </select>
             <select className="att-select" value={filterYear} onChange={e => setFilterYear(Number(e.target.value))}>
               {[2024, 2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
             </select>
             <select className="att-select" value={filterEmp} onChange={e => setFilterEmp(e.target.value)}>
-              <option value="">All Employees</option>
+              <option value="">{t('All Employees')}</option>
               {employees.map(e => <option key={e.id} value={e.id}>{e.fullName}</option>)}
             </select>
             <select className="att-select" value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
-              <option value="">All Statuses</option>
-              {STATUS_LIST.map(s => <option key={s} value={s}>{s}</option>)}
+              <option value="">{t('All Statuses')}</option>
+              {STATUS_LIST.map(s => <option key={s} value={s}>{t(s)}</option>)}
             </select>
             <div className="att-search">
               <Search size={15} />
-              <input placeholder="Search employee..." value={search} onChange={e => setSearch(e.target.value)} />
+              <input placeholder={t('Search employee...')} value={search} onChange={e => setSearch(e.target.value)} />
             </div>
-            <button className="att-btn att-btn-outline" onClick={exportCSV}><Download size={15} /> CSV</button>
+            <button className="att-btn att-btn-outline" onClick={exportCSV}><Download size={15} /> {t('CSV')}</button>
           </div>
 
           <div className="att-table-wrap">
             <table className="att-table">
               <thead>
                 <tr>
-                  <th>Employee</th><th>Date</th><th>Status</th>
-                  <th>Check In</th><th>Check Out</th>
-                  <th>GPS Dist</th><th>Face Verified</th><th>Working Hrs</th><th>Late Min</th><th>Remarks</th>
+                  <th>{t('Employee')}</th><th>{t('Date')}</th><th>{t('Status')}</th>
+                  <th>{t('Check In')}</th><th>{t('Check Out')}</th>
+                  <th>{t('GPS Dist')}</th><th>{t('Face Verified')}</th><th>{t('Working Hrs')}</th><th>{t('Late Min')}</th><th>{t('Remarks')}</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan={10} style={{ textAlign: 'center', padding: 32 }}>Loading records...</td></tr>
+                  <tr><td colSpan={10} style={{ textAlign: 'center', padding: 32 }}>{t('Loading records...')}</td></tr>
                 ) : attendances.length === 0 ? (
-                  <tr><td colSpan={10} style={{ textAlign: 'center', padding: 32, opacity: 0.6 }}>No records found for this period.</td></tr>
+                  <tr><td colSpan={10} style={{ textAlign: 'center', padding: 32, opacity: 0.6 }}>{t('No records found for this period.')}</td></tr>
                 ) : (
                   attendances.map(a => (
                     <tr key={a.id}>
                       <td><strong>{a.employee?.fullName}</strong><div style={{ fontSize: '0.75rem', opacity: 0.6 }}>{a.employee?.employeeNumber}</div></td>
                       <td>{a.attendanceDate?.split('T')[0]}</td>
-                      <td><span className={`att-badge ${a.status.toLowerCase().replace(' ', '-')}`}>{a.status}</span></td>
+                      <td><span className={`att-badge ${a.status.toLowerCase().replace(' ', '-')}`}>{t(a.status)}</span></td>
                       <td>{a.checkIn ? new Date(a.checkIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
                       <td>{a.checkOut ? new Date(a.checkOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
                       <td>{a.clockInDistance !== null && a.clockInDistance !== undefined ? `${a.clockInDistance}m` : '—'}</td>
-                      <td>{a.clockInFaceVerified ? '✓ Verified' : '—'}</td>
-                      <td><strong>{a.workingHours || 0} hrs</strong></td>
-                      <td>{a.lateMinutes > 0 ? <span style={{ color: '#f59e0b', fontWeight: 600 }}>{a.lateMinutes} min</span> : '0'}</td>
+                      <td>{a.clockInFaceVerified ? `✓ ${t('Verified')}` : '—'}</td>
+                      <td><strong>{a.workingHours || 0} {t('hrs')}</strong></td>
+                      <td>{a.lateMinutes > 0 ? <span style={{ color: '#f59e0b', fontWeight: 600 }}>{a.lateMinutes} {t('min')}</span> : '0'}</td>
                       <td style={{ maxWidth: 180, fontSize: '0.8rem', opacity: 0.75 }}>{a.remarks || '—'}</td>
                     </tr>
                   ))
@@ -680,7 +680,7 @@ export default function Attendance() {
         <div className="att-section">
           <div className="att-filters" style={{ justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <span style={{ fontWeight: 600 }}>Select Date:</span>
+              <span style={{ fontWeight: 600 }}>{t('Select Date')}:</span>
               <input
                 type="date"
                 className="att-input"
@@ -696,7 +696,7 @@ export default function Attendance() {
             </div>
             <div>
               <button className="att-btn att-btn-outline" onClick={() => load(true)}>
-                <RefreshCw size={15} /> Sync Cards
+                <RefreshCw size={15} /> {t('Sync Cards')}
               </button>
             </div>
           </div>
@@ -741,7 +741,7 @@ export default function Attendance() {
                     </div>
                     <div className="staff-info">
                       <h3>{emp.fullName}</h3>
-                      <span>{emp.employeeNumber} · {emp.department}</span>
+                      <span>{emp.employeeNumber} · {t(emp.department)}</span>
                     </div>
                   </div>
 
@@ -755,7 +755,7 @@ export default function Attendance() {
                           onClick={() => handleStatusClickLocal(s)}
                           disabled={savingDaily}
                         >
-                          {s}
+                          {t(s)}
                         </button>
                       );
                     })}
@@ -771,9 +771,9 @@ export default function Attendance() {
       {activeTab === 'leaves' && (
         <div className="att-section">
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
-            <h3>Leave Requests</h3>
+            <h3>{t('Leave Requests')}</h3>
             <button className="att-btn att-btn-primary" onClick={() => setShowLeaveModal(true)}>
-              <Plus size={16} /> New Leave Request
+              <Plus size={16} /> {t('New Leave Request')}
             </button>
           </div>
 
@@ -781,22 +781,22 @@ export default function Attendance() {
             <table className="att-table">
               <thead>
                 <tr>
-                  <th>Employee</th><th>Leave Type</th><th>Start Date</th><th>End Date</th><th>Total Days</th><th>Reason</th><th>Status</th>
+                  <th>{t('Employee')}</th><th>{t('Leave Type')}</th><th>{t('Start Date')}</th><th>{t('End Date')}</th><th>{t('Total Days')}</th><th>{t('Reason')}</th><th>{t('Status')}</th>
                 </tr>
               </thead>
               <tbody>
                 {leaves.length === 0 ? (
-                  <tr><td colSpan={7} style={{ textAlign: 'center', padding: 32, opacity: 0.6 }}>No leave requests found.</td></tr>
+                  <tr><td colSpan={7} style={{ textAlign: 'center', padding: 32, opacity: 0.6 }}>{t('No leave requests found.')}</td></tr>
                 ) : (
                   leaves.map(l => (
                     <tr key={l.id}>
                       <td><strong>{l.employee?.fullName}</strong></td>
-                      <td>{l.leaveType}</td>
+                      <td>{t(l.leaveType)}</td>
                       <td>{l.startDate?.split('T')[0]}</td>
                       <td>{l.endDate?.split('T')[0]}</td>
                       <td>{l.totalDays}</td>
                       <td>{l.reason || '—'}</td>
-                      <td><span className={`att-badge ${l.status}`}>{l.status}</span></td>
+                      <td><span className={`att-badge ${l.status}`}>{t(l.status)}</span></td>
                     </tr>
                   ))
                 )}
@@ -811,29 +811,29 @@ export default function Attendance() {
         <div className="att-modal-overlay">
           <div className="att-modal" style={{ maxWidth: 480 }}>
             <div className="att-modal-header">
-              <h3>Correct Attendance: {adjustTarget?.employee?.fullName}</h3>
+              <h3>{t('Correct Attendance')}: {adjustTarget?.employee?.fullName}</h3>
               <button className="att-modal-close" onClick={() => setShowAdjustModal(false)}>✕</button>
             </div>
             <form onSubmit={handleSaveAdjustment} className="att-modal-body">
               <div className="att-audit-notice">
                 <ShieldCheck size={16} />
-                <span>Attendance correction requires a mandatory reason. This adjustment is logged in the permanent audit trail.</span>
+                <span>{t('Attendance correction requires a mandatory reason. This adjustment is logged in the permanent audit trail.')}</span>
               </div>
 
               <div className="att-form-row">
-                <label>Status</label>
+                <label>{t('Status')}</label>
                 <select
                   className="att-select"
                   value={adjustForm.status}
                   onChange={e => setAdjustForm({ ...adjustForm, status: e.target.value })}
                 >
-                  {STATUS_LIST.map(s => <option key={s} value={s}>{s}</option>)}
+                  {STATUS_LIST.map(s => <option key={s} value={s}>{t(s)}</option>)}
                 </select>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div className="att-form-row">
-                  <label>Check In Time</label>
+                  <label>{t('Check In Time')}</label>
                   <input
                     type="time"
                     className="att-input"
@@ -842,7 +842,7 @@ export default function Attendance() {
                   />
                 </div>
                 <div className="att-form-row">
-                  <label>Check Out Time</label>
+                  <label>{t('Check Out Time')}</label>
                   <input
                     type="time"
                     className="att-input"
@@ -853,11 +853,11 @@ export default function Attendance() {
               </div>
 
               <div className="att-form-row">
-                <label><strong>Mandatory Reason for Correction *</strong></label>
+                <label><strong>{t('Mandatory Reason for Correction *')}</strong></label>
                 <textarea
                   className="att-input"
                   rows={2}
-                  placeholder="e.g. Employee device GPS failed; verified presence at garage"
+                  placeholder={t('e.g. Employee device GPS failed; verified presence at garage')}
                   value={adjustForm.reason}
                   onChange={e => setAdjustForm({ ...adjustForm, reason: e.target.value })}
                   required
@@ -865,20 +865,20 @@ export default function Attendance() {
               </div>
 
               <div className="att-form-row">
-                <label>Additional Notes (Optional)</label>
+                <label>{t('Additional Notes (Optional)')}</label>
                 <input
                   type="text"
                   className="att-input"
-                  placeholder="Optional remarks"
+                  placeholder={t('Optional remarks')}
                   value={adjustForm.remarks}
                   onChange={e => setAdjustForm({ ...adjustForm, remarks: e.target.value })}
                 />
               </div>
 
               <div className="att-modal-footer">
-                <button type="button" className="att-btn att-btn-outline" onClick={() => setShowAdjustModal(false)}>Cancel</button>
+                <button type="button" className="att-btn att-btn-outline" onClick={() => setShowAdjustModal(false)}>{t('Cancel')}</button>
                 <button type="submit" className="att-btn att-btn-primary" disabled={adjusting || !adjustForm.reason.trim()}>
-                  {adjusting ? 'Saving Correction...' : 'Save & Log Correction'}
+                  {adjusting ? t('Saving Correction...') : t('Save & Log Correction')}
                 </button>
               </div>
             </form>
@@ -891,23 +891,23 @@ export default function Attendance() {
         <div className="att-modal-overlay">
           <div className="att-modal" style={{ maxWidth: 440 }}>
             <div className="att-modal-header">
-              <h3>Review Flagged Attendance</h3>
+              <h3>{t('Review Flagged Attendance')}</h3>
               <button className="att-modal-close" onClick={() => setShowReviewModal(false)}>✕</button>
             </div>
             <div className="att-modal-body">
               <div className="att-review-summary-card">
-                <div><strong>Employee:</strong> {reviewTarget?.employee?.fullName}</div>
-                <div><strong>Flag Reason:</strong> {reviewTarget?.attendance?.flagReason || 'Recorded outside geofence boundary'}</div>
-                <div><strong>GPS Distance:</strong> {reviewTarget?.attendance?.clockInDistance}m from garage pin</div>
-                <div><strong>Face Biometrics:</strong> {reviewTarget?.attendance?.clockInFaceVerified ? 'Verified ✓' : 'Unverified'}</div>
+                <div><strong>{t('Employee')}:</strong> {reviewTarget?.employee?.fullName}</div>
+                <div><strong>{t('Flag Reason')}:</strong> {reviewTarget?.attendance?.flagReason || t('Recorded outside geofence boundary')}</div>
+                <div><strong>{t('GPS Distance')}:</strong> {reviewTarget?.attendance?.clockInDistance}m {t('from garage pin')}</div>
+                <div><strong>{t('Face Biometrics')}:</strong> {reviewTarget?.attendance?.clockInFaceVerified ? `${t('Verified')} ✓` : t('Unverified')}</div>
               </div>
 
               <div className="att-form-row" style={{ marginTop: 14 }}>
-                <label>Review Notes (Optional)</label>
+                <label>{t('Review Notes (Optional)')}</label>
                 <textarea
                   className="att-input"
                   rows={2}
-                  placeholder="e.g. Approved due to off-site vehicle recovery assignment"
+                  placeholder={t('e.g. Approved due to off-site vehicle recovery assignment')}
                   value={reviewNotes}
                   onChange={e => setReviewNotes(e.target.value)}
                 />
@@ -919,7 +919,7 @@ export default function Attendance() {
                   className="att-btn att-btn-outline"
                   onClick={() => setShowReviewModal(false)}
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button
                   type="button"
@@ -927,7 +927,7 @@ export default function Attendance() {
                   onClick={() => handleReviewAction('rejected')}
                   disabled={reviewing}
                 >
-                  Reject Attempt
+                  {t('Reject Attempt')}
                 </button>
                 <button
                   type="button"
@@ -935,7 +935,7 @@ export default function Attendance() {
                   onClick={() => handleReviewAction('verified')}
                   disabled={reviewing}
                 >
-                  Approve Attendance
+                  {t('Approve Attendance')}
                 </button>
               </div>
             </div>
@@ -948,38 +948,38 @@ export default function Attendance() {
         <div className="att-modal-overlay">
           <div className="att-modal" style={{ maxWidth: 440 }}>
             <div className="att-modal-header">
-              <h3>Submit Leave Request</h3>
+              <h3>{t('Submit Leave Request')}</h3>
               <button className="att-modal-close" onClick={() => setShowLeaveModal(false)}>✕</button>
             </div>
             <div className="att-modal-body">
               <div className="att-form-row">
-                <label>Employee</label>
+                <label>{t('Employee')}</label>
                 <select className="att-select" value={leaveForm.employeeId} onChange={e => setLeaveForm(f => ({ ...f, employeeId: e.target.value }))}>
-                  <option value="">Select Employee</option>
+                  <option value="">{t('Select Employee')}</option>
                   {employees.map(e => <option key={e.id} value={e.id}>{e.fullName}</option>)}
                 </select>
               </div>
               <div className="att-form-row">
-                <label>Leave Type</label>
+                <label>{t('Leave Type')}</label>
                 <select className="att-select" value={leaveForm.leaveType} onChange={e => setLeaveForm(f => ({ ...f, leaveType: e.target.value }))}>
-                  {['Annual', 'Sick', 'Emergency', 'Unpaid'].map(t => <option key={t} value={t}>{t}</option>)}
+                  {['Annual', 'Sick', 'Emergency', 'Unpaid'].map(lt => <option key={lt} value={lt}>{t(lt)}</option>)}
                 </select>
               </div>
-              <div className="att-form-row"><label>Start Date</label><input type="date" className="att-input" value={leaveForm.startDate} onChange={e => setLeaveForm(f => ({ ...f, startDate: e.target.value }))} /></div>
-              <div className="att-form-row"><label>End Date</label><input type="date" className="att-input" value={leaveForm.endDate} onChange={e => setLeaveForm(f => ({ ...f, endDate: e.target.value }))} /></div>
-              <div className="att-form-row"><label>Reason</label><input className="att-input" placeholder="Optional reason..." value={leaveForm.reason} onChange={e => setLeaveForm(f => ({ ...f, reason: e.target.value }))} /></div>
+              <div className="att-form-row"><label>{t('Start Date')}</label><input type="date" className="att-input" value={leaveForm.startDate} onChange={e => setLeaveForm(f => ({ ...f, startDate: e.target.value }))} /></div>
+              <div className="att-form-row"><label>{t('End Date')}</label><input type="date" className="att-input" value={leaveForm.endDate} onChange={e => setLeaveForm(f => ({ ...f, endDate: e.target.value }))} /></div>
+              <div className="att-form-row"><label>{t('Reason')}</label><input className="att-input" placeholder={t('Optional reason...')} value={leaveForm.reason} onChange={e => setLeaveForm(f => ({ ...f, reason: e.target.value }))} /></div>
             </div>
             <div className="att-modal-footer">
-              <button className="att-btn att-btn-outline" onClick={() => setShowLeaveModal(false)}>Cancel</button>
+              <button className="att-btn att-btn-outline" onClick={() => setShowLeaveModal(false)}>{t('Cancel')}</button>
               <button className="att-btn att-btn-primary" disabled={saving || !leaveForm.employeeId || !leaveForm.startDate || !leaveForm.endDate} onClick={async () => {
                 setSaving(true);
                 try {
                   await api.createLeaveRequest(leaveForm);
-                  showToast('Leave request submitted', 'success');
+                  showToast(t('Leave request submitted'), 'success');
                   setShowLeaveModal(false);
                   load(true);
                 } catch (err) { showToast(err.message, 'error'); } finally { setSaving(false); }
-              }}>{saving ? 'Submitting...' : 'Submit Request'}</button>
+              }}>{saving ? t('Submitting...') : t('Submit Request')}</button>
             </div>
           </div>
         </div>

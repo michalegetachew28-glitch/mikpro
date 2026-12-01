@@ -99,8 +99,8 @@
 
 /* Map Card */
 .loc-map-card {
-  background: var(--card-bg, #ffffff);
-  border: 1px solid var(--border, #e2e8f0);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
   border-radius: 16px;
   overflow: hidden;
   display: flex;
@@ -244,8 +244,8 @@
 }
 
 .loc-card {
-  background: var(--card-bg, #ffffff);
-  border: 1px solid var(--border, #e2e8f0);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
   border-radius: 14px;
   padding: 18px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
@@ -488,4 +488,25 @@ input:checked + .loc-slider:before {
   padding: 80px 20px;
   color: #6366f1;
   gap: 16px;
+}
+
+
+/* ── Dark Theme Overrides for Garage Location Map ───────────────────────── */
+.dark-theme .loc-map-wrapper .leaflet-tile-pane {
+  filter: brightness(0.75) invert(1) contrast(1.08) hue-rotate(200deg) saturate(0.45);
+}
+
+.dark-theme .loc-map-wrapper .leaflet-control-zoom a {
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  border-color: var(--border);
+}
+
+.dark-theme .loc-map-wrapper .leaflet-control-attribution {
+  background: rgba(15, 18, 26, 0.8);
+  color: var(--text-secondary);
+}
+
+.dark-theme .loc-map-wrapper .leaflet-control-attribution a {
+  color: #818cf8;
 }

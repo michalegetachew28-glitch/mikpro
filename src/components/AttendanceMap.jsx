@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { api } from '../services/api';
 import { useAppContext } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import {
   MapContainer, TileLayer, Marker, Popup, Circle, useMap
 } from 'react-leaflet';
@@ -77,28 +78,56 @@ function MapFlyTo({ center, zoom }) {
 }
 
 export default function AttendanceMap() {
-  const { showToast } = useAppContext();
+  const { showToast, t } = useAppContext();
+  const { currentUser } = useAuth();
+  const cacheKey = `mechpro_garage_location_${currentUser?.garageId || currentUser?.ownerId || 'default'}`;
+
+  const readCachedGarage = () => {
+    try {
+      const raw = localStorage.getItem(cacheKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed?.latitude != null && parsed?.longitude != null) {
+        return {
+          name: parsed.garageName || currentUser?.garageName || 'Garage HQ',
+          latitude: parsed.latitude,
+          longitude: parsed.longitude,
+          geofenceRadius: parsed.geofenceRadius || 100,
+          address: parsed.address || ''
+        };
+      }
+    } catch {}
+    return null;
+  };
+
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
   const [loading, setLoading] = useState(true);
-  const [mapData, setMapData] = useState({ garage: null, points: [], totalRecords: 0 });
+  const [mapData, setMapData] = useState(() => ({ garage: readCachedGarage(), points: [], totalRecords: 0 }));
   const [searchEmp, setSearchEmp] = useState('');
   const [filterType, setFilterType] = useState('all'); // 'all' | 'verified' | 'flagged' | 'clockOut'
   const [selectedPoint, setSelectedPoint] = useState(null);
 
   useEffect(() => {
     loadMapData(selectedDate);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDate]);
 
   const loadMapData = async (dateStr) => {
-    try {
-      setLoading(true);
-      const data = await api.getAttendanceMapData(dateStr);
-      setMapData(data);
-    } catch (err) {
-      showToast('Error loading attendance map data: ' + err.message, 'error');
-    } finally {
-      setLoading(false);
+    setLoading(true);
+    let lastErr = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const data = await api.getAttendanceMapData(dateStr);
+        setMapData(data);
+        setLoading(false);
+        return;
+      } catch (err) {
+        lastErr = err;
+        if (attempt < 2) await new Promise(r => setTimeout(r, 2000));
+      }
     }
+    setLoading(false);
+    showToast(`${t('Error loading attendance map data')}: ${lastErr?.message || ''}`, 'error');
   };
 
   const filteredPoints = useMemo(() => {
@@ -145,7 +174,7 @@ export default function AttendanceMap() {
             <Search size={16} />
             <input
               type="text"
-              placeholder="Search staff on map..."
+              placeholder={t('Search staff on map...')}
               value={searchEmp}
               onChange={(e) => setSearchEmp(e.target.value)}
             />
@@ -157,28 +186,28 @@ export default function AttendanceMap() {
               className={`filter-pill ${filterType === 'all' ? 'active' : ''}`}
               onClick={() => setFilterType('all')}
             >
-              All Pins ({mapData.points?.length || 0})
+              {t('All Pins')} ({mapData.points?.length || 0})
             </button>
             <button
               type="button"
               className={`filter-pill verified ${filterType === 'verified' ? 'active' : ''}`}
               onClick={() => setFilterType('verified')}
             >
-              ● Verified
+              ● {t('Verified')}
             </button>
             <button
               type="button"
               className={`filter-pill flagged ${filterType === 'flagged' ? 'active' : ''}`}
               onClick={() => setFilterType('flagged')}
             >
-              ● Outside / Flagged
+              ● {t('Outside / Flagged')}
             </button>
             <button
               type="button"
               className={`filter-pill clockout ${filterType === 'clockOut' ? 'active' : ''}`}
               onClick={() => setFilterType('clockOut')}
             >
-              ● Clock-Out
+              ● {t('Clock-Out')}
             </button>
           </div>
         </div>
@@ -188,10 +217,10 @@ export default function AttendanceMap() {
           className="att-map-btn-refresh"
           onClick={() => loadMapData(selectedDate)}
           disabled={loading}
-          title="Reload Map Data"
+          title={t('Reload Map Data')}
         >
           <RefreshCw size={16} className={loading ? 'att-spin' : ''} />
-          <span>Refresh</span>
+          <span>{t('Refresh')}</span>
         </button>
       </div>
 
@@ -218,8 +247,8 @@ export default function AttendanceMap() {
                   <Popup>
                     <div className="map-popup-card">
                       <strong>🏢 {mapData.garage.name}</strong>
-                      <p>{mapData.garage.address || 'Official Garage Location'}</p>
-                      <div className="popup-badge">Geofence Radius: {mapData.garage.geofenceRadius}m</div>
+                      <p>{mapData.garage.address || t('Official Garage Location')}</p>
+                      <div className="popup-badge">{t('Geofence Radius')}: {mapData.garage.geofenceRadius}m</div>
                     </div>
                   </Popup>
                 </Marker>
@@ -263,7 +292,7 @@ export default function AttendanceMap() {
                     <div className="map-popup-card">
                       <div className="popup-header">
                         <strong>{point.employeeName}</strong>
-                        <span className="popup-type-tag">{point.type === 'clockIn' ? 'Clock-In' : 'Clock-Out'}</span>
+                        <span className="popup-type-tag">{point.type === 'clockIn' ? t('Clock-In') : t('Clock-Out')}</span>
                       </div>
                       <div className="popup-id">{point.employeeNumber}</div>
 
@@ -274,22 +303,22 @@ export default function AttendanceMap() {
                         </div>
                         <div className="popup-detail-row">
                           <Navigation size={12} />
-                          <span>Distance: <strong>{point.distance !== null ? `${point.distance}m` : '—'}</strong></span>
+                          <span>{t('Distance')}: <strong>{point.distance !== null ? `${point.distance}m` : '—'}</strong></span>
                         </div>
                         {point.accuracy && (
                           <div className="popup-detail-row">
                             <Compass size={12} />
-                            <span>GPS Accuracy: ±{point.accuracy}m</span>
+                            <span>{t('GPS Accuracy')}: ±{point.accuracy}m</span>
                           </div>
                         )}
                         <div className="popup-detail-row">
                           <CheckCircle2 size={12} />
-                          <span>Face Biometrics: {point.faceVerified ? 'Verified ✓' : 'Bypassed'}</span>
+                          <span>{t('Face Biometrics')}: {point.faceVerified ? `${t('Verified')} ✓` : t('Bypassed')}</span>
                         </div>
                       </div>
 
                       <div className={`popup-status-badge ${point.status === 'outside' ? 'outside' : 'inside'}`}>
-                        {point.status === 'outside' ? '⚠️ Outside Permitted Geofence' : '✓ Verified Inside Geofence'}
+                        {point.status === 'outside' ? `⚠️ ${t('Outside Permitted Geofence')}` : `✓ ${t('Verified Inside Geofence')}`}
                       </div>
                     </div>
                   </Popup>
@@ -300,17 +329,17 @@ export default function AttendanceMap() {
 
           {/* Map Legend */}
           <div className="att-map-legend">
-            <div className="legend-item"><span className="legend-dot violet"></span> Garage Pin</div>
-            <div className="legend-item"><span className="legend-dot green"></span> Verified Clock-In</div>
-            <div className="legend-item"><span className="legend-dot orange"></span> Outside Geofence</div>
-            <div className="legend-item"><span className="legend-dot blue"></span> Clock-Out</div>
+            <div className="legend-item"><span className="legend-dot violet"></span> {t('Garage Pin')}</div>
+            <div className="legend-item"><span className="legend-dot green"></span> {t('Verified Clock-In')}</div>
+            <div className="legend-item"><span className="legend-dot orange"></span> {t('Outside Geofence')}</div>
+            <div className="legend-item"><span className="legend-dot blue"></span> {t('Clock-Out')}</div>
           </div>
         </div>
 
         {/* Sidebar Point List */}
         <div className="att-map-sidebar-list">
           <div className="sidebar-list-header">
-            <h4>Attendance Activity ({filteredPoints.length})</h4>
+            <h4>{t('Attendance Activity')} ({filteredPoints.length})</h4>
             <span className="sidebar-date-sub">{new Date(selectedDate).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}</span>
           </div>
 
@@ -318,7 +347,7 @@ export default function AttendanceMap() {
             {filteredPoints.length === 0 ? (
               <div className="sidebar-empty">
                 <MapPin size={28} />
-                <p>No GPS attendance records found for this date & filter.</p>
+                <p>{t('No GPS attendance records found for this date & filter.')}</p>
               </div>
             ) : (
               filteredPoints.map(p => (
@@ -330,21 +359,21 @@ export default function AttendanceMap() {
                   <div className="point-card-top">
                     <strong>{p.employeeName}</strong>
                     <span className={`point-type-badge ${p.type}`}>
-                      {p.type === 'clockIn' ? 'In' : 'Out'}
+                      {p.type === 'clockIn' ? t('In') : t('Out')}
                     </span>
                   </div>
                   <div className="point-card-meta">
                     <span>{p.timestamp ? new Date(p.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</span>
                     <span>•</span>
-                    <span>{p.distance !== null ? `${p.distance}m away` : 'No dist'}</span>
+                    <span>{p.distance !== null ? `${p.distance}m ${t('away')}` : t('No dist')}</span>
                   </div>
                   <div className="point-card-badges">
                     {p.status === 'outside' ? (
-                      <span className="badge-warn">Outside Geofence</span>
+                      <span className="badge-warn">{t('Outside Geofence')}</span>
                     ) : (
-                      <span className="badge-ok">Inside ({p.distance}m)</span>
+                      <span className="badge-ok">{t('Inside')} ({p.distance}m)</span>
                     )}
-                    {p.faceVerified && <span className="badge-face">Face Verified</span>}
+                    {p.faceVerified && <span className="badge-face">{t('Face Verified')}</span>}
                   </div>
                 </div>
               ))

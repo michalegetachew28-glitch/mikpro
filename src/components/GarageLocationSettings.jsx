@@ -52,74 +52,132 @@ function MapClickHandler({ onLocationSelect }) {
   return null;
 }
 
+const DEFAULT_LOCATION_SETTINGS = {
+  latitude: 9.0227, // Default Addis Ababa center if unset
+  longitude: 38.7469,
+  address: '',
+  geofenceRadius: 100,
+  geofenceEnabled: true,
+  workStartTime: '08:00',
+  workEndTime: '17:00',
+  gracePeriodMinutes: 15,
+  requireFaceVerification: true,
+  requireLiveness: true,
+  requireGps: true,
+  allowSelfRegistration: false,
+  garageName: ''
+};
+
 export default function GarageLocationSettings() {
   const { showToast, t } = useAppContext();
   const { currentUser } = useAuth();
   const isAdmin = ['admin', 'coder', 'superadmin'].includes(currentUser?.role);
+  const cacheKey = `mechpro_garage_location_${currentUser?.garageId || currentUser?.ownerId || 'default'}`;
 
-  const [loading, setLoading] = useState(true);
+  const readCachedSettings = () => {
+    try {
+      const raw = localStorage.getItem(cacheKey);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const writeCachedSettings = (next) => {
+    try {
+      localStorage.setItem(cacheKey, JSON.stringify(next));
+    } catch {}
+  };
+
+  const initialCached = readCachedSettings();
+
+  const [loading, setLoading] = useState(!initialCached);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [userEditedCoords, setUserEditedCoords] = useState(false);
   const [saving, setSaving] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [detectingGps, setDetectingGps] = useState(false);
 
-  // Settings State
-  const [settings, setSettings] = useState({
-    latitude: 9.0227, // Default Addis Ababa center if unset
-    longitude: 38.7469,
-    address: '',
-    geofenceRadius: 100,
-    geofenceEnabled: true,
-    workStartTime: '08:00',
-    workEndTime: '17:00',
-    gracePeriodMinutes: 15,
-    requireFaceVerification: true,
-    requireLiveness: true,
-    requireGps: true,
-    allowSelfRegistration: false,
-    garageName: ''
-  });
+  // Settings State — hydrate from localStorage cache immediately if available
+  const [settings, setSettings] = useState(initialCached || DEFAULT_LOCATION_SETTINGS);
 
-  const [mapCenter, setMapCenter] = useState([9.0227, 38.7469]);
+  const [mapCenter, setMapCenter] = useState([
+    initialCached?.latitude ?? 9.0227,
+    initialCached?.longitude ?? 38.7469
+  ]);
 
-  // Load existing garage location and attendance settings
+  // Load existing garage location and attendance settings (with automatic cold-start retry)
   useEffect(() => {
     loadSettings();
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheKey]);
 
   const loadSettings = async () => {
-    try {
-      setLoading(true);
-      const data = await api.getAttendanceSettings();
-      if (data) {
-        const lat = data.latitude ? parseFloat(data.latitude) : 9.0227;
-        const lng = data.longitude ? parseFloat(data.longitude) : 38.7469;
-        setSettings({
-          latitude: lat,
-          longitude: lng,
-          address: data.address || data.garageAddress || '',
-          geofenceRadius: data.geofenceRadius || 100,
-          geofenceEnabled: data.geofenceEnabled !== false,
-          workStartTime: data.workStartTime || '08:00',
-          workEndTime: data.workEndTime || '17:00',
-          gracePeriodMinutes: data.gracePeriodMinutes ?? 15,
-          requireFaceVerification: data.requireFaceVerification !== false,
-          requireLiveness: data.requireLiveness !== false,
-          requireGps: data.requireGps !== false,
-          allowSelfRegistration: Boolean(data.allowSelfRegistration),
-          garageName: data.garageName || ''
-        });
-        setMapCenter([lat, lng]);
-      }
-    } catch (err) {
-      showToast('Error loading garage location settings: ' + err.message, 'error');
-    } finally {
+    const cached = readCachedSettings();
+    if (cached) {
+      setSettings(cached);
+      setMapCenter([cached.latitude ?? 9.0227, cached.longitude ?? 38.7469]);
       setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    setLoadFailed(false);
+
+    const maxAttempts = 3;
+    let lastErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const data = await api.getAttendanceSettings();
+        if (data) {
+          const hasLat = data.latitude != null && Number.isFinite(parseFloat(data.latitude));
+          const hasLng = data.longitude != null && Number.isFinite(parseFloat(data.longitude));
+          const lat = hasLat ? parseFloat(data.latitude) : (cached?.latitude ?? 9.0227);
+          const lng = hasLng ? parseFloat(data.longitude) : (cached?.longitude ?? 38.7469);
+          const next = {
+            latitude: lat,
+            longitude: lng,
+            address: data.address || data.garageAddress || cached?.address || '',
+            geofenceRadius: data.geofenceRadius || cached?.geofenceRadius || 100,
+            geofenceEnabled: data.geofenceEnabled !== false,
+            workStartTime: data.workStartTime || '08:00',
+            workEndTime: data.workEndTime || '17:00',
+            gracePeriodMinutes: data.gracePeriodMinutes ?? 15,
+            requireFaceVerification: data.requireFaceVerification !== false,
+            requireLiveness: data.requireLiveness !== false,
+            requireGps: data.requireGps !== false,
+            allowSelfRegistration: Boolean(data.allowSelfRegistration),
+            garageName: data.garageName || ''
+          };
+          setSettings(next);
+          setMapCenter([lat, lng]);
+          // Cache only if backend actually had saved coords or we didn't regress cached coords
+          if (data.hasSavedLocation !== false || !cached) {
+            writeCachedSettings(next);
+          }
+          setLoading(false);
+          setLoadFailed(false);
+          return;
+        }
+      } catch (err) {
+        lastErr = err;
+        if (attempt < maxAttempts) {
+          await new Promise(r => setTimeout(r, attempt * 2000));
+        }
+      }
+    }
+
+    setLoading(false);
+    if (!cached) {
+      setLoadFailed(true);
+      showToast(`${t('Error loading garage location settings')}: ${lastErr?.message || ''}`, 'error');
     }
   };
 
   // Move location pin
   const handleLocationSelect = (lat, lng) => {
+    setUserEditedCoords(true);
+    setLoadFailed(false);
     setSettings(prev => ({
       ...prev,
       latitude: parseFloat(lat.toFixed(6)),
@@ -131,7 +189,7 @@ export default function GarageLocationSettings() {
   // Detect current GPS position
   const handleDetectGps = () => {
     if (!navigator.geolocation) {
-      showToast('Geolocation is not supported by your browser', 'error');
+      showToast(t('Geolocation is not supported by your browser'), 'error');
       return;
     }
     setDetectingGps(true);
@@ -139,11 +197,11 @@ export default function GarageLocationSettings() {
       (pos) => {
         const { latitude, longitude, accuracy } = pos.coords;
         handleLocationSelect(latitude, longitude);
-        showToast(`Garage coordinates detected via GPS (accuracy: ±${Math.round(accuracy)}m)`, 'success');
+        showToast(`${t('Garage coordinates detected via GPS (accuracy')}: ±${Math.round(accuracy)}m)`, 'success');
         setDetectingGps(false);
       },
       (err) => {
-        showToast('GPS Detection failed: ' + err.message, 'error');
+        showToast(`${t('GPS Detection failed')}: ${err.message}`, 'error');
         setDetectingGps(false);
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
@@ -169,12 +227,12 @@ export default function GarageLocationSettings() {
           ...prev,
           address: first.display_name
         }));
-        showToast('Address located on map!', 'success');
+        showToast(t('Address located on map!'), 'success');
       } else {
-        showToast('No matching address found. Try adjusting query or click map directly.', 'info');
+        showToast(t('No matching address found. Try adjusting query or click map directly.'), 'info');
       }
     } catch (err) {
-      showToast('Address search error: ' + err.message, 'error');
+      showToast(`${t('Address search error')}: ${err.message}`, 'error');
     } finally {
       setSearching(false);
     }
@@ -184,12 +242,16 @@ export default function GarageLocationSettings() {
   const handleSave = async (e) => {
     e.preventDefault();
     if (!isAdmin) {
-      showToast('Only authorized administrators can modify garage attendance settings', 'error');
+      showToast(t('Only authorized administrators can modify garage attendance settings'), 'error');
+      return;
+    }
+    if (loadFailed && !userEditedCoords) {
+      showToast(t('Cannot save before saved location loads. Please retry loading or choose a new pin on the map.'), 'error');
       return;
     }
     setSaving(true);
     try {
-      await api.updateAttendanceSettings({
+      const saved = await api.updateAttendanceSettings({
         latitude: settings.latitude,
         longitude: settings.longitude,
         address: settings.address,
@@ -203,9 +265,20 @@ export default function GarageLocationSettings() {
         requireGps: settings.requireGps,
         allowSelfRegistration: settings.allowSelfRegistration
       });
-      showToast('Official garage location & attendance rules updated successfully!', 'success');
+      const persisted = {
+        ...settings,
+        latitude: saved?.latitude ?? settings.latitude,
+        longitude: saved?.longitude ?? settings.longitude,
+        address: saved?.address ?? settings.address,
+        geofenceRadius: saved?.geofenceRadius ?? settings.geofenceRadius
+      };
+      setSettings(persisted);
+      writeCachedSettings(persisted);
+      setLoadFailed(false);
+      setUserEditedCoords(false);
+      showToast(t('Official garage location & attendance rules updated successfully!'), 'success');
     } catch (err) {
-      showToast('Failed to save settings: ' + err.message, 'error');
+      showToast(`${t('Failed to save settings')}: ${err.message}`, 'error');
     } finally {
       setSaving(false);
     }
@@ -215,7 +288,7 @@ export default function GarageLocationSettings() {
     return (
       <div className="loc-loading-card">
         <RefreshCw className="loc-spin" size={32} />
-        <p>Loading garage location & geofence configuration...</p>
+        <p>{t('Loading garage location & geofence configuration...')}</p>
       </div>
     );
   }
@@ -229,27 +302,40 @@ export default function GarageLocationSettings() {
         <div>
           <div className="loc-badge">
             <Compass size={14} />
-            <span>Attendance Settings</span>
+            <span>{t('Attendance Settings')}</span>
           </div>
-          <h1>Garage Location & Geofencing</h1>
+          <h1>{t('Garage Location & Geofencing')}</h1>
           <p className="loc-subtitle">
-            Configure the official physical coordinates and allowed attendance radius for MECHPRO biometric & GPS clock-ins.
+            {t('Configure the official physical coordinates and allowed attendance radius for MECHPRO biometric & GPS clock-ins.')}
           </p>
         </div>
         <button
           className="loc-btn-primary"
           onClick={handleSave}
-          disabled={saving || !isAdmin}
+          disabled={saving || !isAdmin || (loadFailed && !userEditedCoords)}
         >
           {saving ? <RefreshCw className="loc-spin" size={18} /> : <Save size={18} />}
-          <span>{saving ? 'Saving Changes...' : 'Save Garage Location'}</span>
+          <span>{saving ? t('Saving Changes...') : t('Save Garage Location')}</span>
         </button>
       </div>
+
+      {loadFailed && !userEditedCoords && (
+        <div className="loc-alert-warning" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <AlertTriangle size={20} />
+            <span>{t('Could not load saved location from server (connection waking up). Click Retry so you do not overwrite saved coordinates.')}</span>
+          </div>
+          <button type="button" className="loc-btn-gps" onClick={loadSettings}>
+            <RefreshCw size={15} />
+            <span>{t('Retry')}</span>
+          </button>
+        </div>
+      )}
 
       {!isAdmin && (
         <div className="loc-alert-warning">
           <AlertTriangle size={20} />
-          <span>You are viewing this configuration in Read-Only mode. Only Administrators can update official garage coordinates.</span>
+          <span>{t('You are viewing this configuration in Read-Only mode. Only Administrators can update official garage coordinates.')}</span>
         </div>
       )}
 
@@ -263,12 +349,12 @@ export default function GarageLocationSettings() {
               <Search size={18} className="loc-search-icon" />
               <input
                 type="text"
-                placeholder="Search address (e.g. Bole Road, Addis Ababa)..."
+                placeholder={t('Search address (e.g. Bole Road, Addis Ababa)...')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
               <button type="submit" disabled={searching} className="loc-btn-search">
-                {searching ? <RefreshCw className="loc-spin" size={14} /> : 'Search'}
+                {searching ? <RefreshCw className="loc-spin" size={14} /> : t('Search')}
               </button>
             </form>
 
@@ -277,10 +363,10 @@ export default function GarageLocationSettings() {
               className="loc-btn-gps"
               onClick={handleDetectGps}
               disabled={detectingGps}
-              title="Detect current device GPS coordinates"
+              title={t('Detect current device GPS coordinates')}
             >
               <Navigation size={16} className={detectingGps ? 'loc-spin' : ''} />
-              <span>{detectingGps ? 'Detecting...' : 'Use Current GPS'}</span>
+              <span>{detectingGps ? t('Detecting...') : t('Use Current GPS')}</span>
             </button>
           </div>
 
@@ -331,23 +417,23 @@ export default function GarageLocationSettings() {
 
             <div className="loc-map-hint">
               <MapPin size={14} />
-              <span>Click anywhere on the map or drag the pin to set the exact garage center.</span>
+              <span>{t('Click anywhere on the map or drag the pin to set the exact garage center.')}</span>
             </div>
           </div>
 
           {/* Live Coordinates Pill */}
           <div className="loc-coords-bar">
             <div className="loc-coord-item">
-              <span className="loc-coord-label">Latitude</span>
+              <span className="loc-coord-label">{t('Latitude')}</span>
               <span className="loc-coord-val">{settings.latitude?.toFixed(6) || '—'}</span>
             </div>
             <div className="loc-coord-item">
-              <span className="loc-coord-label">Longitude</span>
+              <span className="loc-coord-label">{t('Longitude')}</span>
               <span className="loc-coord-val">{settings.longitude?.toFixed(6) || '—'}</span>
             </div>
             <div className="loc-coord-item">
-              <span className="loc-coord-label">Geofence Radius</span>
-              <span className="loc-coord-val">{settings.geofenceRadius} meters</span>
+              <span className="loc-coord-label">{t('Geofence Radius')}</span>
+              <span className="loc-coord-val">{settings.geofenceRadius} {t('meters')}</span>
             </div>
           </div>
         </div>
@@ -356,23 +442,23 @@ export default function GarageLocationSettings() {
         <div className="loc-sidebar-settings">
           {/* Section: Garage Coordinates & Address */}
           <div className="loc-card">
-            <h3><MapPin size={18} /> Official Garage Coordinates</h3>
-            <p className="loc-card-desc">Fine-tune coordinates or enter descriptive address.</p>
+            <h3><MapPin size={18} /> {t('Official Garage Coordinates')}</h3>
+            <p className="loc-card-desc">{t('Fine-tune coordinates or enter descriptive address.')}</p>
 
             <div className="loc-form-group">
-              <label>Garage Physical Address</label>
+              <label>{t('Garage Physical Address')}</label>
               <textarea
                 rows={2}
                 value={settings.address}
                 onChange={(e) => setSettings({ ...settings, address: e.target.value })}
-                placeholder="e.g. 123 Industrial Park, Bole Sub-City, Addis Ababa"
+                placeholder={t('e.g. 123 Industrial Park, Bole Sub-City, Addis Ababa')}
                 disabled={!isAdmin}
               />
             </div>
 
             <div className="loc-form-row">
               <div className="loc-form-group">
-                <label>Latitude (DD)</label>
+                <label>{t('Latitude (DD)')}</label>
                 <input
                   type="number"
                   step="any"
@@ -382,7 +468,7 @@ export default function GarageLocationSettings() {
                 />
               </div>
               <div className="loc-form-group">
-                <label>Longitude (DD)</label>
+                <label>{t('Longitude (DD)')}</label>
                 <input
                   type="number"
                   step="any"
@@ -398,8 +484,8 @@ export default function GarageLocationSettings() {
           <div className="loc-card">
             <div className="loc-card-header-flex">
               <div>
-                <h3><Sliders size={18} /> Geofence Radius</h3>
-                <p className="loc-card-desc">Maximum distance allowed from garage pin during clock-in.</p>
+                <h3><Sliders size={18} /> {t('Geofence Radius')}</h3>
+                <p className="loc-card-desc">{t('Maximum distance allowed from garage pin during clock-in.')}</p>
               </div>
               <label className="loc-switch">
                 <input
@@ -432,7 +518,7 @@ export default function GarageLocationSettings() {
                   onChange={(e) => setSettings({ ...settings, geofenceRadius: Math.max(10, parseInt(e.target.value) || 100) })}
                   disabled={!isAdmin || !settings.geofenceEnabled}
                 />
-                <span>meters</span>
+                <span>{t('meters')}</span>
               </div>
             </div>
 
@@ -453,12 +539,12 @@ export default function GarageLocationSettings() {
 
           {/* Section: Working Hours & Grace Period */}
           <div className="loc-card">
-            <h3><Clock size={18} /> Working Hours & Shift Rules</h3>
-            <p className="loc-card-desc">Shifts, grace periods, and late arrival calculations.</p>
+            <h3><Clock size={18} /> {t('Working Hours & Shift Rules')}</h3>
+            <p className="loc-card-desc">{t('Shifts, grace periods, and late arrival calculations.')}</p>
 
             <div className="loc-form-row">
               <div className="loc-form-group">
-                <label>Work Start Time</label>
+                <label>{t('Work Start Time')}</label>
                 <input
                   type="time"
                   value={settings.workStartTime}
@@ -467,7 +553,7 @@ export default function GarageLocationSettings() {
                 />
               </div>
               <div className="loc-form-group">
-                <label>Work End Time</label>
+                <label>{t('Work End Time')}</label>
                 <input
                   type="time"
                   value={settings.workEndTime}
@@ -478,7 +564,7 @@ export default function GarageLocationSettings() {
             </div>
 
             <div className="loc-form-group">
-              <label>Grace Period (minutes)</label>
+              <label>{t('Grace Period (minutes)')}</label>
               <div className="loc-input-addon">
                 <input
                   type="number"
@@ -488,21 +574,21 @@ export default function GarageLocationSettings() {
                   onChange={(e) => setSettings({ ...settings, gracePeriodMinutes: parseInt(e.target.value) || 0 })}
                   disabled={!isAdmin}
                 />
-                <span>mins allowed after shift start</span>
+                <span>{t('mins allowed after shift start')}</span>
               </div>
             </div>
           </div>
 
           {/* Section: Biometric & Security Toggles */}
           <div className="loc-card">
-            <h3><ShieldCheck size={18} /> Biometric & GPS Enforcement</h3>
-            <p className="loc-card-desc">Security checks enforced during attendance verification.</p>
+            <h3><ShieldCheck size={18} /> {t('Biometric & GPS Enforcement')}</h3>
+            <p className="loc-card-desc">{t('Security checks enforced during attendance verification.')}</p>
 
             <div className="loc-toggle-list">
               <label className="loc-toggle-item">
                 <div className="loc-toggle-text">
-                  <strong>Face Recognition Verification</strong>
-                  <span>Verify live face matches employee 128-d biometric descriptor</span>
+                  <strong>{t('Face Recognition Verification')}</strong>
+                  <span>{t('Verify live face matches employee 128-d biometric descriptor')}</span>
                 </div>
                 <input
                   type="checkbox"
@@ -514,8 +600,8 @@ export default function GarageLocationSettings() {
 
               <label className="loc-toggle-item">
                 <div className="loc-toggle-text">
-                  <strong>Liveness Detection (Anti-Spoofing)</strong>
-                  <span>Require natural action (blinking, smiling, turning) to reject photos/screens</span>
+                  <strong>{t('Liveness Detection (Anti-Spoofing)')}</strong>
+                  <span>{t('Require natural action (blinking, smiling, turning) to reject photos/screens')}</span>
                 </div>
                 <input
                   type="checkbox"
@@ -527,8 +613,8 @@ export default function GarageLocationSettings() {
 
               <label className="loc-toggle-item">
                 <div className="loc-toggle-text">
-                  <strong>Enforce GPS Location</strong>
-                  <span>Reject or flag attendance recorded outside permitted geofence</span>
+                  <strong>{t('Enforce GPS Location')}</strong>
+                  <span>{t('Reject or flag attendance recorded outside permitted geofence')}</span>
                 </div>
                 <input
                   type="checkbox"

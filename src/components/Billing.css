@@ -2,21 +2,39 @@
   display: flex;
   flex-direction: column;
   gap: 20px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.billing-page .page-header,
+.billing-page .header-title {
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Tab Navigation */
 .billing-tabs {
   display: flex;
-  gap: 12px;
-  padding: 8px;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 6px;
   background: var(--bg-card);
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.billing-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .billing-tab {
-  padding: 10px 20px;
+  padding: 10px 18px;
   border-radius: var(--radius-md);
   border: none;
   background: transparent;
@@ -27,6 +45,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 @media (hover: hover) {
@@ -343,6 +363,7 @@
   padding: 24px;
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
+  min-width: 0;
 }
 
 .settings-card h2 {
@@ -350,6 +371,23 @@
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.billing-preferences-form {
+  padding: 24px;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 20px;
+  align-items: end;
+}
+
+.billing-preferences-form .form-group {
+  min-width: 0;
+}
+
+.billing-preferences-form .auth-input {
+  width: 100%;
+  box-sizing: border-box;
 }
 
 /* Reports Tab */
@@ -469,6 +507,45 @@
 
   .billing-layout:not(.viewing-detail) .invoice-detail-section {
     display: none;
+  }
+
+  .billing-tabs {
+    width: 100%;
+  }
+
+  .billing-tab {
+    padding: 8px 14px;
+    font-size: 0.9rem;
+  }
+
+  .settings-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .settings-card {
+    padding: 16px;
+  }
+
+  .settings-card h2 {
+    font-size: 1.1rem;
+    margin-bottom: 14px;
+  }
+
+  .billing-preferences-form {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    padding: 16px;
+  }
+
+  .billing-preferences-form .btn-primary {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .reports-dashboard {
+    grid-template-columns: 1fr;
+    gap: 16px;
   }
 }
 

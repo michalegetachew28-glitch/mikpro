@@ -386,6 +386,7 @@
   padding: 12px 14px;
   color: var(--text-primary);
   vertical-align: middle;
+  white-space: nowrap;
 }
 
 .revenue-table .invoice-id-cell {
@@ -712,49 +713,13 @@
     display: none;
   }
 
-  /* ── Table → mobile card rows (no horizontal scroll) ── */
-  .revenue-table-wrapper {
-    overflow: hidden;
+  /* ── Keep horizontal table layout on mobile with horizontal scroll ── */
+  .revenue-table-wrapper > div {
+    -webkit-overflow-scrolling: touch;
   }
 
-  .revenue-table thead {
-    display: none;
-  }
-
-  .revenue-table,
-  .revenue-table tbody,
-  .revenue-table tr,
-  .revenue-table td {
-    display: block;
-    width: 100%;
-  }
-
-  .revenue-table tr {
-    border-bottom: 2px solid var(--border);
-    padding: 12px 14px;
-  }
-
-  .revenue-table tbody tr:last-child {
-    border-bottom: none;
-  }
-
-  .revenue-table td {
-    padding: 3px 0;
-    border: none;
-    font-size: 0.85rem;
-    white-space: normal;
-    word-break: break-word;
-  }
-
-  .revenue-table td[data-label]::before {
-    content: attr(data-label) ": ";
-    font-weight: 700;
-    font-size: 0.7rem;
-    color: var(--text-secondary);
-    text-transform: uppercase;
-    letter-spacing: 0.3px;
-    display: inline-block;
-    min-width: 90px;
+  .revenue-table {
+    min-width: 820px;
   }
 
   .rev-pagination {

@@ -12,7 +12,7 @@
 
 /* Hero Card */
 .staff-hero-card {
-  background: var(--card-bg, #ffffff);
+  background: var(--bg-card);
   border: 1px solid var(--border, #e2e8f0);
   border-radius: 16px;
   padding: 24px;
@@ -224,7 +224,7 @@
 
 /* Action Card & Camera Box */
 .staff-action-card {
-  background: var(--card-bg, #ffffff);
+  background: var(--bg-card);
   border: 1px solid var(--border, #e2e8f0);
   border-radius: 16px;
   padding: 20px;
@@ -548,7 +548,7 @@
 }
 
 .staff-card {
-  background: var(--card-bg, #ffffff);
+  background: var(--bg-card);
   border: 1px solid var(--border, #e2e8f0);
   border-radius: 16px;
   padding: 18px;
@@ -779,7 +779,7 @@
 }
 
 .staff-modal-content {
-  background: var(--card-bg, #ffffff);
+  background: var(--bg-card);
   border-radius: 16px;
   width: 100%;
   max-width: 480px;

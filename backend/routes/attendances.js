@@ -58,6 +58,41 @@ function calcAttendanceStats(checkIn, checkOut, settings = null) {
   };
 }
 
+/**
+ * Resolve the effective garageId for the authenticated request.
+ * Handles cases where JWT lacks garageId or user needs DB/ownerId fallback.
+ */
+async function resolveGarageId(req) {
+  if (req.user?.garageId) return req.user.garageId;
+  if (!req.user?.id || req.user.id === 'devroot') return null;
+
+  const user = await prisma.user.findUnique({
+    where: { id: req.user.id },
+    select: { id: true, garageId: true, email: true, ownerId: true }
+  });
+  if (!user) return null;
+  if (user.garageId) return user.garageId;
+
+  const garage = await prisma.garage.findFirst({
+    where: {
+      OR: [
+        { ownerId: user.email },
+        { ownerId: user.ownerId },
+        { email: user.email }
+      ]
+    },
+    select: { id: true }
+  });
+  if (garage) {
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { garageId: garage.id }
+    }).catch(() => {});
+    return garage.id;
+  }
+  return null;
+}
+
 // ─────────────────────────────────────────────────────────────
 // 1. ATTENDANCE & GEOFENCE SETTINGS
 // ─────────────────────────────────────────────────────────────
@@ -65,16 +100,21 @@ function calcAttendanceStats(checkIn, checkOut, settings = null) {
 // GET /api/attendances/settings
 router.get('/settings', authenticate, async (req, res) => {
   try {
-    const gId = req.user.garageId;
+    const gId = await resolveGarageId(req);
+    if (!gId) {
+      return res.status(400).json({ error: 'No garage associated with this account.' });
+    }
     const [setting, garage] = await Promise.all([
       prisma.attendanceSetting.findUnique({ where: { garageId: gId } }),
       prisma.garage.findUnique({ where: { id: gId } })
     ]);
 
+    const hasSavedCoords = setting?.latitude != null || garage?.latitude != null;
     const result = {
       id: setting?.id || null,
       garageId: gId,
       garageName: garage?.name || '',
+      hasSavedLocation: hasSavedCoords,
       latitude: setting?.latitude != null ? setting.latitude : (garage?.latitude != null ? garage.latitude : 9.0227),
       longitude: setting?.longitude != null ? setting.longitude : (garage?.longitude != null ? garage.longitude : 38.7469),
       address: setting?.address || garage?.address || '',
@@ -100,7 +140,10 @@ router.get('/settings', authenticate, async (req, res) => {
 // PATCH /api/attendances/settings
 router.patch('/settings', authenticate, async (req, res) => {
   try {
-    const gId = req.user.garageId;
+    const gId = await resolveGarageId(req);
+    if (!gId) {
+      return res.status(400).json({ error: 'No garage associated with this account.' });
+    }
     const {
       latitude,
       longitude,
@@ -116,61 +159,75 @@ router.patch('/settings', authenticate, async (req, res) => {
       allowSelfRegistration
     } = req.body;
 
-    const latVal = latitude != null ? parseFloat(latitude) : undefined;
-    const lngVal = longitude != null ? parseFloat(longitude) : undefined;
-    const radiusVal = geofenceRadius != null ? parseFloat(geofenceRadius) : undefined;
-    const graceVal = gracePeriodMinutes != null ? parseInt(gracePeriodMinutes, 10) : undefined;
+    const parsedLat = latitude != null && latitude !== '' ? parseFloat(latitude) : undefined;
+    const parsedLng = longitude != null && longitude !== '' ? parseFloat(longitude) : undefined;
+    const parsedRadius = geofenceRadius != null && geofenceRadius !== '' ? parseFloat(geofenceRadius) : undefined;
+    const parsedGrace = gracePeriodMinutes != null && gracePeriodMinutes !== '' ? parseInt(gracePeriodMinutes, 10) : undefined;
 
-    const updatedSetting = await prisma.attendanceSetting.upsert({
-      where: { garageId: gId },
-      create: {
-        garageId: gId,
-        latitude: latVal,
-        longitude: lngVal,
-        address: address || null,
-        geofenceRadius: radiusVal != null ? radiusVal : 100,
-        geofenceEnabled: geofenceEnabled !== false,
-        workStartTime: workStartTime || '08:00',
-        workEndTime: workEndTime || '17:00',
-        gracePeriodMinutes: graceVal != null ? graceVal : 15,
-        requireFaceVerification: requireFaceVerification !== false,
-        requireLiveness: requireLiveness !== false,
-        requireGps: requireGps !== false,
-        allowSelfRegistration: Boolean(allowSelfRegistration),
-        updatedBy: req.user.id
-      },
-      update: {
-        latitude: latVal,
-        longitude: lngVal,
-        address: address !== undefined ? address : undefined,
-        geofenceRadius: radiusVal,
-        geofenceEnabled: geofenceEnabled !== undefined ? Boolean(geofenceEnabled) : undefined,
-        workStartTime: workStartTime || undefined,
-        workEndTime: workEndTime || undefined,
-        gracePeriodMinutes: graceVal,
-        requireFaceVerification: requireFaceVerification !== undefined ? Boolean(requireFaceVerification) : undefined,
-        requireLiveness: requireLiveness !== undefined ? Boolean(requireLiveness) : undefined,
-        requireGps: requireGps !== undefined ? Boolean(requireGps) : undefined,
-        allowSelfRegistration: allowSelfRegistration !== undefined ? Boolean(allowSelfRegistration) : undefined,
-        updatedBy: req.user.id
+    const latVal = parsedLat !== undefined && Number.isFinite(parsedLat) ? parsedLat : undefined;
+    const lngVal = parsedLng !== undefined && Number.isFinite(parsedLng) ? parsedLng : undefined;
+    const radiusVal = parsedRadius !== undefined && Number.isFinite(parsedRadius) && parsedRadius > 0 ? parsedRadius : undefined;
+    const graceVal = parsedGrace !== undefined && Number.isFinite(parsedGrace) && parsedGrace >= 0 ? parsedGrace : undefined;
+
+    const [updatedSetting, updatedGarage] = await prisma.$transaction(async (tx) => {
+      const setting = await tx.attendanceSetting.upsert({
+        where: { garageId: gId },
+        create: {
+          garageId: gId,
+          latitude: latVal ?? null,
+          longitude: lngVal ?? null,
+          address: address || null,
+          geofenceRadius: radiusVal ?? 100,
+          geofenceEnabled: geofenceEnabled !== false,
+          workStartTime: workStartTime || '08:00',
+          workEndTime: workEndTime || '17:00',
+          gracePeriodMinutes: graceVal ?? 15,
+          requireFaceVerification: requireFaceVerification !== false,
+          requireLiveness: requireLiveness !== false,
+          requireGps: requireGps !== false,
+          allowSelfRegistration: Boolean(allowSelfRegistration),
+          updatedBy: req.user.id
+        },
+        update: {
+          ...(latVal !== undefined && { latitude: latVal }),
+          ...(lngVal !== undefined && { longitude: lngVal }),
+          ...(address !== undefined && { address }),
+          ...(radiusVal !== undefined && { geofenceRadius: radiusVal }),
+          ...(geofenceEnabled !== undefined && { geofenceEnabled: Boolean(geofenceEnabled) }),
+          ...(workStartTime && { workStartTime }),
+          ...(workEndTime && { workEndTime }),
+          ...(graceVal !== undefined && { gracePeriodMinutes: graceVal }),
+          ...(requireFaceVerification !== undefined && { requireFaceVerification: Boolean(requireFaceVerification) }),
+          ...(requireLiveness !== undefined && { requireLiveness: Boolean(requireLiveness) }),
+          ...(requireGps !== undefined && { requireGps: Boolean(requireGps) }),
+          ...(allowSelfRegistration !== undefined && { allowSelfRegistration: Boolean(allowSelfRegistration) }),
+          updatedBy: req.user.id
+        }
+      });
+
+      const garageUpdateData = {};
+      if (latVal !== undefined) garageUpdateData.latitude = latVal;
+      if (lngVal !== undefined) garageUpdateData.longitude = lngVal;
+      if (radiusVal !== undefined) garageUpdateData.geofenceRadius = radiusVal;
+      if (address !== undefined && address !== '') garageUpdateData.address = address;
+
+      let garage = null;
+      if (Object.keys(garageUpdateData).length > 0) {
+        garage = await tx.garage.update({
+          where: { id: gId },
+          data: garageUpdateData
+        });
+      } else {
+        garage = await tx.garage.findUnique({ where: { id: gId } });
       }
+      return [setting, garage];
     });
 
-    // Also sync garage record coordinates & geofence radius
-    const garageUpdateData = {};
-    if (latVal != null) garageUpdateData.latitude = latVal;
-    if (lngVal != null) garageUpdateData.longitude = lngVal;
-    if (radiusVal != null) garageUpdateData.geofenceRadius = radiusVal;
-    if (address) garageUpdateData.address = address;
-
-    if (Object.keys(garageUpdateData).length > 0) {
-      await prisma.garage.update({
-        where: { id: gId },
-        data: garageUpdateData
-      }).catch(e => console.warn('Sync to garage table warning:', e.message));
-    }
-
-    res.json(updatedSetting);
+    res.json({
+      ...updatedSetting,
+      garageName: updatedGarage?.name || '',
+      hasSavedLocation: updatedSetting?.latitude != null || updatedGarage?.latitude != null
+    });
   } catch (err) {
     handleRouteError(err, 'PATCH /attendances/settings', res);
   }
@@ -183,7 +240,8 @@ router.patch('/settings', authenticate, async (req, res) => {
 // GET /api/attendances/admin/live?date=YYYY-MM-DD
 router.get('/admin/live', authenticate, async (req, res) => {
   try {
-    const gId = req.user.garageId;
+    const gId = await resolveGarageId(req);
+    if (!gId) return res.status(400).json({ error: 'No garage assigned to your account.' });
     const base = req.query.date ? new Date(req.query.date) : new Date();
     base.setHours(0, 0, 0, 0);
     const next = new Date(base);
@@ -274,7 +332,8 @@ router.get('/admin/live', authenticate, async (req, res) => {
 // GET /api/attendances/map-data?date=YYYY-MM-DD
 router.get('/map-data', authenticate, async (req, res) => {
   try {
-    const gId = req.user.garageId;
+    const gId = await resolveGarageId(req);
+    if (!gId) return res.status(400).json({ error: 'No garage assigned to your account.' });
     const base = req.query.date ? new Date(req.query.date) : new Date();
     base.setHours(0, 0, 0, 0);
     const next = new Date(base);
@@ -370,7 +429,7 @@ router.get('/map-data', authenticate, async (req, res) => {
 // GET /api/attendances/today-status?employeeId=...
 router.get('/today-status', authenticate, async (req, res) => {
   try {
-    const gId = req.user.garageId;
+    const gId = await resolveGarageId(req);
     if (!gId) {
       return res.status(400).json({ error: 'No garage assigned to your account.' });
     }
