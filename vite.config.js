@@ -8,13 +8,23 @@ function swVersionStamp() {
     name: 'sw-version-stamp',
     closeBundle() {
       const swPath = path.resolve(process.cwd(), 'dist/sw.js')
+      const assetsDir = path.resolve(process.cwd(), 'dist/assets')
       if (fs.existsSync(swPath)) {
         const version = `v5-${Date.now()}`
-        const content = fs.readFileSync(swPath, 'utf8')
-        fs.writeFileSync(
-          swPath,
-          content.replace(/const CACHE_VERSION = ['"][^'"]+['"];/, `const CACHE_VERSION = '${version}';`)
+        let content = fs.readFileSync(swPath, 'utf8')
+        content = content.replace(
+          /const CACHE_VERSION = ['"][^'"]+['"];/,
+          `const CACHE_VERSION = '${version}';`
         )
+        if (fs.existsSync(assetsDir)) {
+          const assetEntries = fs
+            .readdirSync(assetsDir)
+            .filter((f) => !f.endsWith('.map'))
+            .map((f) => `'${`/assets/${f}`}'`)
+            .join(',\n  ')
+          content = content.replace('/* __PRECACHE_ASSETS__ */', assetEntries)
+        }
+        fs.writeFileSync(swPath, content)
       }
     },
   }

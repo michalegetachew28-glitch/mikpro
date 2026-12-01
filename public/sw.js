@@ -13,16 +13,19 @@ const SHELL_ASSETS = [
   '/index.html',
   '/manifest.json',
   '/favicon.png',
+  '/favicon.svg',
   '/logo64.png',
   '/logo144.png',
   '/logo192.png',
   '/logo512.png',
+  /* __PRECACHE_ASSETS__ */
 ];
 
-/* ── Font hosts we treat as cacheable ─────────────────────────────── */
+/* ── Font & CDN hosts we treat as cacheable ───────────────────────── */
 const CACHEABLE_ORIGINS = [
   'https://fonts.googleapis.com',
   'https://fonts.gstatic.com',
+  'https://cdnjs.cloudflare.com',
 ];
 
 /* ══════════════════════════════════════════════════════════════════════
