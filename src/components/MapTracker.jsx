@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
@@ -46,12 +47,51 @@ const garageIcon = new L.Icon({
   shadowSize: [41, 41]
 });
 
+// Coordinate helpers (handle both [lat, lng] arrays and lat/lng fields)
+const getCustomerCoords = (tracker) => {
+  if (!tracker) return null;
+  if (Array.isArray(tracker.customerLocation) && tracker.customerLocation.length >= 2) {
+    const lat = parseFloat(tracker.customerLocation[0]);
+    const lng = parseFloat(tracker.customerLocation[1]);
+    if (!Number.isNaN(lat) && !Number.isNaN(lng)) return [lat, lng];
+  }
+  if (tracker.customerLat != null && tracker.customerLng != null) {
+    const lat = parseFloat(tracker.customerLat);
+    const lng = parseFloat(tracker.customerLng);
+    if (!Number.isNaN(lat) && !Number.isNaN(lng)) return [lat, lng];
+  }
+  return null;
+};
+
+const getMechanicCoords = (tracker) => {
+  if (!tracker) return null;
+  if (Array.isArray(tracker.mechanicLocation) && tracker.mechanicLocation.length >= 2) {
+    const lat = parseFloat(tracker.mechanicLocation[0]);
+    const lng = parseFloat(tracker.mechanicLocation[1]);
+    if (!Number.isNaN(lat) && !Number.isNaN(lng)) return [lat, lng];
+  }
+  if (tracker.mechanicLat != null && tracker.mechanicLng != null) {
+    const lat = parseFloat(tracker.mechanicLat);
+    const lng = parseFloat(tracker.mechanicLng);
+    if (!Number.isNaN(lat) && !Number.isNaN(lng)) return [lat, lng];
+  }
+  return null;
+};
+
 // Auto-center map component
-const MapUpdater = ({ center, zoom }) => {
+const MapUpdater = ({ center, zoom, focusRequest }) => {
   const map = useMap();
   useEffect(() => {
-    if (center) map.flyTo(center, zoom || map.getZoom());
-  }, [center, zoom, map]);
+    if (focusRequest?.coords) {
+      map.flyTo(focusRequest.coords, focusRequest.zoom || 15);
+    }
+  }, [focusRequest, map]);
+
+  useEffect(() => {
+    if (center && !focusRequest) {
+      map.flyTo(center, zoom || map.getZoom());
+    }
+  }, [center, zoom, focusRequest, map]);
   return null;
 };
 
@@ -70,10 +110,15 @@ const LocationPicker = ({ onLocationSelect }) => {
 
 // Main Component
 const MapTracker = () => {
-  const { activeTrackers, setActiveTrackers, addItem, updateItem, deleteItem, customers, staff, t, addNotification, wsRef } = useAppContext();
+  const { activeTrackers, setActiveTrackers, setRepairs, addItem, updateItem, deleteItem, customers, staff, t, addNotification, wsRef, isInitialLoadComplete } = useAppContext();
   const { currentUser } = useAuth();
+  const navigate = useNavigate();
 
   const [selectedTrackerId, setSelectedTrackerId] = useState(null);
+  const [focusRequest, setFocusRequest] = useState(null);
+  const [isLoadingTrackers, setIsLoadingTrackers] = useState(true);
+  const [mechanicCurrentPos, setMechanicCurrentPos] = useState(null);
+  const mapContainerRef = useRef(null);
   const [simulating, setSimulating] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
   const [viewMode, setViewMode] = useState('list');
@@ -83,6 +128,27 @@ const MapTracker = () => {
   const [editingTrackerId, setEditingTrackerId] = useState(null);
   const [gpsAccuracy, setGpsAccuracy] = useState(null);
   const gpsWatchId = useRef(null);
+
+  // Fetch latest active trackers on mount so loading state & assigned jobs are always fresh
+  useEffect(() => {
+    let cancelled = false;
+    setIsLoadingTrackers(true);
+    api.getTrackers()
+      .then((tr) => {
+        if (!cancelled && Array.isArray(tr)) {
+          setActiveTrackers(tr.map(item => ({
+            ...item,
+            customerLocation: item.customerLat != null ? [item.customerLat, item.customerLng] : null,
+            mechanicLocation: item.mechanicLat != null ? [item.mechanicLat, item.mechanicLng] : null,
+          })));
+        }
+      })
+      .catch((err) => console.warn('[MapTracker] getTrackers failed', err))
+      .finally(() => {
+        if (!cancelled) setIsLoadingTrackers(false);
+      });
+    return () => { cancelled = true; };
+  }, [currentUser?.id, setActiveTrackers]);
 
   // Allow map click to refine location
   const handleLocationSelect = useCallback((coords) => {
@@ -181,6 +247,19 @@ const MapTracker = () => {
     return myTrackers.find(t => t.id === selectedTrackerId) || myTrackers[0];
   }, [myTrackers, selectedTrackerId]);
 
+  const handleSelectTracker = useCallback((tracker) => {
+    setSelectedTrackerId(tracker.id);
+    const custCoords = getCustomerCoords(tracker);
+    const mechCoords = getMechanicCoords(tracker);
+    const target = custCoords || mechCoords;
+    if (target) {
+      setFocusRequest({ coords: target, zoom: 15, ts: Date.now() });
+    }
+    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+      mapContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, []);
+
   const handleRequestAssistance = async () => {
     if (!pinningLocation) return;
 
@@ -274,16 +353,32 @@ const MapTracker = () => {
     }
   };
 
+  const getCurrentPositionAsync = () =>
+    new Promise((resolve) => {
+      if (!('geolocation' in navigator)) {
+        resolve(null);
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve([pos.coords.latitude, pos.coords.longitude]),
+        () => resolve(null),
+        { enableHighAccuracy: true, timeout: 6000, maximumAge: 5000 }
+      );
+    });
+
   const handleStartJourney = async (trackerId) => {
-    const garageCoords = [9.02, 38.75];
+    const tracker = activeTrackers.find(t => t.id === trackerId);
+    const detectedPos = mechanicCurrentPos || (await getCurrentPositionAsync());
+    const startCoords = detectedPos || tracker?.mechanicLocation || [9.02, 38.75];
+    if (detectedPos) setMechanicCurrentPos(detectedPos);
     try {
-      await api.updateTracker(trackerId, { status: 'started', mechanicLocation: garageCoords });
+      await api.updateTracker(trackerId, { status: 'started', mechanicLocation: startCoords });
       // Update RTDB status & coords
       const trackerRTDBRef = ref(rtdb, `liveTrackers/${trackerId}`);
       await update(trackerRTDBRef, { 
         status: 'started', 
-        mechanicLat: garageCoords[0],
-        mechanicLng: garageCoords[1],
+        mechanicLat: startCoords[0],
+        mechanicLng: startCoords[1],
         timestamp: new Date().toISOString() 
       });
     } catch (e) {
@@ -291,7 +386,7 @@ const MapTracker = () => {
     }
     updateItem('trackers', trackerId, {
       status: 'started',
-      mechanicLocation: garageCoords,
+      mechanicLocation: startCoords,
       journeyStartTime: new Date().toISOString()
     });
     addNotification(t('Journey started! Tracking is live.'), 'info');
@@ -329,6 +424,8 @@ const MapTracker = () => {
   };
 
   const handleCompleteRepair = async (trackerId) => {
+    const tracker = activeTrackers.find(t => t.id === trackerId);
+    const assignedMechId = tracker?.mechanicId || currentUser?.id;
     try {
       await api.updateTracker(trackerId, { status: 'completed' });
       // Update RTDB status
@@ -337,23 +434,63 @@ const MapTracker = () => {
     } catch (e) {
       console.warn('[MapTracker] API completeRepair failed', e);
     }
+    if (tracker?.repairId) {
+      await api.updateRepair(tracker.repairId, {
+        status: 'completed',
+        ...(assignedMechId ? { mechanicId: assignedMechId } : {})
+      }).catch(() => {});
+    }
     updateItem('trackers', trackerId, { status: 'completed' });
+    // Refresh repairs so any auto-created roadside repair order appears immediately on Repairs & Dashboard
+    const repairsList = await api.getRepairs().catch(() => null);
+    if (Array.isArray(repairsList)) {
+      setRepairs(repairsList.map(item => ({
+        ...item,
+        dateIn: item.entryDate ? item.entryDate.split('T')[0] : item.dateIn
+      })));
+    } else if (tracker?.repairId) {
+      setRepairs(prev => {
+        const exists = (prev || []).some(r => r.id === tracker.repairId);
+        if (exists) {
+          return prev.map(r => r.id === tracker.repairId ? { ...r, status: 'completed', mechanicId: assignedMechId || r.mechanicId } : r);
+        }
+        return [{
+          id: tracker.repairId,
+          mechanicId: assignedMechId || null,
+          status: 'completed',
+          dateIn: new Date().toISOString().split('T')[0],
+          notes: 'Roadside Assistance Request',
+          isRoadside: true
+        }, ...(prev || [])];
+      });
+    }
     addNotification(t('Repair completed successfully.'), 'success');
+    navigate('/repairs');
   };
 
   const handleAssignMechanic = async (trackerId, mechanicId) => {
     const mechanicStart = [9.03, 38.74];
+    const existingTracker = activeTrackers.find(t => t.id === trackerId);
     try {
-      await api.updateTracker(trackerId, { mechanicId, status: 'assigned', mechanicLocation: mechanicStart });
-      // Update RTDB status & coords
+      const updatedTracker = await api.updateTracker(trackerId, { mechanicId, status: 'assigned', mechanicLocation: mechanicStart });
+      // Update RTDB status, mechanicId & fullTracker so the assigned mechanic sees it immediately
       const trackerRTDBRef = ref(rtdb, `liveTrackers/${trackerId}`);
-      await update(trackerRTDBRef, { 
-        status: 'assigned', 
+      const rtdbPayload = {
+        status: 'assigned',
         mechanicId,
         mechanicLat: mechanicStart[0],
         mechanicLng: mechanicStart[1],
-        timestamp: new Date().toISOString()
-      });
+        timestamp: new Date().toISOString(),
+      };
+      if (updatedTracker || existingTracker) {
+        rtdbPayload.fullTracker = {
+          ...(existingTracker || {}),
+          ...(updatedTracker || {}),
+          mechanicId,
+          status: 'assigned',
+        };
+      }
+      await update(trackerRTDBRef, rtdbPayload);
     } catch (e) {
       console.warn('[MapTracker] API assignMechanic failed', e);
     }
@@ -362,82 +499,94 @@ const MapTracker = () => {
       status: 'assigned',
       mechanicLocation: mechanicStart
     });
-    const tracker = activeTrackers.find(t => t.id === trackerId);
-    if (tracker?.repairId) {
-      updateItem('repairs', tracker.repairId, { mechanicId });
+    if (existingTracker?.repairId) {
+      api.updateRepair(existingTracker.repairId, { mechanicId }).catch(() => {});
+      updateItem('repairs', existingTracker.repairId, { mechanicId });
     }
     addNotification(t('Mechanic assigned to roadside job.'), 'success');
   };
 
-  // Simulate movement automatically (Driven by Mechanic's tab)
+  // ── Mechanic real-time GPS: auto-detect before accept & follow location changes on map ──
+  const activeTrackersRef = useRef(activeTrackers);
   useEffect(() => {
-    if (currentUser?.role !== 'mechanic') return;
+    activeTrackersRef.current = activeTrackers;
+  }, [activeTrackers]);
 
-    const activeJobs = activeTrackers.filter(t => t.mechanicId === currentUser.id && t.status === 'started');
-    if (activeJobs.length === 0) {
-      if (simulating) setSimulating(false);
-      return;
-    }
+  useEffect(() => {
+    if (currentUser?.role?.toLowerCase() !== 'mechanic') return;
+    if (!('geolocation' in navigator)) return;
 
-    setSimulating(true);
+    const myJobs = activeTrackers.filter(
+      t => String(t.mechanicId) === String(currentUser.id) && !['completed', 'cancelled'].includes(t.status)
+    );
+    const hasStartedJob = myJobs.some(t => t.status === 'started');
+    setSimulating(hasStartedJob);
 
-    const interval = setInterval(() => {
-      activeJobs.forEach(async (job) => {
-        const { customerLocation, mechanicLocation } = job;
-        if (!customerLocation || !mechanicLocation) return;
+    if (myJobs.length === 0) return;
 
-        const latDiff = customerLocation[0] - mechanicLocation[0];
-        const lngDiff = customerLocation[1] - mechanicLocation[1];
-        const distance = Math.sqrt(latDiff * latDiff + lngDiff * lngDiff);
+    const lastSentRef = { time: 0 };
 
-        if (distance < 0.0005) {
-          handleArrived(job.id);
-          return;
-        }
+    const pushMechanicPosition = (coords) => {
+      setMechanicCurrentPos(coords);
 
-        const step = 0.02;
-        const newLocation = [
-          mechanicLocation[0] + latDiff * step,
-          mechanicLocation[1] + lngDiff * step
-        ];
+      const currentJobs = activeTrackersRef.current.filter(
+        t => String(t.mechanicId) === String(currentUser.id) && ['assigned', 'started'].includes(t.status)
+      );
 
-        // Update local state instantly
-        updateItem('trackers', job.id, { mechanicLocation: newLocation });
+      currentJobs.forEach((job) => {
+        updateItem('trackers', job.id, { mechanicLocation: coords });
 
-        // Write to Firebase RTDB so customer gets it instantly
-        try {
-          const trackerRTDBRef = ref(rtdb, `liveTrackers/${job.id}`);
-          update(trackerRTDBRef, {
-            mechanicLat: newLocation[0],
-            mechanicLng: newLocation[1],
-            timestamp: new Date().toISOString()
-          });
-        } catch (e) {
-          console.warn('[MapTracker] Firebase mechanic location update failed', e);
-        }
-
-        // Broadcast mechanic's real-time position via WebSocket/REST
-        try {
-          const ws = wsRef?.current;
-          if (ws && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({
-              type: 'mechanic_location_update',
-              trackerId: job.id,
-              lat: newLocation[0],
-              lng: newLocation[1]
-            }));
-          } else {
-            // Fallback: persist to backend REST
-            await api.updateTracker(job.id, { mechanicLocation: newLocation });
+        // Stream live location updates to RTDB & WS when journey has started (or throttle updates)
+        if (job.status === 'started' || Date.now() - lastSentRef.time > 4000) {
+          lastSentRef.time = Date.now();
+          try {
+            const trackerRTDBRef = ref(rtdb, `liveTrackers/${job.id}`);
+            update(trackerRTDBRef, {
+              mechanicLat: coords[0],
+              mechanicLng: coords[1],
+              timestamp: new Date().toISOString()
+            });
+          } catch (e) {
+            console.warn('[MapTracker] Firebase mechanic location update failed', e);
           }
-        } catch (e) {
-          console.warn('[MapTracker] mechanic_location_update failed', e);
+
+          try {
+            const ws = wsRef?.current;
+            if (ws && ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({
+                type: 'mechanic_location_update',
+                trackerId: job.id,
+                lat: coords[0],
+                lng: coords[1]
+              }));
+            } else {
+              api.updateTracker(job.id, { mechanicLocation: coords }).catch(() => {});
+            }
+          } catch (e) {
+            console.warn('[MapTracker] mechanic_location_update failed', e);
+          }
         }
       });
-    }, 1000);
+    };
 
-    return () => clearInterval(interval);
-  }, [activeTrackers, updateItem, simulating, currentUser?.id]);
+    // Auto-detect current location immediately (before accept)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => pushMechanicPosition([pos.coords.latitude, pos.coords.longitude]),
+      (err) => console.warn('[Mechanic GPS] initial detect failed', err),
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 5000 }
+    );
+
+    // Follow mechanic location changes continuously on the map
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => pushMechanicPosition([pos.coords.latitude, pos.coords.longitude]),
+      (err) => console.warn('[Mechanic GPS] watchPosition error', err),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 2000 }
+    );
+
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [currentUser?.id, currentUser?.role, activeTrackers.length, updateItem, wsRef]);
 
   // ── Customer GPS heartbeat: continuously stream live position to all watchers ──
   useEffect(() => {
@@ -596,7 +745,12 @@ const MapTracker = () => {
           </div>
 
           <div className="tracker-list">
-            {myTrackers.length === 0 ? (
+            {(isLoadingTrackers || !isInitialLoadComplete) ? (
+              <div className="empty-tracker">
+                <div className="loader-spinner" style={{ margin: '0 auto 12px' }} />
+                <p>{t("Loading active jobs...")}</p>
+              </div>
+            ) : myTrackers.length === 0 ? (
               <div className="empty-tracker">
                 <Truck size={32} style={{ opacity: 0.2 }} />
                 <p>{t("No active tracking sessions.")}</p>
@@ -611,7 +765,7 @@ const MapTracker = () => {
                   <div
                     key={tracker.id}
                     className={`tracker-card ${isSelected ? 'selected' : ''}`}
-                    onClick={() => setSelectedTrackerId(tracker.id)}
+                    onClick={() => handleSelectTracker(tracker)}
                   >
                     <div className="tracker-card-header">
                       <div className="user-info">
@@ -648,7 +802,7 @@ const MapTracker = () => {
                       </div>
                     )}
 
-                    {currentUser.role === 'mechanic' && tracker.mechanicId === currentUser.id && (
+                    {currentUser.role?.toLowerCase() === 'mechanic' && String(tracker.mechanicId) === String(currentUser.id) && (
                       <div className="mechanic-actions">
                         {tracker.status === 'assigned' && (
                           <button className="btn-primary w-100" onClick={() => handleStartJourney(tracker.id)}>
@@ -690,7 +844,7 @@ const MapTracker = () => {
           </div>
         </aside>
 
-        <main className="map-container-main glass-panel">
+        <main ref={mapContainerRef} className="map-container-main glass-panel">
           <div className="map-overlay-info">
             {selectedTracker && selectedTracker.status !== 'assigned' && (
               <div className="eta-card">
@@ -719,7 +873,15 @@ const MapTracker = () => {
               <LocationPicker onLocationSelect={handleLocationSelect} />
             )}
 
-            <MapUpdater center={pinningLocation || selectedTracker?.mechanicLocation || selectedTracker?.customerLocation} />
+            <MapUpdater
+              focusRequest={focusRequest}
+              center={
+                pinningLocation ||
+                (currentUser?.role?.toLowerCase() === 'mechanic'
+                  ? (mechanicCurrentPos || getMechanicCoords(selectedTracker))
+                  : getCustomerCoords(selectedTracker) || getMechanicCoords(selectedTracker))
+              }
+            />
 
             {pinningLocation && (
               <Marker position={pinningLocation} icon={customerIcon}>
@@ -728,11 +890,14 @@ const MapTracker = () => {
             )}
 
             {/* Render all trackers for Admins, or just relevant ones for others */}
-            {myTrackers.map(tracker => (
+            {myTrackers.map(tracker => {
+              const custCoords = getCustomerCoords(tracker);
+              const mechCoords = getMechanicCoords(tracker);
+              return (
               <React.Fragment key={tracker.id}>
-                {tracker.customerLocation && Array.isArray(tracker.customerLocation) && (
+                {custCoords && (
                   <Marker
-                    position={[parseFloat(tracker.customerLocation[0]), parseFloat(tracker.customerLocation[1])]}
+                    position={custCoords}
                     icon={customerIcon}
                   >
                     <Popup>
@@ -745,8 +910,8 @@ const MapTracker = () => {
                   </Marker>
                 )}
 
-                {tracker.mechanicLocation && (
-                  <Marker position={tracker.mechanicLocation} icon={mechanicIcon}>
+                {mechCoords && (
+                  <Marker position={mechCoords} icon={mechanicIcon}>
                     <Popup>
                       <strong>{t("Mechanic")}: {staff.find(s => s.id === tracker.mechanicId)?.name}</strong><br />
                       {t("Live Tracking Active")}
@@ -754,16 +919,17 @@ const MapTracker = () => {
                   </Marker>
                 )}
 
-                {tracker.customerLocation && tracker.mechanicLocation && (
+                {custCoords && mechCoords && (
                   <Polyline
-                    positions={[tracker.mechanicLocation, tracker.customerLocation]}
+                    positions={[mechCoords, custCoords]}
                     color={tracker.id === selectedTrackerId ? "var(--primary)" : "rgba(67, 97, 238, 0.3)"}
                     dashArray="5, 10"
                     weight={tracker.id === selectedTrackerId ? 4 : 2}
                   />
                 )}
               </React.Fragment>
-            ))}
+              );
+            })}
           </MapContainer>
         </main>
       </div>

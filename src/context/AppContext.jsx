@@ -596,23 +596,39 @@ export const AppProvider = ({ children }) => {
           Object.entries(data).forEach(([trackerId, liveData]) => {
             const idx = updated.findIndex(t => t.id === trackerId);
             if (idx !== -1) {
-              // Merge live GPS into existing tracker
+              // Merge live GPS & assignment into existing tracker
               updated[idx] = {
                 ...updated[idx],
                 customerLocation: liveData.lat != null ? [liveData.lat, liveData.lng] : updated[idx].customerLocation,
                 mechanicLocation: liveData.mechanicLat != null ? [liveData.mechanicLat, liveData.mechanicLng] : updated[idx].mechanicLocation,
                 status: liveData.status || updated[idx].status,
+                mechanicId: liveData.mechanicId !== undefined ? liveData.mechanicId : updated[idx].mechanicId,
                 timestamp: liveData.timestamp || updated[idx].timestamp,
               };
             } else if (liveData.fullTracker) {
-              // New tracker pushed by customer — add to list
+              // New tracker pushed by customer or assigned to mechanic — add to list with latest RTDB fields
               const ft = liveData.fullTracker;
+              const custLat = liveData.lat ?? ft.customerLat;
+              const custLng = liveData.lng ?? ft.customerLng;
+              const mechLat = liveData.mechanicLat ?? ft.mechanicLat;
+              const mechLng = liveData.mechanicLng ?? ft.mechanicLng;
+              const nextStatus = liveData.status || ft.status;
+              const nextMechId = liveData.mechanicId !== undefined ? liveData.mechanicId : ft.mechanicId;
               updated.push({
                 ...ft,
                 id: trackerId,
-                customerLocation: ft.customerLat != null ? [ft.customerLat, ft.customerLng] : null,
-                mechanicLocation: ft.mechanicLat != null ? [ft.mechanicLat, ft.mechanicLng] : null,
+                status: nextStatus,
+                mechanicId: nextMechId,
+                timestamp: liveData.timestamp || ft.timestamp,
+                customerLocation: custLat != null ? [custLat, custLng] : null,
+                mechanicLocation: mechLat != null ? [mechLat, mechLng] : null,
               });
+              const r = currentUser?.role?.toLowerCase();
+              if (['admin', 'manager', 'coder', 'receptionist'].includes(r) && nextStatus === 'pending') {
+                addNotification('🚨 New roadside assistance request!', 'danger', null, '/tracker');
+              } else if (r === 'mechanic' && String(nextMechId) === String(currentUser?.id) && nextStatus === 'assigned') {
+                addNotification('🔧 You have been assigned a new roadside assistance job!', 'info', currentUser.id, '/tracker');
+              }
             }
           });
           return updated;
@@ -1060,6 +1076,14 @@ export const AppProvider = ({ children }) => {
               if (exists) return prev.map(t => t.id === normalized.id ? { ...t, ...normalized } : t);
               return [...prev, normalized];
             });
+            if (
+              currentUser?.role?.toLowerCase() === 'mechanic' &&
+              normalized.mechanicId &&
+              String(normalized.mechanicId) === String(currentUser.id) &&
+              normalized.status === 'assigned'
+            ) {
+              addNotification('🔧 You have been assigned a new roadside assistance job!', 'info', currentUser.id, '/tracker');
+            }
           }
 
           // New tracker created by customer — add to admin/manager list immediately
@@ -1070,7 +1094,7 @@ export const AppProvider = ({ children }) => {
               if (exists) return prev;
               return [...prev, normalized];
             });
-            addNotification(`🚨 New roadside assistance request!`, 'danger');
+            addNotification(`🚨 New roadside assistance request!`, 'danger', null, '/tracker');
           }
         } catch (e) {
           console.warn('[WS Client] Failed to parse message', e);

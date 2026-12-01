@@ -1084,7 +1084,8 @@ export const translations = {
     "Revenue Report": "Revenue Report",
     "Generated:": "Generated:",
     "Total Records:": "Total Records:",
-    "Week of": "Week of"
+    "Week of": "Week of",
+    "Loading active jobs...": "Loading active jobs..."
   },
   "am": {
     "dashboard": "ዳሽቦርድ",
@@ -2472,6 +2473,7 @@ export const translations = {
     "Revenue Report": "የገቢ ሪፖርት",
     "Generated:": "የተዘጋጀበት ጊዜ:",
     "Total Records:": "ጠቅላላ መዝገቦች:",
-    "Week of": "ሳምንት"
+    "Week of": "ሳምንት",
+    "Loading active jobs...": "ንቁ ስራዎችን በመጫን ላይ..."
   },
 };

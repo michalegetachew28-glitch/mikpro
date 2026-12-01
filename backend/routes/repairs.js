@@ -29,6 +29,7 @@ router.get('/customer', authenticate, async (req, res) => {
         vehicle: { include: { customer: true } },
         mechanic: true,
         parts: true,
+        tracker: true,
         statusHistory: { orderBy: { createdAt: 'asc' } },
         materialRequests: {
           include: { part: true },
@@ -69,6 +70,7 @@ router.get('/customer', authenticate, async (req, res) => {
         email: r.mechanic.email
       } : null,
       parts: r.parts,
+      tracker: r.tracker || null,
       statusHistory: r.statusHistory,
       hasInvoice: invoiceRepairIds.has(r.id),
       invoiceId: invoices.find(inv => inv.repairId === r.id)?.orderId || null,
@@ -100,9 +102,12 @@ router.get('/', authenticate, async (req, res) => {
       whereClause.garageId = req.user.garageId;
     }
 
-    // Role-based scoping
+    // Role-based scoping (include repairs linked to a mechanic's assigned tracker)
     if (req.user.role === 'mechanic') {
-      whereClause.mechanicId = req.user.id;
+      whereClause.OR = [
+        { mechanicId: req.user.id },
+        { tracker: { mechanicId: req.user.id } }
+      ];
     } else if (req.user.role === 'customer') {
       whereClause.vehicle = { customerId: req.user.id };
     } else if (req.user.role === 'cashier') {
@@ -115,6 +120,7 @@ router.get('/', authenticate, async (req, res) => {
         vehicle: { include: { customer: true } },
         mechanic: true,
         parts: true,
+        tracker: true,
         statusHistory: { orderBy: { createdAt: 'asc' } }
       },
       orderBy: { entryDate: 'desc' }
@@ -147,6 +153,7 @@ router.get('/:id', authenticate, async (req, res) => {
         vehicle: { include: { customer: true } },
         mechanic: true,
         parts: true,
+        tracker: true,
         statusHistory: { orderBy: { createdAt: 'asc' } }
       }
     });

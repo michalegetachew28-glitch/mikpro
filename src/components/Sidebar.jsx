@@ -9,7 +9,7 @@ import './InstallPWA.css';
 const Sidebar = () => {
   const { 
     t, language, setLanguage, isSidebarOpen, setIsSidebarOpen, 
-    darkMode, toggleDarkMode, requestConfirmation, messages, internalMessages
+    darkMode, toggleDarkMode, requestConfirmation, messages, internalMessages, activeTrackers
   } = useAppContext();
   const { currentUser, logout } = useAuth();
   const location = useLocation();
@@ -42,6 +42,16 @@ const Sidebar = () => {
     m.recipientId === currentUser?.id && !m.read
   ).length;
 
+  const activeRoadsideCount = (activeTrackers || []).filter(tr => {
+    if (['completed', 'cancelled'].includes(tr.status)) return false;
+    const r = (role || '').toLowerCase();
+    if (['admin', 'manager', 'coder', 'receptionist', 'cashier', 'storekeeper', 'inventorymanager'].includes(r)) {
+      return true;
+    }
+    if (r === 'mechanic') return String(tr.mechanicId) === String(currentUser?.id);
+    return String(tr.customerId) === String(currentUser?.id);
+  }).length;
+
   const getSubBadge = () => {
     if (!currentUser || currentUser.role !== 'admin') return null;
     const sub = currentUser.subscription;
@@ -68,7 +78,7 @@ const Sidebar = () => {
         { path: '/subscription', label: t('Subscription'), icon: <Zap size={20} />, badge: subBadge?.text, badgeColor: subBadge?.color, roles: ['admin', 'coder'] },
         { path: '/messages', label: t('Messages'), icon: <MessageSquare size={20} />, badge: unreadMessagesCount > 0 ? unreadMessagesCount : null, roles: ['admin', 'mechanic', 'customer', 'manager', 'coder', 'receptionist', 'cashier', 'storekeeper', 'inventoryManager'] },
         { path: '/support', label: t('Support'), icon: <Briefcase size={20} />, badge: unreadInternalCount > 0 ? unreadInternalCount : null, roles: ['admin'] },
-        { path: '/tracker', label: t('Live Tracking'), icon: <Navigation size={20} />, roles: ['admin', 'mechanic', 'customer', 'manager', 'coder', 'cashier'] },
+        { path: '/tracker', label: t('Live Tracking'), icon: <Navigation size={20} />, badge: activeRoadsideCount > 0 ? activeRoadsideCount : null, badgeColor: '#ef4444', roles: ['admin', 'mechanic', 'customer', 'manager', 'coder', 'cashier'] },
         { path: '/', label: t('homeLanding'), icon: <Navigation size={20} rotate={180} />, roles: ['admin', 'mechanic', 'customer', 'manager', 'coder', 'receptionist', 'cashier', 'storekeeper', 'inventoryManager'] },
       ]
     },

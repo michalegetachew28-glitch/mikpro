@@ -8,11 +8,74 @@ import { toEthiopian, formatEthiopianDate } from '../utils/ethiopianDate';
 import EthiopianSelector from './EthiopianSelector';
 import { SkeletonListPage } from './SkeletonLoader';
 import ErrorState from './ErrorState';
+import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
+import 'leaflet/dist/leaflet.css';
+import L from 'leaflet';
 import './Repairs.css';
+
+const repairCustomerIcon = new L.Icon({
+  iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-red.png',
+  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
+  iconSize: [22, 36],
+  iconAnchor: [11, 36],
+  popupAnchor: [1, -30],
+  shadowSize: [32, 32]
+});
+
+const repairMechanicIcon = new L.Icon({
+  iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-blue.png',
+  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
+  iconSize: [22, 36],
+  iconAnchor: [11, 36],
+  popupAnchor: [1, -30],
+  shadowSize: [32, 32]
+});
+
+const extractCoords = (arr, lat, lng) => {
+  if (Array.isArray(arr) && arr.length >= 2) {
+    const a = parseFloat(arr[0]);
+    const b = parseFloat(arr[1]);
+    if (!Number.isNaN(a) && !Number.isNaN(b)) return [a, b];
+  }
+  if (lat != null && lng != null) {
+    const a = parseFloat(lat);
+    const b = parseFloat(lng);
+    if (!Number.isNaN(a) && !Number.isNaN(b)) return [a, b];
+  }
+  return null;
+};
+
+const RepairLocationMiniMap = ({ mechCoords, custCoords, mechanicName, customerName, t }) => {
+  const center = mechCoords || custCoords;
+  if (!center) return null;
+  return (
+    <div style={{ height: 165, borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border)', marginTop: 8 }}>
+      <MapContainer center={center} zoom={14} scrollWheelZoom={false} style={{ width: '100%', height: '100%' }}>
+        <TileLayer
+          attribution='&copy; OpenStreetMap'
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        />
+        {custCoords && (
+          <Marker position={custCoords} icon={repairCustomerIcon}>
+            <Popup><strong>{t('Customer')}:</strong> {customerName || t('Customer')}</Popup>
+          </Marker>
+        )}
+        {mechCoords && (
+          <Marker position={mechCoords} icon={repairMechanicIcon}>
+            <Popup><strong>{t('Mechanic')}:</strong> {mechanicName || t('Mechanic')}</Popup>
+          </Marker>
+        )}
+        {mechCoords && custCoords && (
+          <Polyline positions={[mechCoords, custCoords]} color="#4361ee" dashArray="5, 8" weight={3} />
+        )}
+      </MapContainer>
+    </div>
+  );
+};
 
 const Repairs = () => {
   const {
-    repairs, vehicles, customers, staff, inventory,
+    repairs, vehicles, customers, staff, inventory, activeTrackers,
     deleteItem, addItem, updateItem, addNotification,
     t, language, formatDate, handleRepairStatusChange,
     requestConfirmation, openChatWith, logActivity,
@@ -63,7 +126,8 @@ const Repairs = () => {
   const [completeTarget, setCompleteTarget] = useState(null);
   const [completeNotes, setCompleteNotes] = useState('');
   const [viewMode, setViewMode] = useState('history'); // 'kanban' or 'history'
-  const [dateFilter, setDateFilter] = useState('today'); // 'today', 'week', 'month', 'year', 'custom'
+  const [showMechanicsTracking, setShowMechanicsTracking] = useState(false);
+  const [dateFilter, setDateFilter] = useState('all'); // 'all', 'today', 'week', 'month', 'year', 'custom'
   const [customRange, setCustomRange] = useState({
     start: new Date().toISOString().split('T')[0],
     end: new Date().toISOString().split('T')[0]
@@ -104,7 +168,8 @@ const Repairs = () => {
 
     // 2. Role based filtering
     if (currentUser?.role === 'mechanic') {
-      return String(r.mechanicId) === String(currentUser?.id);
+      const linkedTracker = (activeTrackers || []).find(tr => String(tr.repairId) === String(r.id)) || r.tracker;
+      return String(r.mechanicId) === String(currentUser?.id) || String(linkedTracker?.mechanicId) === String(currentUser?.id);
     }
     if (currentUser?.role === 'customer') {
       const vehicle = (vehicles || []).find(v => v.id === r.vehicleId);
@@ -125,20 +190,30 @@ const Repairs = () => {
     if (!matchesSearch) return false;
 
     // 5. Date Filter (New)
-    if (viewMode === 'history') {
-      const repairDate = new Date(r.dateIn);
+    if (viewMode === 'history' && dateFilter !== 'all') {
+      const toLocalDateKey = (val) => {
+        if (!val) return '';
+        const s = String(val);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+        const d = new Date(s);
+        return Number.isNaN(d.getTime()) ? s.split('T')[0] : d.toLocaleDateString('en-CA');
+      };
+      const linkedTracker = (activeTrackers || []).find(tr => String(tr.repairId) === String(r.id)) || r.tracker;
+      const rDateIn = toLocalDateKey(r.entryDate || r.dateIn || linkedTracker?.timestamp);
+      const rExit = toLocalDateKey(r.exitDate);
+      const repairDate = new Date(rDateIn);
       const now = new Date();
       now.setHours(23, 59, 59, 999); // End of today
 
       if (dateFilter === 'today') {
-        const todayStr = new Date().toISOString().split('T')[0];
-        return r.dateIn === todayStr;
+        const todayStr = new Date().toLocaleDateString('en-CA');
+        return rDateIn === todayStr || rExit === todayStr;
       }
       if (dateFilter === 'yesterday') {
         const yesterday = new Date();
         yesterday.setDate(now.getDate() - 1);
-        const yesterdayStr = yesterday.toISOString().split('T')[0];
-        return r.dateIn === yesterdayStr;
+        const yesterdayStr = yesterday.toLocaleDateString('en-CA');
+        return rDateIn === yesterdayStr || rExit === yesterdayStr;
       }
       if (dateFilter === 'week') {
         const weekAgo = new Date();
@@ -161,10 +236,10 @@ const Repairs = () => {
         return repairDate < monthAgo;
       }
       if (dateFilter === 'specific' && specificDate) {
-        return r.dateIn === specificDate;
+        return rDateIn === specificDate || rExit === specificDate;
       }
       if (dateFilter === 'custom') {
-        return r.dateIn >= customRange.start && r.dateIn <= customRange.end;
+        return (rDateIn >= customRange.start && rDateIn <= customRange.end) || (rExit && rExit >= customRange.start && rExit <= customRange.end);
       }
     }
 
@@ -576,6 +651,14 @@ const Repairs = () => {
             >
               <Layout size={16} /> {t("Status Board")}
             </button>
+            {['admin', 'manager', 'coder'].includes(currentUser?.role?.toLowerCase()) && (
+              <button
+                className={`status-tab ${showMechanicsTracking ? 'active' : ''}`}
+                onClick={() => setShowMechanicsTracking(prev => !prev)}
+              >
+                <Navigation size={16} /> {t("Mechanics Tracking")}
+              </button>
+            )}
           </div>
 
           <div className="status-tabs">
@@ -617,7 +700,7 @@ const Repairs = () => {
             <div className="date-filters-container">
               <Filter size={16} color="var(--text-secondary)" className="date-filter-icon" />
               <div className="date-filter-chips">
-                {['today', 'yesterday', 'week', 'month', 'year', 'earlier', 'specific', 'custom'].map(f => (
+                {['all', 'today', 'yesterday', 'week', 'month', 'year', 'earlier', 'specific', 'custom'].map(f => (
                   <button
                     key={f}
                     className={`chip-mini ${dateFilter === f ? 'active' : ''}`}
@@ -633,7 +716,7 @@ const Repairs = () => {
                       fontSize: '0.8rem'
                     }}
                   >
-                    {f === 'specific' ? t('specificDay') : (t(f) || t(f.charAt(0).toUpperCase() + f.slice(1)))}
+                    {f === 'all' ? t('All Time') : f === 'specific' ? t('specificDay') : (t(f) || t(f.charAt(0).toUpperCase() + f.slice(1)))}
                   </button>
                 ))}
               </div>
@@ -706,6 +789,72 @@ const Repairs = () => {
         )}
       </div>
 
+      {showMechanicsTracking && ['admin', 'manager', 'coder'].includes(currentUser?.role?.toLowerCase()) && (() => {
+        const allMechanics = (staff || []).filter(s => s.role?.toLowerCase() === 'mechanic');
+        return (
+          <div className="glass-panel" style={{ padding: 20, marginBottom: 20, borderRadius: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+              <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Navigation size={18} color="var(--primary)" /> {t("All Mechanics Live Tracking")} ({allMechanics.length})
+              </h3>
+              <button className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.82rem' }} onClick={() => navigate('/tracker')}>
+                <MapPin size={14} /> {t("Open Full Map")}
+              </button>
+            </div>
+            {allMechanics.length === 0 ? (
+              <p style={{ color: 'var(--text-secondary)', margin: 0 }}>{t("No mechanics found.")}</p>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+                {allMechanics.map(mech => {
+                  const mechTracker = (activeTrackers || []).find(tr => String(tr.mechanicId) === String(mech.id) && !['completed', 'cancelled'].includes(tr.status))
+                    || (activeTrackers || []).find(tr => String(tr.mechanicId) === String(mech.id));
+                  const mechRepair = (repairs || []).find(r => String(r.mechanicId) === String(mech.id) && r.status !== 'completed')
+                    || (repairs || []).find(r => String(r.mechanicId) === String(mech.id));
+                  const activeTracker = mechTracker || mechRepair?.tracker;
+                  const coords = activeTracker ? extractCoords(activeTracker.mechanicLocation, activeTracker.mechanicLat, activeTracker.mechanicLng) : null;
+                  const trackStatus = activeTracker?.status || (mechRepair ? mechRepair.status : 'idle');
+                  const avatarSrc = mech.profilePic || mech.image;
+
+                  return (
+                    <div key={mech.id} style={{ padding: 14, borderRadius: 12, border: '1px solid var(--border)', background: 'var(--bg-main)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        {avatarSrc ? (
+                          <img src={avatarSrc} alt={mech.name} style={{ width: 38, height: 38, borderRadius: '50%', objectFit: 'cover' }} />
+                        ) : (
+                          <div style={{ width: 38, height: 38, borderRadius: '50%', background: 'var(--primary)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700 }}>
+                            {(mech.name || 'M').charAt(0).toUpperCase()}
+                          </div>
+                        )}
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: 700, fontSize: '0.92rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{mech.name}</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{mech.phone || t('Mechanic')}</div>
+                        </div>
+                        <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '3px 8px', borderRadius: 20, background: trackStatus === 'started' ? 'rgba(16,185,129,0.15)' : 'rgba(67,97,238,0.12)', color: trackStatus === 'started' ? '#10b981' : 'var(--primary)', textTransform: 'capitalize' }}>
+                          {t(trackStatus)}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <MapPin size={13} />
+                        {coords ? (
+                          <span>{coords[0].toFixed(5)}, {coords[1].toFixed(5)}</span>
+                        ) : (
+                          <span>{t("No GPS coordinates yet")}</span>
+                        )}
+                      </div>
+                      {activeTracker?.timestamp && (
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                          {t("Updated")}: {new Date(activeTracker.timestamp).toLocaleString()}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {viewMode === 'kanban' ? (
         <div className="repairs-kanban">
           {['pending', 'in-progress', 'completed'].map(statusType => (
@@ -722,6 +871,7 @@ const Repairs = () => {
                     vehicles={vehicles}
                     customers={customers}
                     staff={staff}
+                    activeTrackers={activeTrackers}
                     currentUser={currentUser}
                     t={t}
                     formatDate={formatDate}
@@ -737,6 +887,7 @@ const Repairs = () => {
                     language={language}
                     onCreateInvoice={handleCreateInvoice}
                     onRegisterVehicle={handleOpenRegisterVehicle}
+                    onOpenTracker={() => navigate('/tracker')}
                   />
                 ))}
               </div>
@@ -762,6 +913,7 @@ const Repairs = () => {
                   vehicles={vehicles}
                   customers={customers}
                   staff={staff}
+                  activeTrackers={activeTrackers}
                   currentUser={currentUser}
                   t={t}
                   formatDate={formatDate}
@@ -777,6 +929,7 @@ const Repairs = () => {
                   language={language}
                   onCreateInvoice={handleCreateInvoice}
                   onRegisterVehicle={handleOpenRegisterVehicle}
+                  onOpenTracker={() => navigate('/tracker')}
                 />
               ))}
             </div>
@@ -1528,15 +1681,20 @@ const Repairs = () => {
 };
 
 const RepairHistoryCard = ({
-  repair, vehicles, customers, staff, currentUser, t, formatDate,
+  repair, vehicles, customers, staff, activeTrackers, currentUser, t, formatDate,
   handleOpenModal, handleOpenRequestModal, handleAssignmentAction,
   onMarkCompleted,
   canDelete, canEditCost, requestConfirmation, deleteItem, openChatWith, language,
-  onCreateInvoice, onRegisterVehicle
+  onCreateInvoice, onRegisterVehicle, onOpenTracker
 }) => {
   const vehicle = repair.vehicle || (vehicles || []).find(v => String(v.id) === String(repair.vehicleId));
   const owner = vehicle?.customer || (vehicle ? (customers || []).find(c => String(c.id) === String(vehicle.customerId)) : null);
-  const mechanic = repair.mechanic || (staff || []).find(s => String(s.id) === String(repair.mechanicId));
+  const liveTracker = (activeTrackers || []).find(tr => String(tr.repairId) === String(repair.id)) || repair.tracker || null;
+  const mechanic = repair.mechanic || (staff || []).find(s => String(s.id) === String(repair.mechanicId || liveTracker?.mechanicId));
+  const mechCoords = liveTracker ? extractCoords(liveTracker.mechanicLocation, liveTracker.mechanicLat, liveTracker.mechanicLng) : null;
+  const custCoords = liveTracker ? extractCoords(liveTracker.customerLocation, liveTracker.customerLat, liveTracker.customerLng) : extractCoords(repair.location, null, null);
+  const hasMapCoords = !!(mechCoords || custCoords);
+  const [showLiveMap, setShowLiveMap] = useState(() => repair.status === 'completed' && !!(mechCoords || custCoords));
   const isReadOnly = currentUser?.role === 'customer' || currentUser?.role === 'cashier';
   const statusHistory = repair.statusHistory || [];
 
@@ -1603,13 +1761,107 @@ const RepairHistoryCard = ({
         <div className="detail-row">
           <CalendarIcon size={14} /> <span>{formatDate(repair.dateIn || repair.entryDate)}</span>
         </div>
-        <div className="detail-row">
-          <Wrench size={14} /> <span>{mechanic ? mechanic.name : (t("Unassigned"))}</span>
-        </div>
         {repair.exitDate && (
           <div className="detail-row">
             <CheckCircle2 size={14} color="var(--success)" />
             <span style={{ color: 'var(--success)', fontWeight: 600 }}>{t('Completed')}: {formatDate(repair.exitDate)}</span>
+          </div>
+        )}
+      </div>
+
+      {/* ── Assigned Mechanic Profile & Live Tracking Status ── */}
+      <div style={{
+        marginTop: 10,
+        padding: '10px 12px',
+        borderRadius: 12,
+        background: 'var(--bg-main)',
+        border: '1px solid var(--border)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            {(mechanic?.profilePic || mechanic?.image) ? (
+              <img
+                src={mechanic.profilePic || mechanic.image}
+                alt={mechanic.name}
+                style={{ width: 34, height: 34, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
+              />
+            ) : (
+              <div style={{
+                width: 34, height: 34, borderRadius: '50%',
+                background: mechanic ? 'var(--primary)' : 'rgba(148,163,184,0.25)',
+                color: mechanic ? '#fff' : 'var(--text-secondary)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontWeight: 700, fontSize: '0.85rem', flexShrink: 0
+              }}>
+                {mechanic ? (mechanic.name || 'M').charAt(0).toUpperCase() : <Wrench size={14} />}
+              </div>
+            )}
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {mechanic ? mechanic.name : t("Unassigned")}
+              </div>
+              <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
+                {mechanic ? (mechanic.phone || t("Assigned Mechanic")) : t("No mechanic assigned")}
+              </div>
+            </div>
+          </div>
+
+          <span style={{
+            fontSize: '0.7rem', fontWeight: 700, padding: '3px 8px', borderRadius: 20,
+            background: liveTracker?.status === 'started' ? 'rgba(16,185,129,0.14)' : liveTracker ? 'rgba(67,97,238,0.12)' : 'rgba(148,163,184,0.14)',
+            color: liveTracker?.status === 'started' ? '#10b981' : liveTracker ? 'var(--primary)' : 'var(--text-secondary)',
+            textTransform: 'capitalize', whiteSpace: 'nowrap'
+          }}>
+            {liveTracker ? t(liveTracker.status) : t("No Live Tracking")}
+          </span>
+        </div>
+
+        {hasMapCoords && (
+          <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed var(--border)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <MapPin size={13} color="var(--primary)" />
+                {mechCoords
+                  ? `${mechCoords[0].toFixed(5)}, ${mechCoords[1].toFixed(5)}`
+                  : `${custCoords[0].toFixed(5)}, ${custCoords[1].toFixed(5)}`}
+              </span>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  onClick={() => setShowLiveMap(prev => !prev)}
+                  style={{
+                    padding: '4px 10px', borderRadius: 8, fontSize: '0.74rem', fontWeight: 700,
+                    border: '1px solid var(--primary)', background: showLiveMap ? 'var(--primary)' : 'transparent',
+                    color: showLiveMap ? '#fff' : 'var(--primary)', cursor: 'pointer',
+                    display: 'flex', alignItems: 'center', gap: 4
+                  }}
+                >
+                  <Navigation size={12} /> {showLiveMap ? t("Hide Map") : t("Live Map")}
+                </button>
+                {onOpenTracker && (
+                  <button
+                    type="button"
+                    onClick={onOpenTracker}
+                    style={{
+                      padding: '4px 8px', borderRadius: 8, fontSize: '0.74rem', fontWeight: 600,
+                      border: '1px solid var(--border)', background: 'var(--bg-card)',
+                      color: 'var(--text-secondary)', cursor: 'pointer'
+                    }}
+                  >
+                    {t("Full Map")}
+                  </button>
+                )}
+              </div>
+            </div>
+            {showLiveMap && (
+              <RepairLocationMiniMap
+                mechCoords={mechCoords}
+                custCoords={custCoords}
+                mechanicName={mechanic?.name}
+                customerName={owner?.name}
+                t={t}
+              />
+            )}
           </div>
         )}
       </div>
@@ -1648,7 +1900,7 @@ const RepairHistoryCard = ({
               >
                 <Eye size={15} /> {t('View Invoice')}
               </a>
-            ) : (
+            ) : currentUser?.role?.toLowerCase() !== 'mechanic' ? (
               <button
                 onClick={() => onCreateInvoice && onCreateInvoice(repair)}
                 style={{
@@ -1661,7 +1913,7 @@ const RepairHistoryCard = ({
               >
                 <FileText size={15} /> {t('Create Invoice')}
               </button>
-            )
+            ) : null
           )}
 
           {/* Register Vehicle – only when vehicle has no confirmed plate */}

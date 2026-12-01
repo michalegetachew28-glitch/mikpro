@@ -58,6 +58,22 @@ module.exports = function(server) {
         }
       });
     }
+
+    // 3. Notify assigned mechanic and customer directly (e.g. when newly assigned before joining tracker room)
+    if (tracker) {
+      [tracker.mechanicId, tracker.customerId].forEach(uid => {
+        if (!uid) return;
+        const sockets = userSockets.get(String(uid));
+        if (!sockets) return;
+        sockets.forEach(client => {
+          const alreadyInRoom = rooms.has(trackerId) && rooms.get(trackerId).has(client);
+          const alreadyInGarage = tracker.garageId && garageRooms.has(tracker.garageId) && garageRooms.get(tracker.garageId).has(client);
+          if (!alreadyInRoom && !alreadyInGarage && client.readyState === WebSocket.OPEN) {
+            client.send(msg);
+          }
+        });
+      });
+    }
   }
 
   function broadcastNewTracker(tracker) {

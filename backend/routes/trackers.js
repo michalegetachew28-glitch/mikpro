@@ -122,11 +122,12 @@ router.post('/', authenticate, async (req, res) => {
       // Find a placeholder vehicle or skip – roadside repair won't have vehicleId
       // We use a workaround: find any vehicle belonging to this customer
       let vehicleId = null;
-      if (userRole === 'customer') {
-        const vehicle = await prisma.vehicle.findFirst({
-          where: { garageId }
+      const targetCustomerId = customerId || req.user.id;
+      if (targetCustomerId) {
+        const customerVehicle = await prisma.vehicle.findFirst({
+          where: { customerId: targetCustomerId, garageId }
         });
-        vehicleId = vehicle?.id || null;
+        vehicleId = customerVehicle?.id || null;
       }
 
       if (!vehicleId) {
@@ -245,12 +246,22 @@ router.put('/:id', authenticate, async (req, res) => {
     const broadcastFn = req.app.get('broadcastTrackerUpdate');
     if (broadcastFn) broadcastFn(updated.id, updated);
 
-    // Sync repair status automatically if tracker is completed/cancelled
-    if (status === 'completed' || status === 'cancelled') {
-      await prisma.repair.update({
-        where: { id: existing.repairId },
-        data: { status: status }
-      });
+    // Sync repair mechanicId & status automatically with linked repair
+    if (existing.repairId) {
+      const repairUpdate = {};
+      if (mechanicId !== undefined) {
+        repairUpdate.mechanicId = mechanicId === '' ? null : mechanicId;
+      }
+      if (status === 'in-progress' || status === 'completed' || status === 'cancelled') {
+        repairUpdate.status = status;
+        if (updated.mechanicId) repairUpdate.mechanicId = updated.mechanicId;
+      }
+      if (Object.keys(repairUpdate).length > 0) {
+        await prisma.repair.update({
+          where: { id: existing.repairId },
+          data: repairUpdate
+        });
+      }
     }
 
     res.json(updated);
