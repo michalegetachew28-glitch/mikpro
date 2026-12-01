@@ -1,8 +1,8 @@
 /* =====================================================================
-   GarageSys Service Worker  –  v4 (Offline-First)
+   GarageSys Service Worker  –  v5 (Offline-First, Auto-Versioned)
    ===================================================================== */
 
-const CACHE_VERSION = 'v4';
+const CACHE_VERSION = 'v5';
 const SHELL_CACHE   = `garage-shell-${CACHE_VERSION}`;
 const DATA_CACHE    = `garage-data-${CACHE_VERSION}`;
 const OFFLINE_URL   = '/index.html';
@@ -34,9 +34,13 @@ self.addEventListener('install', (event) => {
       // addAll fails entirely if one URL fails – use safe individual adds
       return Promise.allSettled(
         SHELL_ASSETS.map(url =>
-          cache.add(url).catch(err =>
-            console.warn(`[SW] Could not pre-cache ${url}:`, err)
-          )
+          fetch(new Request(url, { cache: 'reload' }))
+            .then(res => {
+              if (res.ok) return cache.put(url, res);
+            })
+            .catch(err =>
+              console.warn(`[SW] Could not pre-cache ${url}:`, err)
+            )
         )
       );
     })
@@ -135,19 +139,27 @@ self.addEventListener('message', (event) => {
    HELPER FUNCTIONS
    ══════════════════════════════════════════════════════════════════════ */
 
-/** Navigate: try network first, fall back to cached /index.html */
+/** Navigate: try network first, update shell cache, fall back to cached HTML */
 async function handleNavigate(request) {
   try {
-    const networkResponse = await fetch(request);
+    const networkResponse = await fetch(new Request(request, { cache: 'no-cache' }));
     if (networkResponse.ok) {
       const cache = await caches.open(SHELL_CACHE);
-      cache.put(request, networkResponse.clone());
+      const contentType = networkResponse.headers.get('content-type') || '';
+      await cache.put(request, networkResponse.clone());
+      if (contentType.includes('text/html')) {
+        await cache.put(OFFLINE_URL, networkResponse.clone());
+        await cache.put('/', networkResponse.clone());
+      }
       return networkResponse;
     }
     throw new Error('Network response not ok');
   } catch (_) {
-    // Offline → serve the cached shell (SPA handles routing internally)
-    const cached = await caches.match(OFFLINE_URL) || await caches.match('/');
+    // Offline → serve the latest cached page or SPA shell
+    const cached =
+      await caches.match(request) ||
+      await caches.match(OFFLINE_URL) ||
+      await caches.match('/');
     if (cached) return cached;
     // Ultimate fallback
     return new Response(
