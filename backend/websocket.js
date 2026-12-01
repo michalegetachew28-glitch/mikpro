@@ -172,7 +172,7 @@ module.exports = function(server) {
 
         // ── Real-Time Call Signaling Handlers ────────────────────────────
         if (type === 'call_invite') {
-          const { to, callType, callId, fromName, fromPic } = payload;
+          const { id, to, callType, callId, fromName, fromPic } = payload;
           const targetKey = String(to);
           const callerKey = String(user.id);
 
@@ -187,6 +187,7 @@ module.exports = function(server) {
           if (activeCalls.has(targetKey)) {
             console.log(`[WS Call] Target ${targetKey} is busy. Rejecting call from ${callerKey}`);
             ws.send(JSON.stringify({
+              id: `rej_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
               type: 'call_reject',
               from: to,
               to: user.id,
@@ -204,6 +205,7 @@ module.exports = function(server) {
 
           console.log(`[WS Call] Invite from ${callerKey} to ${targetKey} (${callType})`);
           const delivered = sendToUser(targetKey, {
+            id: id || callId || `inv_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
             type: 'call_invite',
             signalType: 'CALL_INITIATED',
             callId,
@@ -216,6 +218,7 @@ module.exports = function(server) {
           });
           if (!delivered) {
             ws.send(JSON.stringify({
+              id: `off_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
               type: 'call_user_offline',
               callId,
               to: user.id,
@@ -226,8 +229,9 @@ module.exports = function(server) {
         }
 
         else if (type === 'call_delivered') {
-          const { to, callId } = payload;
+          const { id, to, callId } = payload;
           sendToUser(to, {
+            id: id || `del_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
             type: 'call_delivered',
             signalType: 'CALL_DELIVERED',
             callId,
@@ -238,8 +242,9 @@ module.exports = function(server) {
         }
 
         else if (type === 'call_ringing') {
-          const { to, callId } = payload;
+          const { id, to, callId } = payload;
           sendToUser(to, {
+            id: id || `ring_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
             type: 'call_ringing',
             signalType: 'CALL_RINGING',
             callId,
@@ -250,7 +255,7 @@ module.exports = function(server) {
         }
 
         else if (type === 'call_accept') {
-          const { to, callId } = payload;
+          const { id, to, callId } = payload;
           const targetKey = String(to);
           const callerKey = String(user.id);
 
@@ -259,6 +264,7 @@ module.exports = function(server) {
 
           console.log(`[WS Call] Accepted call ${callId} between ${callerKey} and ${targetKey}`);
           sendToUser(to, {
+            id: id || `acc_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
             type: 'call_accept',
             signalType: 'CALL_ACCEPTED',
             callId,
@@ -269,7 +275,7 @@ module.exports = function(server) {
         }
 
         else if (type === 'call_reject' || type === 'call_decline') {
-          const { to, callId, reason } = payload;
+          const { id, to, callId, reason } = payload;
           const targetKey = String(to);
           const callerKey = String(user.id);
 
@@ -278,6 +284,7 @@ module.exports = function(server) {
 
           console.log(`[WS Call] Rejected call ${callId} by ${callerKey}`);
           sendToUser(to, {
+            id: id || `rej_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
             type: 'call_reject',
             signalType: 'CALL_REJECTED',
             callId,
@@ -289,7 +296,7 @@ module.exports = function(server) {
         }
 
         else if (type === 'call_end' || type === 'call_cancel' || type === 'call_timeout') {
-          const { to, callId, reason } = payload;
+          const { id, to, callId, reason } = payload;
           const targetKey = String(to);
           const callerKey = String(user.id);
 
@@ -301,6 +308,7 @@ module.exports = function(server) {
 
           console.log(`[WS Call] Ended call ${callId} by ${callerKey} (${signalType})`);
           sendToUser(to, {
+            id: id || `end_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
             type: 'call_end',
             signalType,
             callId,
@@ -313,10 +321,12 @@ module.exports = function(server) {
 
         // ── WebRTC Signaling Relay (Offer, Answer, ICE, MediaState) ──────
         else if (type === 'call_webrtc_offer' || type === 'WEBRTC_OFFER') {
-          const { to, sdp } = payload;
+          const { id, to, sdp, callId } = payload;
           sendToUser(to, {
+            id: id || `offer_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
             type: 'call_webrtc_offer',
             signalType: 'WEBRTC_OFFER',
+            callId,
             sdp,
             from: user.id,
             to,
@@ -325,10 +335,12 @@ module.exports = function(server) {
         }
 
         else if (type === 'call_webrtc_answer' || type === 'WEBRTC_ANSWER') {
-          const { to, sdp } = payload;
+          const { id, to, sdp, callId } = payload;
           sendToUser(to, {
+            id: id || `ans_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
             type: 'call_webrtc_answer',
             signalType: 'WEBRTC_ANSWER',
+            callId,
             sdp,
             from: user.id,
             to,
@@ -337,10 +349,12 @@ module.exports = function(server) {
         }
 
         else if (type === 'call_webrtc_ice' || type === 'WEBRTC_ICE') {
-          const { to, candidate } = payload;
+          const { id, to, candidate, callId } = payload;
           sendToUser(to, {
+            id: id || `ice_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
             type: 'call_webrtc_ice',
             signalType: 'WEBRTC_ICE',
+            callId,
             candidate,
             from: user.id,
             to,
@@ -349,10 +363,12 @@ module.exports = function(server) {
         }
 
         else if (type === 'call_webrtc_media_state' || type === 'WEBRTC_MEDIA_STATE') {
-          const { to, mediaStates } = payload;
+          const { id, to, mediaStates, callId } = payload;
           sendToUser(to, {
+            id: id || `ms_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
             type: 'call_webrtc_media_state',
             signalType: 'WEBRTC_MEDIA_STATE',
+            callId,
             mediaStates,
             from: user.id,
             to,
@@ -360,13 +376,94 @@ module.exports = function(server) {
           });
         }
 
-        // ── Direct Message relay (real-time push to recipient) ──────────
-        // Note: messages are PERSISTED via the REST API (POST /api/messages).
-        // The WS only carries the real-time notification so the recipient's
-        // UI updates instantly without polling.
+        // ── Fast WebSocket Direct Message Send + Persist ─────────────────
+        else if (type === 'send_message') {
+          const { id, recipientId, text, messageType = 'text', replyToId, metadata } = payload;
+          if (!recipientId || (messageType === 'text' && (!text || !String(text).trim()))) {
+            ws.send(JSON.stringify({ type: 'message_send_error', clientId: id, error: 'Invalid message payload' }));
+            return;
+          }
+
+          const targetId = String(recipientId);
+          if (targetId === String(user.id)) {
+            ws.send(JSON.stringify({ type: 'message_send_error', clientId: id, error: 'Cannot message yourself' }));
+            return;
+          }
+
+          const contact = await prisma.user.findUnique({ where: { id: targetId } });
+          if (!contact || contact.status === 'suspended') {
+            ws.send(JSON.stringify({ type: 'message_send_error', clientId: id, error: 'Recipient not found or suspended' }));
+            return;
+          }
+
+          const isCoder = user.role === 'coder' || contact.role === 'coder';
+          const sameGarage = isCoder ||
+            (user.garageId && contact.garageId && String(user.garageId) === String(contact.garageId)) ||
+            (user.ownerId && contact.ownerId && String(user.ownerId) === String(contact.ownerId)) ||
+            (contact.ownerId && String(user.id) === String(contact.ownerId)) ||
+            (user.ownerId && String(contact.id) === String(user.ownerId));
+
+          if (!sameGarage) {
+            ws.send(JSON.stringify({ type: 'message_send_error', clientId: id, error: 'Unauthorized' }));
+            return;
+          }
+
+          let savedMsg = id ? await prisma.message.findUnique({
+            where: { id },
+            include: { sender: { select: { id: true, name: true, role: true } } }
+          }) : null;
+
+          if (!savedMsg) {
+            savedMsg = await prisma.message.create({
+              data: {
+                id: id || undefined,
+                senderId: user.id,
+                recipientId: targetId,
+                garageId: user.garageId || null,
+                type: messageType,
+                text: text ? String(text).trim() : null,
+                replyToId: replyToId || null,
+                metadata: metadata || null,
+                status: 'sent'
+              },
+              include: {
+                sender: { select: { id: true, name: true, role: true } }
+              }
+            });
+          }
+
+          // Acknowledge to sender immediately
+          ws.send(JSON.stringify({
+            type: 'message_sent_ack',
+            clientId: id || savedMsg.id,
+            message: savedMsg
+          }));
+
+          // Push to recipient in real time
+          sendToUser(targetId, {
+            type: 'new_message',
+            message: savedMsg
+          });
+
+          // Sync sender's other tabs/devices
+          if (userSockets.has(String(user.id))) {
+            userSockets.get(String(user.id)).forEach(client => {
+              if (client !== ws && client.readyState === WebSocket.OPEN) {
+                client.send(JSON.stringify({ type: 'message_sent', message: savedMsg }));
+              }
+            });
+          }
+        }
+
+        // ── Direct Message delivery & read receipts ──────────────────────
         else if (type === 'message_delivered') {
-          // Recipient acknowledges receipt — update sender's UI
           const { to, messageId } = payload;
+          if (messageId) {
+            prisma.message.updateMany({
+              where: { id: messageId, recipientId: user.id, status: 'sent' },
+              data: { status: 'delivered', deliveredAt: new Date() }
+            }).catch(() => {});
+          }
           sendToUser(to, {
             type: 'message_status_update',
             messageId,
@@ -377,12 +474,26 @@ module.exports = function(server) {
         }
 
         else if (type === 'messages_read') {
-          // Recipient opened chat — notify sender of bulk read
           const { to, byUserId, count } = payload;
+          let updatedCount = count;
+          if (to) {
+            try {
+              const res = await prisma.message.updateMany({
+                where: {
+                  senderId: String(to),
+                  recipientId: user.id,
+                  status: { not: 'read' },
+                  isDeleted: false
+                },
+                data: { status: 'read', readAt: new Date() }
+              });
+              updatedCount = res.count;
+            } catch (e) { /* ignore */ }
+          }
           sendToUser(to, {
             type: 'messages_read',
             byUserId: byUserId || user.id,
-            count,
+            count: updatedCount,
             from: user.id,
             timestamp: Date.now()
           });

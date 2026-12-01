@@ -92,6 +92,9 @@ export const AppProvider = ({ children }) => {
   const [appointments, setAppointments] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [messages, setMessages] = useState([]);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const pendingAckTimersRef = useRef(new Map());
   const [groups, setGroups] = useState([]);
   const [activeTrackers, setActiveTrackers] = useState([]);
   const [invoices, _setInvoices] = useState([]);
@@ -998,7 +1001,7 @@ export const AppProvider = ({ children }) => {
               `📨 New message from ${msg.message.sender?.name || 'Someone'}`,
               'info'
             );
-            // Instant WS delivery ack + persist in DB
+            // Instant WS delivery ack (server also persists deliveredAt in PostgreSQL)
             if (msg.message.id) {
               if (ws.readyState === WebSocket.OPEN) {
                 try {
@@ -1007,10 +1010,47 @@ export const AppProvider = ({ children }) => {
                     to: msg.message.senderId,
                     messageId: msg.message.id
                   }));
-                } catch (e) { /* ignore */ }
+                } catch (e) {
+                  api.updateMessageStatus(msg.message.id, 'delivered').catch(() => { });
+                }
+              } else {
+                api.updateMessageStatus(msg.message.id, 'delivered').catch(() => { });
               }
-              api.updateMessageStatus(msg.message.id, 'delivered').catch(() => { });
             }
+          }
+
+          // ── Fast WS send acknowledgement (sender) ─────────────────────────
+          if (msg.type === 'message_sent_ack' && msg.message) {
+            const clientId = msg.clientId || msg.message.id;
+            const timer = pendingAckTimersRef.current.get(clientId);
+            if (timer) {
+              clearTimeout(timer);
+              pendingAckTimersRef.current.delete(clientId);
+            }
+            const serverMsg = msg.message;
+            setMessages(prev => {
+              const list = ensureEntityArray(prev, 'messages');
+              const exists = list.some(m => m.id === clientId || m.id === serverMsg.id);
+              if (!exists) {
+                return [...list, {
+                  ...serverMsg,
+                  time: serverMsg.createdAt || serverMsg.time,
+                  senderId: String(serverMsg.senderId),
+                  recipientId: String(serverMsg.recipientId),
+                  status: serverMsg.status || 'sent'
+                }];
+              }
+              return list.map(m => (m.id === clientId || m.id === serverMsg.id) ? {
+                ...m,
+                ...serverMsg,
+                senderId: String(serverMsg.senderId || m.senderId),
+                recipientId: String(serverMsg.recipientId || m.recipientId),
+                time: serverMsg.createdAt || m.time,
+                status: (m.status === 'delivered' || m.status === 'read' || m.status === 'seen')
+                  ? m.status
+                  : (serverMsg.status || 'sent')
+              } : m);
+            });
           }
 
           // ── Sender's other devices: message was sent from another device ──
@@ -1037,9 +1077,31 @@ export const AppProvider = ({ children }) => {
           if (msg.type === 'message_status_update' && msg.messageId) {
             setMessages(prev => prev.map(m =>
               m.id === msg.messageId
-                ? { ...m, status: msg.status, read: msg.status === 'read' ? true : m.read }
+                ? {
+                    ...m,
+                    status: (m.status === 'read' || m.status === 'seen') && msg.status === 'delivered'
+                      ? m.status
+                      : msg.status,
+                    read: msg.status === 'read' ? true : m.read
+                  }
                 : m
             ));
+          }
+
+          // ── Bulk delivered receipt (when recipient loads chat history) ──
+          if (msg.type === 'messages_delivered' && msg.byUserId) {
+            const idSet = Array.isArray(msg.messageIds) ? new Set(msg.messageIds) : null;
+            setMessages(prev => prev.map(m => {
+              if (
+                String(m.senderId) === String(currentUser?.id) &&
+                String(m.recipientId) === String(msg.byUserId) &&
+                (m.status === 'sent' || m.status === 'sending') &&
+                (!idSet || idSet.has(m.id))
+              ) {
+                return { ...m, status: 'delivered' };
+              }
+              return m;
+            }));
           }
 
           // ── Bulk read receipt ─────────────────────────────────────────────
@@ -1172,7 +1234,6 @@ export const AppProvider = ({ children }) => {
       safeSave('staff', staff);
       safeSave('appointments', appointments);
       safeSave('notifications', notifications);
-      safeSave('messages', messages);
       safeSave('groups', groups);
       safeSave('blockedUsers', blockedUsers);
       safeSave('trackers', activeTrackers);
@@ -1193,11 +1254,18 @@ export const AppProvider = ({ children }) => {
     }
   }, [
     customers, vehicles, repairs, inventory, staff,
-    appointments, notifications, messages, groups, activeTrackers,
+    appointments, notifications, groups, activeTrackers,
     invoices, adminPaymentDetails, mechanicPaymentDetails, bonuses, billingSettings, activityLogs, materialRequests, attendance, salaries, salaryPayments,
     internalMessages,
     isInitialLoadComplete, currentUser
   ]);
+
+  // Dedicated persistence for messages so message updates don't re-serialize all 21 other collections
+  useEffect(() => {
+    if (isInitialLoadComplete && currentUser) {
+      safeSave('messages', messages);
+    }
+  }, [messages, isInitialLoadComplete, currentUser]);
 
 
 
@@ -2521,7 +2589,7 @@ export const AppProvider = ({ children }) => {
         return true;
       }
 
-      // ── Persist to PostgreSQL via backend API (with 1 auto-retry) ─────
+      // ── Persist to PostgreSQL (WebSocket fast-path for text, REST fallback) ──
       let serverMsg = null;
       const payload = {
         id: msgId,
@@ -2535,26 +2603,70 @@ export const AppProvider = ({ children }) => {
         metadata: cleanMetadata || null,
         ...(type === 'audio' ? { waveform: cleanMetadata?.waveform || [], duration: cleanMetadata?.duration || null } : {})
       };
-      try {
-        const result = await api.sendMessage(payload);
-        serverMsg = result?.message;
-      } catch (apiErr) {
-        const isClientErr = /400|401|403|404|required|authorised|not found/i.test(apiErr?.message || '');
-        if (!isClientErr) {
-          await new Promise(r => setTimeout(r, 1200));
-          try {
+
+      const sendViaRest = async () => {
+        try {
+          const result = await api.sendMessage(payload);
+          return result?.message || null;
+        } catch (apiErr) {
+          const isClientErr = /400|401|403|404|required|authorised|not found/i.test(apiErr?.message || '');
+          if (!isClientErr) {
+            await new Promise(r => setTimeout(r, 1200));
             const retryResult = await api.sendMessage(payload);
-            serverMsg = retryResult?.message;
-          } catch (retryErr) {
-            console.warn('[sendMessage] Backend save failed after retry:', retryErr);
-            setMessages(prev => prev.map(m => m.id === msgId ? { ...m, status: 'failed' } : m));
-            return false;
+            return retryResult?.message || null;
           }
-        } else {
-          console.warn('[sendMessage] Backend save failed:', apiErr);
-          setMessages(prev => prev.map(m => m.id === msgId ? { ...m, status: 'failed' } : m));
-          return false;
+          throw apiErr;
         }
+      };
+
+      // Fast WebSocket path for text messages when socket is open
+      if (type === 'text' && !serverFileUrl && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        try {
+          wsRef.current.send(JSON.stringify({
+            type: 'send_message',
+            id: msgId,
+            recipientId: String(recipientId),
+            text: text?.trim() || '',
+            messageType: 'text',
+            replyToId: replyToId || null,
+            metadata: cleanMetadata || null
+          }));
+
+          // Fallback to REST if WS ack doesn't arrive within 4s
+          const ackTimer = setTimeout(async () => {
+            pendingAckTimersRef.current.delete(msgId);
+            const current = messagesRef.current.find(m => m.id === msgId);
+            if (current && current.status === 'sending') {
+              try {
+                const restMsg = await sendViaRest();
+                if (restMsg) {
+                  setMessages(prev => prev.map(m => m.id === msgId ? {
+                    ...m,
+                    ...restMsg,
+                    senderId: String(restMsg.senderId || m.senderId),
+                    recipientId: String(restMsg.recipientId || m.recipientId),
+                    status: (m.status === 'delivered' || m.status === 'read' || m.status === 'seen') ? m.status : (restMsg.status || 'sent')
+                  } : m));
+                }
+              } catch (e) {
+                setMessages(prev => prev.map(m => m.id === msgId ? { ...m, status: 'failed' } : m));
+              }
+            }
+          }, 4000);
+          pendingAckTimersRef.current.set(msgId, ackTimer);
+
+          return true;
+        } catch (wsErr) {
+          console.warn('[sendMessage] WS send failed, falling back to REST:', wsErr);
+        }
+      }
+
+      try {
+        serverMsg = await sendViaRest();
+      } catch (apiErr) {
+        console.warn('[sendMessage] Backend save failed:', apiErr);
+        setMessages(prev => prev.map(m => m.id === msgId ? { ...m, status: 'failed' } : m));
+        return false;
       }
 
       // ── Update optimistic message with server response ─────────────────
@@ -2631,6 +2743,51 @@ export const AppProvider = ({ children }) => {
       return null;
     }
   }, [currentUser, setMessages]);
+
+  // Auto-retry failed/pending messages and sync missed messages on reconnect or online
+  useEffect(() => {
+    if (!currentUser?.id) return;
+
+    const retryFailedAndSync = async () => {
+      const list = ensureEntityArray(messagesRef.current, 'messages');
+      const now = Date.now();
+      const pending = list.filter(m =>
+        String(m.senderId) === String(currentUser.id) &&
+        (m.status === 'failed' || (m.status === 'sending' && now - new Date(m.createdAt || m.time).getTime() > 5000))
+      );
+
+      for (const m of pending) {
+        if (!m.recipientId) continue;
+        await sendMessage(
+          m.recipientId,
+          m.fileData || m.text,
+          m.type || 'text',
+          m.fileName || null,
+          m.replyToId || null,
+          m.id,
+          m.thumbnail || null,
+          null,
+          { waveform: m.waveform, duration: m.duration }
+        );
+      }
+
+      // Sync latest conversations so messages received while offline appear immediately
+      try {
+        const convData = await api.getConversations().catch(() => null);
+        if (convData?.conversations?.length > 0) {
+          const top = convData.conversations.slice(0, 5);
+          await Promise.all(top.map(c => loadMessagesForContact(c.contactId, 1)));
+        }
+      } catch (e) { /* ignore */ }
+    };
+
+    window.addEventListener('garage:ws_reconnected', retryFailedAndSync);
+    window.addEventListener('online', retryFailedAndSync);
+    return () => {
+      window.removeEventListener('garage:ws_reconnected', retryFailedAndSync);
+      window.removeEventListener('online', retryFailedAndSync);
+    };
+  }, [currentUser?.id, sendMessage, loadMessagesForContact]);
 
   const sendInternalMessage = useCallback(async (recipientId, text, type = 'text', fileName = null, garageId = null) => {
     if (!currentUser || !recipientId || !db) return false;

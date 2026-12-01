@@ -751,7 +751,7 @@ const MediaFullscreenViewer = ({ media, onClose }) => {
     </div>
   );
 };
-const WaveformVisualizer = ({ analyser, isRecording }) => {
+const WaveformVisualizer = ({ analyser, isRecording, isPaused }) => {
   const canvasRef = useRef(null);
 
   useEffect(() => {
@@ -767,64 +767,64 @@ const WaveformVisualizer = ({ analyser, isRecording }) => {
       if (!isRecording) return;
       animationId = requestAnimationFrame(draw);
 
-      analyser.getByteFrequencyData(dataArray);
+      if (!isPaused) {
+        analyser.getByteFrequencyData(dataArray);
+      }
 
-      // Gradient for premium look
-      const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
-      gradient.addColorStop(0, '#4361ee');
-      gradient.addColorStop(1, '#f72585');
+      const gradient = ctx.createLinearGradient(0, 0, canvas.width, 0);
+      gradient.addColorStop(0, '#6366f1');
+      gradient.addColorStop(0.5, '#8b5cf6');
+      gradient.addColorStop(1, '#ec4899');
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      const barWidth = (canvas.width / 40) - 1;
-      let barHeight;
+      const barCount = 28;
+      const gap = 2;
+      const barWidth = Math.max(2, (canvas.width - gap * (barCount - 1)) / barCount);
       let x = 0;
 
-      // Draw middle-out visualizer
-      for (let i = 0; i < 40; i++) {
-        // Sample buffer for 40 bars
-        const index = Math.floor((i / 40) * bufferLength);
-        barHeight = (dataArray[index] / 255) * canvas.height;
+      for (let i = 0; i < barCount; i++) {
+        const index = Math.floor((i / barCount) * bufferLength);
+        const val = isPaused ? 24 : Math.max(18, dataArray[index]);
+        const barHeight = Math.max(4, (val / 255) * (canvas.height - 4));
 
-        ctx.fillStyle = gradient;
-        // Center the bar vertically
+        ctx.fillStyle = isPaused ? 'rgba(148, 163, 184, 0.55)' : gradient;
         const y = (canvas.height - barHeight) / 2;
 
-        // Rounded rect draw
-        const r = 2; // radius
         ctx.beginPath();
         if (ctx.roundRect) {
-          ctx.roundRect(x, y, barWidth, barHeight, r);
+          ctx.roundRect(x, y, barWidth, barHeight, 2);
         } else {
           ctx.rect(x, y, barWidth, barHeight);
         }
         ctx.fill();
 
-        x += barWidth + 1;
+        x += barWidth + gap;
       }
     };
 
     draw();
     return () => cancelAnimationFrame(animationId);
-  }, [isRecording, analyser]);
+  }, [isRecording, isPaused, analyser]);
 
   return (
     <canvas
       ref={canvasRef}
-      width={160}
-      height={32}
+      width={140}
+      height={28}
       className="recording-canvas"
     />
   );
 };
 
-// ── Recording Overlay (Horizontal Telegram-style) ──────────────────────────
+// ── Compact Voice Recording Bar ────────────────────────────────────────────
 const RecordingOverlay = ({
   isRecording,
-  isLocked,
+  isPaused,
+  canPause,
   time,
   onCancel,
-  onLock,
+  onTogglePause,
   analyser,
   onStop
 }) => {
@@ -835,35 +835,165 @@ const RecordingOverlay = ({
   };
 
   return (
-    <div className={`recording-horizontal-overlay ${isRecording ? 'active' : ''}`}>
-      <div className="rec-indicator-group">
-        <div className="rec-dot-animated" />
-        <span className="rec-timer">{formatTime(time)}</span>
+    <div className={`rec-compact-bar ${isRecording ? 'active' : ''} ${isPaused ? 'paused' : ''}`}>
+      <button
+        type="button"
+        className="rec-ctrl-btn danger"
+        onClick={onCancel}
+        title="Cancel & Delete Recording"
+        aria-label="Cancel recording"
+      >
+        <Trash2 size={16} />
+      </button>
+
+      <div className="rec-status-pill">
+        <span className={`rec-pulse-dot ${isPaused ? 'paused' : ''}`} />
+        <span className="rec-timer-text">{formatTime(time)}</span>
       </div>
 
-      <div className="rec-visualizer-container">
-        <WaveformVisualizer analyser={analyser} isRecording={isRecording} />
+      <div className="rec-wave-box">
+        <WaveformVisualizer analyser={analyser} isRecording={isRecording} isPaused={isPaused} />
       </div>
 
-      {!isLocked && <span className="slide-to-cancel">Slide left to cancel</span>}
-
-      <div className="rec-actions-group">
-        <div className="rec-action-group-inner">
-          <button className="rec-action-btn delete" onClick={onCancel} title="Delete">
-            <Trash2 size={18} />
+      <div className="rec-controls-right">
+        {canPause && (
+          <button
+            type="button"
+            className="rec-ctrl-btn neutral"
+            onClick={onTogglePause}
+            title={isPaused ? 'Resume Recording' : 'Pause Recording'}
+            aria-label={isPaused ? 'Resume recording' : 'Pause recording'}
+          >
+            {isPaused ? <Play size={15} /> : <Pause size={15} />}
           </button>
-
-          {!isLocked && (
-            <div className="rec-lock-indicator-inline" onClick={onLock} title="Lock Recording">
-              <Lock size={14} />
-            </div>
-          )}
-        </div>
-
-        <button className="rec-action-btn send-rec" onClick={() => onStop(true)} title="Send Voice Message">
-          <Send size={18} />
+        )}
+        <button
+          type="button"
+          className="rec-ctrl-btn neutral"
+          onClick={() => onStop(false)}
+          title="Stop & Preview"
+          aria-label="Stop and preview recording"
+        >
+          <Square size={13} fill="currentColor" />
+        </button>
+        <button
+          type="button"
+          className="rec-ctrl-btn send"
+          onClick={() => onStop(true)}
+          title="Send Voice Message"
+          aria-label="Send voice message"
+        >
+          <Send size={16} />
         </button>
       </div>
+    </div>
+  );
+};
+
+// ── Compact Voice Preview Bar (Before Sending) ─────────────────────────────
+const VoicePreviewBar = ({ preview, onDelete, onSend }) => {
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const audioRef = useRef(null);
+
+  useEffect(() => {
+    const audio = new Audio(preview.url);
+    audioRef.current = audio;
+
+    const onTimeUpdate = () => setCurrentTime(audio.currentTime || 0);
+    const onEnded = () => {
+      setIsPlaying(false);
+      setCurrentTime(0);
+    };
+
+    audio.addEventListener('timeupdate', onTimeUpdate);
+    audio.addEventListener('ended', onEnded);
+
+    return () => {
+      audio.pause();
+      audio.removeEventListener('timeupdate', onTimeUpdate);
+      audio.removeEventListener('ended', onEnded);
+    };
+  }, [preview.url]);
+
+  const togglePlay = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (isPlaying) {
+      audio.pause();
+      setIsPlaying(false);
+    } else {
+      audio.play().then(() => setIsPlaying(true)).catch(() => {});
+    }
+  };
+
+  const formatTime = (s) => {
+    const sec = Math.max(0, Math.round(s || 0));
+    const mins = Math.floor(sec / 60);
+    const rem = sec % 60;
+    return `${mins}:${rem.toString().padStart(2, '0')}`;
+  };
+
+  const bars = useMemo(() => {
+    const src = Array.isArray(preview.waveform) && preview.waveform.length ? preview.waveform : [];
+    const target = 24;
+    if (!src.length) return Array.from({ length: target }, () => 10);
+    const step = Math.max(1, Math.floor(src.length / target));
+    return Array.from({ length: target }, (_, i) => src[Math.min(src.length - 1, i * step)] || 8);
+  }, [preview.waveform]);
+
+  const totalDur = preview.duration || 1;
+  const progressRatio = Math.min(1, currentTime / totalDur);
+
+  return (
+    <div className="rec-compact-bar preview">
+      <button
+        type="button"
+        className="rec-ctrl-btn danger"
+        onClick={onDelete}
+        title="Delete Recording"
+        aria-label="Delete recording"
+      >
+        <Trash2 size={16} />
+      </button>
+
+      <button
+        type="button"
+        className="rec-ctrl-btn play"
+        onClick={togglePlay}
+        title={isPlaying ? 'Pause Preview' : 'Play Preview'}
+        aria-label={isPlaying ? 'Pause preview' : 'Play preview'}
+      >
+        {isPlaying ? <Pause size={15} /> : <Play size={15} />}
+      </button>
+
+      <div className="rec-preview-wave" aria-hidden="true">
+        {bars.map((val, idx) => {
+          const active = idx / bars.length <= progressRatio;
+          const height = Math.max(22, Math.min(100, (val / 25) * 100));
+          return (
+            <span
+              key={idx}
+              className={`rec-preview-bar ${active ? 'played' : ''}`}
+              style={{ height: `${height}%` }}
+            />
+          );
+        })}
+      </div>
+
+      <span className="rec-timer-text">
+        {isPlaying ? formatTime(currentTime) : formatTime(preview.duration)}
+      </span>
+
+      <button
+        type="button"
+        className="rec-ctrl-btn send"
+        onClick={onSend}
+        title="Send Voice Message"
+        aria-label="Send voice message"
+      >
+        <Send size={16} />
+      </button>
     </div>
   );
 };
@@ -936,11 +1066,10 @@ const Messaging = () => {
 
   // ── Voice Recording State ──
   const [isRecording, setIsRecording] = useState(false);
-  const [isLocked, setIsLocked] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const [recordingTime, setRecordingTime] = useState(0);
   const [recorder, setRecorder] = useState(null);
   const [voicePreview, setVoicePreview] = useState(null); // { blob, url, waveform, duration }
-  const [vData, setVData] = useState(Array.from({ length: 20 }, () => 5));
   const recInterval = useRef(null);
   const timerInterval = useRef(null);
   const audioContextRef = useRef(null);
@@ -948,6 +1077,8 @@ const Messaging = () => {
   const autoSendRef = useRef(false);
   const recorderRef = useRef(null);
   const recordingStartRef = useRef(0);
+  const accumulatedMsRef = useRef(0);
+  const isPausedRef = useRef(false);
   const recordingTimeRef = useRef(0); // Use ref to avoid closure bugs with state
   const waveformDataRef = useRef([]);
 
@@ -995,7 +1126,8 @@ const Messaging = () => {
       };
 
       mediaRecorder.onstop = async () => {
-        const elapsedMs = Date.now() - (recordingStartRef.current || Date.now());
+        const runningMs = isPausedRef.current ? 0 : (Date.now() - (recordingStartRef.current || Date.now()));
+        const elapsedMs = accumulatedMsRef.current + runningMs;
         const duration = Math.max(1, Math.round(elapsedMs / 1000));
 
         // Discard only if empty or accidental tap (< 300ms)
@@ -1036,15 +1168,19 @@ const Messaging = () => {
       };
 
       recordingStartRef.current = Date.now();
+      accumulatedMsRef.current = 0;
+      isPausedRef.current = false;
       recorderRef.current = mediaRecorder;
       mediaRecorder.start(200); // Collect data every 200ms
       setRecorder(mediaRecorder);
       setIsRecording(true);
+      setIsPaused(false);
       setRecordingTime(0);
       recordingTimeRef.current = 0;
       waveformDataRef.current = [];
 
       timerInterval.current = setInterval(() => {
+        if (isPausedRef.current) return;
         setRecordingTime(prev => {
           const next = prev + 1;
           recordingTimeRef.current = next;
@@ -1053,6 +1189,7 @@ const Messaging = () => {
       }, 1000);
 
       recInterval.current = setInterval(() => {
+        if (isPausedRef.current) return;
         if (analyserRef.current) {
           const dataArray = new Uint8Array(analyserRef.current.frequencyBinCount);
           analyserRef.current.getByteFrequencyData(dataArray);
@@ -1075,10 +1212,32 @@ const Messaging = () => {
     recorderRef.current = null;
     setRecorder(null);
     setIsRecording(false);
-    setIsLocked(false);
+    setIsPaused(false);
+    isPausedRef.current = false;
+    accumulatedMsRef.current = 0;
     autoSendRef.current = false;
     clearInterval(timerInterval.current);
     clearInterval(recInterval.current);
+  };
+
+  const togglePauseRecording = () => {
+    const activeRec = recorderRef.current || recorder;
+    if (!activeRec || typeof activeRec.pause !== 'function') return;
+    try {
+      if (activeRec.state === 'recording') {
+        activeRec.pause();
+        accumulatedMsRef.current += Date.now() - (recordingStartRef.current || Date.now());
+        isPausedRef.current = true;
+        setIsPaused(true);
+      } else if (activeRec.state === 'paused') {
+        activeRec.resume();
+        recordingStartRef.current = Date.now();
+        isPausedRef.current = false;
+        setIsPaused(false);
+      }
+    } catch (e) {
+      console.warn('Pause/resume not supported:', e);
+    }
   };
 
   const stopRecording = (autoSend = false) => {
@@ -1093,12 +1252,14 @@ const Messaging = () => {
     const activeRec = recorderRef.current || recorder;
     if (activeRec) {
       autoSendRef.current = false;
+      accumulatedMsRef.current = 0;
       recordingStartRef.current = Date.now() + 10000; // force discard onstop
       if (activeRec.state !== 'inactive') activeRec.stop();
       recorderRef.current = null;
       setRecorder(null);
       setIsRecording(false);
-      setIsLocked(false);
+      setIsPaused(false);
+      isPausedRef.current = false;
       setVoicePreview(null);
       clearInterval(timerInterval.current);
       clearInterval(recInterval.current);
@@ -1887,23 +2048,28 @@ const Messaging = () => {
                               <span className="msg-time">{formatTime(msg.time)}</span>
                               {isOwn && (
                                 <span className="msg-status-icon">
-                                  {(msg.status === 'read' || msg.status === 'seen') ? <CheckCheck size={14} className="status-seen" /> :
-                                    msg.status === 'delivered' ? <CheckCheck size={14} className="status-delivered" /> :
-                                      msg.status === 'sent' ? <Check size={14} /> :
-                                        msg.status === 'failed' ? (
-                                          <button
-                                            type="button"
-                                            className="retry-btn small"
-                                            title="Failed to send — tap to retry"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              sendMessage(msg.recipientId, msg.fileData || msg.text, msg.type, msg.fileName, msg.replyToId, msg.id, msg.thumbnail, null, { waveform: msg.waveform, duration: msg.duration });
-                                            }}
-                                            style={{ color: '#ef4444', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '11px', fontWeight: 600 }}
-                                          >
-                                            Retry
-                                          </button>
-                                        ) : <Clock size={12} />}
+                                  {(msg.status === 'read' || msg.status === 'seen') ? (
+                                    <CheckCheck size={14} className="status-seen" title="Read" />
+                                  ) : msg.status === 'delivered' ? (
+                                    <CheckCheck size={14} className="status-delivered" title="Delivered" />
+                                  ) : msg.status === 'sent' ? (
+                                    <Check size={14} className="status-sent" title="Sent" />
+                                  ) : msg.status === 'failed' ? (
+                                    <button
+                                      type="button"
+                                      className="retry-btn small"
+                                      title="Failed to send — tap to retry"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        sendMessage(msg.recipientId, msg.fileData || msg.text, msg.type, msg.fileName, msg.replyToId, msg.id, msg.thumbnail, null, { waveform: msg.waveform, duration: msg.duration });
+                                      }}
+                                      style={{ color: '#ef4444', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '11px', fontWeight: 600 }}
+                                    >
+                                      Retry
+                                    </button>
+                                  ) : (
+                                    <Clock size={12} className="status-sending" title="Sending" />
+                                  )}
                                 </span>
                               )}
                             </div>
@@ -1964,31 +2130,23 @@ const Messaging = () => {
               {isRecording ? (
                 <RecordingOverlay
                   isRecording={isRecording}
-                  isLocked={isLocked}
+                  isPaused={isPaused}
+                  canPause={typeof recorderRef.current?.pause === 'function'}
                   time={recordingTime}
                   onCancel={cancelRecording}
-                  onLock={() => setIsLocked(true)}
+                  onTogglePause={togglePauseRecording}
                   analyser={analyserRef.current}
                   onStop={stopRecording}
                 />
               ) : voicePreview ? (
-                <div className="voice-preview-container">
-                  <VoiceMessageBubble
-                    msg={{
-                      fileData: voicePreview.url,
-                      time: Date.now(),
-                      duration: voicePreview.duration,
-                      waveform: voicePreview.waveform,
-                      type: 'audio'
-                    }}
-                    isOwn={true}
-                    formatTime={formatTime}
-                  />
-                  <button type="button" className="icon-btn" onClick={() => setVoicePreview(null)}><Trash2 size={20} color="#ef4444" /></button>
-                  <button type="button" className="icon-btn success" onClick={sendVoiceMessage} style={{ background: 'var(--primary)', color: 'white', borderRadius: '12px', width: '40px', height: '40px' }}>
-                    <Send size={20} />
-                  </button>
-                </div>
+                <VoicePreviewBar
+                  preview={voicePreview}
+                  onDelete={() => {
+                    if (voicePreview?.url) URL.revokeObjectURL(voicePreview.url);
+                    setVoicePreview(null);
+                  }}
+                  onSend={() => sendVoiceMessage()}
+                />
               ) : (
                 <>
                   <div className="emoji-container">

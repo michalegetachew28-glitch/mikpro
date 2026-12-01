@@ -171,15 +171,34 @@ router.get('/:contactId', authenticate, async (req, res) => {
       })
     ]);
 
-    // Mark received messages as delivered (if they weren't yet)
-    await prisma.message.updateMany({
+    // Mark received messages as delivered (if they weren't yet) and notify sender
+    const undelivered = await prisma.message.findMany({
       where: {
         senderId: contactId,
         recipientId: userId,
-        status: 'sent'
+        status: 'sent',
+        isDeleted: false
       },
-      data: { status: 'delivered', deliveredAt: new Date() }
+      select: { id: true }
     });
+
+    if (undelivered.length > 0) {
+      await prisma.message.updateMany({
+        where: {
+          id: { in: undelivered.map(m => m.id) }
+        },
+        data: { status: 'delivered', deliveredAt: new Date() }
+      });
+
+      const broadcastMsg = req.app.get('sendToUser');
+      if (typeof broadcastMsg === 'function') {
+        broadcastMsg(contactId, {
+          type: 'messages_delivered',
+          byUserId: userId,
+          messageIds: undelivered.map(m => m.id)
+        });
+      }
+    }
 
     res.json({
       messages: messages.reverse(), // chronological order
