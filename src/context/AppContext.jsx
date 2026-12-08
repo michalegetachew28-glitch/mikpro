@@ -500,11 +500,15 @@ export const AppProvider = ({ children }) => {
     setStaff(ensureEntityArray(loadedStaff, 'staff'));
     setAppointments(ensureEntityArray(loadedAppointments, 'appointments'));
     setNotifications(ensureEntityArray(loadedNotifications, 'notifications'));
-    // Load messages then asynchronously enrich with IndexedDB media data
-    const rawMsgs = ensureEntityArray(loadedMessages, 'messages');
+    // Load messages scoped to the current user (prevent cross-account leakage on shared browser)
+    const rawMsgs = ensureEntityArray(loadedMessages, 'messages').filter(m =>
+      String(m.senderId) === String(currentUser.id) ||
+      String(m.recipientId) === String(currentUser.id) ||
+      m.groupId
+    );
     setMessages(rawMsgs); // Set immediately so UI doesn't wait
     Promise.all(rawMsgs.map(async m => {
-      if (m.type && m.type !== 'text' && !m.fileData) {
+      if (m.type && m.type !== 'text' && !m.fileUrl && !m.fileData) {
         const data = await getMedia(m.id);
         if (data) return { ...m, fileData: data };
       }
@@ -653,7 +657,7 @@ export const AppProvider = ({ children }) => {
           api.getRepairs().catch(() => []),
           api.getInventory().catch(() => []),
           api.getStaff().catch(() => []),
-          api.getAppointments().catch(() => []),
+          api.getAppointments().catch(err => { console.error(`${DIAG} getAppointments failed`, err); return null; }),
           api.getSettings().catch(() => null),
           api.getMaterialRequests().catch(err => { console.error(`${DIAG} getMaterialRequests failed`, err); return null; }),
           api.getTrackers().catch(() => []),
@@ -718,7 +722,12 @@ export const AppProvider = ({ children }) => {
         }
 
         // Only update state when the fetch succeeded (non-null) to avoid wiping existing data
-        if (v !== null) setVehicles(v);
+        if (v !== null) {
+          setVehicles((v || []).map(item => ({
+            ...item,
+            plate: item.plate || item.plateNumber || ''
+          })));
+        }
         if (c !== null) setCustomers(c);
         const newRepairs = (r || []).map(item => ({
           ...item,
@@ -737,7 +746,14 @@ export const AppProvider = ({ children }) => {
           threshold: item.minStock !== undefined ? item.minStock : (item.threshold || 5)
         })));
         setStaff(s || []);
-        setAppointments(a || []);
+        if (a !== null) {
+          setAppointments((a || []).map(apt => ({
+            ...apt,
+            reason: apt.type || apt.reason || '',
+            customerName: apt.customer?.name || apt.customerName || '',
+            vehicle: apt.vehicle ? { ...apt.vehicle, plate: apt.vehicle.plate || apt.vehicle.plateNumber || '' } : apt.vehicle
+          })));
+        }
         if (mr !== null) setMaterialRequests(mr);
 
         _setInvoices(invs || []);
@@ -997,10 +1013,6 @@ export const AppProvider = ({ children }) => {
               if (list.some(m => m.id === incoming.id)) return list;
               return [...list, incoming];
             });
-            addNotification(
-              `📨 New message from ${msg.message.sender?.name || 'Someone'}`,
-              'info'
-            );
             // Instant WS delivery ack (server also persists deliveredAt in PostgreSQL)
             if (msg.message.id) {
               if (ws.readyState === WebSocket.OPEN) {
@@ -1959,7 +1971,16 @@ export const AppProvider = ({ children }) => {
               notes: newData.notes !== undefined ? newData.notes : currentItem.notes
             });
           } else if (collectionName === 'appointments') {
-            response = await api.updateAppointment(id, newData);
+            const apptPayload = {};
+            if (newData.vehicleId !== undefined) apptPayload.vehicleId = newData.vehicleId;
+            if (newData.customerId !== undefined) apptPayload.customerId = newData.customerId;
+            if (newData.date !== undefined) apptPayload.date = newData.date;
+            if (newData.time !== undefined) apptPayload.time = newData.time;
+            if (newData.reason !== undefined || newData.type !== undefined) {
+              apptPayload.reason = newData.reason !== undefined ? newData.reason : newData.type;
+            }
+            if (newData.status !== undefined) apptPayload.status = newData.status;
+            response = await api.updateAppointment(id, apptPayload);
           } else if (collectionName === 'bonuses') {
             response = await api.updateBonusStatus(id, newData.status);
           } else if (collectionName === 'paymentAccounts' || collectionName === 'mechanicPaymentDetails') {
@@ -1978,6 +1999,13 @@ export const AppProvider = ({ children }) => {
             finalUpdates = { ...finalUpdates, ...response };
             if (response.plateNumber && !response.plate) {
               finalUpdates.plate = response.plateNumber;
+            }
+            if (collectionName === 'appointments') {
+              finalUpdates.reason = response.type || finalUpdates.reason || '';
+              finalUpdates.customerName = response.customer?.name || finalUpdates.customerName || '';
+              if (response.vehicle) {
+                finalUpdates.vehicle = { ...response.vehicle, plate: response.vehicle.plate || response.vehicle.plateNumber || '' };
+              }
             }
             if (collectionName === 'repairs') {
               finalUpdates.notes = response.description || finalUpdates.notes || '';
@@ -2165,7 +2193,14 @@ export const AppProvider = ({ children }) => {
               notes: item.notes || ''
             });
           } else if (collectionName === 'appointments') {
-            response = await api.createAppointment(item);
+            response = await api.createAppointment({
+              customerId: item.customerId,
+              vehicleId: item.vehicleId,
+              date: item.date,
+              time: item.time,
+              reason: item.reason ?? item.type ?? '',
+              status: item.status
+            });
           } else if (collectionName === 'bonuses') {
             response = await api.createBonus(item);
           } else if (collectionName === 'paymentAccounts' || collectionName === 'mechanicPaymentDetails') {
@@ -2185,6 +2220,13 @@ export const AppProvider = ({ children }) => {
             if (response.plateNumber && !response.plate) {
               finalItem.plate = response.plateNumber;
             }
+            if (collectionName === 'appointments') {
+              finalItem.reason = response.type || finalItem.reason || '';
+              finalItem.customerName = response.customer?.name || finalItem.customerName || '';
+              if (response.vehicle) {
+                finalItem.vehicle = { ...response.vehicle, plate: response.vehicle.plate || response.vehicle.plateNumber || '' };
+              }
+            }
             if (collectionName === 'repairs') {
               finalItem.notes = response.description || finalItem.notes || '';
               if (response.entryDate) {
@@ -2195,7 +2237,7 @@ export const AppProvider = ({ children }) => {
         } catch (apiErr) {
           console.error(`[API Save Error] Failed to create ${collectionName}`, apiErr);
           showToast(t("failedToSyncDatabase") + ": " + apiErr.message, 'danger');
-          return;
+          return null;
         } finally {
           setIsSyncing(false);
         }
@@ -2269,8 +2311,10 @@ export const AppProvider = ({ children }) => {
       if (['staff', 'repairs', 'inventory', 'customers', 'vehicles'].includes(collectionName)) {
         logActivity(`Added ${collectionName}`, `ID: ${finalItem.id}, Name: ${finalItem.name || finalItem.plate || ''}`);
       }
+      return finalItem;
     } catch (err) {
       console.error(`${DIAG} addItem fatal error (${collectionName})`, err);
+      return null;
     }
   }, [
     getSetterMap, repairs, customers, staff, inventory, vehicles, appointments,
@@ -2511,10 +2555,15 @@ export const AppProvider = ({ children }) => {
       const msgId = id || String(Date.now()) + Math.random().toString(36).substr(2, 9);
       const isMedia = type !== 'text';
       const rawBlob = metadata?.fileBlob || null;
+      const onProgress = typeof metadata?.onProgress === 'function' ? metadata.onProgress : null;
       const cleanMetadata = metadata ? { ...metadata } : null;
-      if (cleanMetadata && 'fileBlob' in cleanMetadata) delete cleanMetadata.fileBlob;
+      if (cleanMetadata) {
+        delete cleanMetadata.fileBlob;
+        delete cleanMetadata.onProgress;
+      }
 
       const fileData = (isMedia && typeof text === 'string' && (text.startsWith('data:') || text.startsWith('blob:'))) ? text : null;
+      const initialStatus = isMedia && (rawBlob || fileData) ? 'uploading' : 'sending';
 
       // ── Optimistic UI update (immediate) ─────────────────────────────
       const optimisticMsg = {
@@ -2525,12 +2574,14 @@ export const AppProvider = ({ children }) => {
         text: fileData ? (fileName || type) : (text || ''),
         type,
         fileName: fileName || null,
-        fileData,          // keep in memory for this tab so sender sees media
+        fileSize: rawBlob?.size || null,
+        mimeType: rawBlob?.type || null,
+        fileData,          // keep in memory for this tab so sender sees media while uploading
         thumbnail: type === 'video' ? (thumbnail || null) : null,
         replyToId: replyToId || null,
         time: new Date().toISOString(),
         createdAt: new Date().toISOString(),
-        status: 'sending',
+        status: initialStatus,
         read: false,
         deleted: false,
         edited: false,
@@ -2540,17 +2591,18 @@ export const AppProvider = ({ children }) => {
       setMessages(prev => {
         const list = ensureEntityArray(prev, 'messages');
         const idx = list.findIndex(m => m.id === msgId);
-        if (idx !== -1) return list.map(m => m.id === msgId ? { ...m, status: 'sending' } : m);
+        if (idx !== -1) return list.map(m => m.id === msgId ? { ...m, status: initialStatus, uploadError: null } : m);
         return [...list, optimisticMsg];
       });
 
-      // Save media to IndexedDB in background (non-blocking)
+      // Save media to IndexedDB in background (non-blocking) for offline/retry fallback
       if (fileData && !fileData.startsWith('blob:')) {
         saveMedia(msgId, fileData).catch(() => { });
       }
 
-      // ── Upload file to backend if it's media ──────────────────────────
+      // ── Upload file to backend persistent storage if it's media ───────
       let serverFileUrl = null;
+      let uploadedMeta = {};
       if ((rawBlob || fileData) && type !== 'text') {
         try {
           let blob = rawBlob;
@@ -2558,20 +2610,43 @@ export const AppProvider = ({ children }) => {
             const fetchRes = await fetch(fileData);
             blob = await fetchRes.blob();
           }
-          const mime = blob.type || '';
-          const ext = mime.includes('mp4') || mime.includes('m4a') ? 'm4a'
-            : mime.includes('ogg') ? 'ogg'
-              : mime.includes('webm') ? 'webm'
-                : mime.includes('mpeg') ? 'mp3'
-                  : 'webm';
-          const uploadName = fileName || `voice_${msgId}.${ext}`;
+          const mime = (blob.type || '').toLowerCase();
+          let ext = 'bin';
+          if (type === 'video') {
+            ext = mime.includes('webm') ? 'webm' : mime.includes('quicktime') ? 'mov' : 'mp4';
+          } else if (type === 'image') {
+            ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : mime.includes('gif') ? 'gif' : 'jpg';
+          } else {
+            ext = mime.includes('mp4') || mime.includes('m4a') ? 'm4a'
+              : mime.includes('ogg') ? 'ogg'
+                : mime.includes('webm') ? 'webm'
+                  : mime.includes('mpeg') ? 'mp3'
+                    : 'webm';
+          }
+          const uploadName = fileName || `${type}_${msgId}.${ext}`;
           const form = new FormData();
           form.append('file', blob, uploadName);
-          const uploadResult = await api.uploadMessageFile(form);
+          const uploadResult = await api.uploadMessageFile(form, onProgress);
           serverFileUrl = uploadResult?.fileUrl || null;
+          if (!serverFileUrl) throw new Error('Server did not return a media URL');
+          uploadedMeta = {
+            fileName: uploadResult.fileName || uploadName,
+            fileSize: uploadResult.fileSize || blob.size || null,
+            mimeType: uploadResult.mimeType || mime || null
+          };
+          // Persist fileUrl on the optimistic message immediately before POST /api/messages
+          setMessages(prev => prev.map(m => m.id === msgId ? {
+            ...m,
+            fileUrl: serverFileUrl,
+            fileName: uploadedMeta.fileName || m.fileName,
+            fileSize: uploadedMeta.fileSize || m.fileSize,
+            mimeType: uploadedMeta.mimeType || m.mimeType,
+            status: 'sending'
+          } : m));
         } catch (uploadErr) {
           console.warn('[sendMessage] File upload failed:', uploadErr);
-          setMessages(prev => prev.map(m => m.id === msgId ? { ...m, status: 'failed' } : m));
+          setMessages(prev => prev.map(m => m.id === msgId ? { ...m, status: 'failed', uploadError: uploadErr?.message || 'Upload failed' } : m));
+          addNotification(uploadErr?.message || 'Media upload failed. Tap Retry to try again.', 'danger');
           return false;
         }
       }
@@ -2594,10 +2669,12 @@ export const AppProvider = ({ children }) => {
       const payload = {
         id: msgId,
         recipientId: String(recipientId),
-        text: fileData ? (fileName || type) : (text?.trim() || ''),
+        text: fileData ? (uploadedMeta.fileName || fileName || type) : (text?.trim() || ''),
         type,
-        fileName: fileName || null,
+        fileName: uploadedMeta.fileName || fileName || null,
         fileUrl: serverFileUrl,
+        fileSize: uploadedMeta.fileSize || rawBlob?.size || null,
+        mimeType: uploadedMeta.mimeType || rawBlob?.type || null,
         thumbnail: type === 'video' ? (thumbnail || null) : null,
         replyToId: replyToId || null,
         metadata: cleanMetadata || null,
@@ -2677,8 +2754,9 @@ export const AppProvider = ({ children }) => {
           ...serverMsg,
           senderId: String(serverMsg.senderId || m.senderId),
           recipientId: String(serverMsg.recipientId || m.recipientId),
-          fileData: (resolvedUrl && fileData?.startsWith('blob:')) ? null : fileData,
+          fileData: resolvedUrl ? null : fileData,
           fileUrl: resolvedUrl || m.fileUrl,
+          uploadError: null,
           waveform: serverMsg.waveform?.length ? serverMsg.waveform : (m.waveform || []),
           duration: serverMsg.duration || m.duration || null,
           status: (m.status === 'delivered' || m.status === 'read' || m.status === 'seen')

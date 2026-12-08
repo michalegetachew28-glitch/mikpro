@@ -288,17 +288,40 @@ export const api = {
   updateMessageStatus: (id, status) => request('PATCH', `/messages/${id}/status`, { status }, { silent: true }),
   markMessagesRead: (contactId) => request('PATCH', `/messages/mark-read/${contactId}`, null, { silent: true }),
   deleteMessage: (id) => request('DELETE', `/messages/${id}`, null, { silent: true }),
-  uploadMessageFile: (formData) => {
-    // Raw fetch — bypasses the JSON wrapper so we can send multipart/form-data
-    const token = localStorage.getItem('garage_token');
-    return fetch(`${API_BASE}/messages/upload`, {
-      method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      body: formData
-    }).then(async r => {
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || 'Upload failed');
-      return data;
+  uploadMessageFile: (formData, onProgress) => {
+    // XHR upload so we can report real upload progress for images, videos, and voice notes
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API_BASE}/messages/upload`);
+      const token = localStorage.getItem('garage_token');
+      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+
+      if (xhr.upload && typeof onProgress === 'function') {
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable && e.total > 0) {
+            onProgress(Math.round((e.loaded / e.total) * 100));
+          }
+        };
+      }
+
+      xhr.onload = () => {
+        let data = {};
+        try {
+          data = JSON.parse(xhr.responseText || '{}');
+        } catch {
+          // ignore non-JSON response
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(data);
+        } else {
+          reject(new Error(data.error || `Upload failed (${xhr.status})`));
+        }
+      };
+
+      xhr.onerror = () => reject(new Error('Network error during file upload'));
+      xhr.ontimeout = () => reject(new Error('Upload timed out'));
+      xhr.timeout = 120000;
+      xhr.send(formData);
     });
   }
 };

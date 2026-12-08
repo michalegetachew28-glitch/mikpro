@@ -22,27 +22,80 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 
-// ── File Upload Setup (local storage, served as static) ──────────────────────
-const uploadDir = path.join(__dirname, '..', 'uploads', 'messages');
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
+// ── File Upload Setup (persistent PostgreSQL storage via MessageMedia) ──────
+const MIME_BY_EXT = {
+  '.webm': 'audio/webm',
+  '.ogg': 'audio/ogg',
+  '.opus': 'audio/ogg',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.avi': 'video/x-msvideo',
+  '.mkv': 'video/x-matroska',
+  '.3gp': 'video/3gpp',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.bmp': 'image/bmp',
+  '.svg': 'image/svg+xml',
+  '.heic': 'image/heic',
+  '.heif': 'image/heif',
+  '.pdf': 'application/pdf',
+  '.txt': 'text/plain',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+};
+
+function resolveMimeType(rawMime, originalName) {
+  const baseMime = String(rawMime || '').split(';')[0].trim().toLowerCase();
+  const ext = path.extname(originalName || '').toLowerCase();
+  if (baseMime && baseMime !== 'application/octet-stream') {
+    if (ext === '.webm' && baseMime.startsWith('video/')) return 'video/webm';
+    return baseMime;
+  }
+  return MIME_BY_EXT[ext] || 'application/octet-stream';
 }
 
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, uploadDir),
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    const unique = `${Date.now()}_${Math.random().toString(36).substr(2, 8)}${ext}`;
-    cb(null, unique);
-  }
-});
+const mediaCacheDir = path.join(__dirname, '..', 'uploads', 'messages');
+if (!fs.existsSync(mediaCacheDir)) {
+  fs.mkdirSync(mediaCacheDir, { recursive: true });
+}
+const CHUNK_SIZE = 512 * 1024; // 512 KB chunks for fast, reliable PostgreSQL persistence
+const activeMediaWrites = new Map(); // mediaId -> Promise (in-flight chunk persistence)
+
+async function persistChunksInBackground(mediaId, buffer) {
+  const totalChunks = Math.ceil(buffer.length / CHUNK_SIZE);
+  const CONCURRENCY = 3;
+  let nextIdx = 0;
+
+  const worker = async () => {
+    while (nextIdx < totalChunks) {
+      const idx = nextIdx++;
+      const start = idx * CHUNK_SIZE;
+      const end = Math.min(start + CHUNK_SIZE, buffer.length);
+      await prisma.messageMediaChunk.upsert({
+        where: { mediaId_chunkIndex: { mediaId, chunkIndex: idx } },
+        create: { mediaId, chunkIndex: idx, data: buffer.subarray(start, end) },
+        update: { data: buffer.subarray(start, end) }
+      });
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, totalChunks) }, worker));
+}
 
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 50 * 1024 * 1024 }, // 50 MB
   fileFilter: (req, file, cb) => {
-    const allowedMime = /audio|video|image|pdf|msword|officedocument|text\/plain|octet-stream/;
-    const allowedExt = /\.(webm|ogg|mp3|wav|m4a|mp4|mov|avi|jpg|jpeg|png|gif|webp|pdf|doc|docx|txt)$/i;
+    const allowedMime = /^(audio|video|image)\/|pdf|msword|officedocument|text\/plain|octet-stream/i;
+    const allowedExt = /\.(webm|ogg|opus|mp3|wav|m4a|aac|mp4|m4v|mov|avi|mkv|3gp|jpg|jpeg|png|gif|webp|bmp|svg|heic|heif|pdf|doc|docx|txt)$/i;
     if (allowedMime.test(file.mimetype || '') || allowedExt.test(file.originalname || '')) {
       return cb(null, true);
     }
@@ -93,12 +146,12 @@ router.get('/conversations', authenticate, async (req, res) => {
     const sent = await prisma.message.findMany({
       where: { senderId: userId, isDeleted: false },
       orderBy: { createdAt: 'desc' },
-      select: { id: true, senderId: true, recipientId: true, text: true, type: true, status: true, createdAt: true }
+      select: { id: true, senderId: true, recipientId: true, text: true, type: true, fileName: true, fileUrl: true, status: true, createdAt: true }
     });
     const received = await prisma.message.findMany({
       where: { recipientId: userId, isDeleted: false },
       orderBy: { createdAt: 'desc' },
-      select: { id: true, senderId: true, recipientId: true, text: true, type: true, status: true, createdAt: true }
+      select: { id: true, senderId: true, recipientId: true, text: true, type: true, fileName: true, fileUrl: true, status: true, createdAt: true }
     });
 
     // Build conversation map: contactId → last message
@@ -130,6 +183,129 @@ router.get('/conversations', authenticate, async (req, res) => {
   } catch (err) {
     console.error('[Messages] GET /conversations error:', err);
     res.status(err.status || 500).json({ error: err.message || 'Server error' });
+  }
+});
+
+// ── GET /api/messages/media/:id ──────────────────────────────────────────────
+// Serves media from fast disk cache when present, falling back to persistent PostgreSQL
+// (MessageMedia / MessageMediaChunk) and re-caching, with HTTP Range (206) streaming.
+router.get('/media/:id', async (req, res) => {
+  try {
+    const mediaId = req.params.id;
+    const media = await prisma.messageMedia.findUnique({
+      where: { id: mediaId },
+      select: { id: true, fileName: true, mimeType: true, fileSize: true, chunkCount: true }
+    });
+    if (!media) {
+      return res.status(404).json({ error: 'Media not found' });
+    }
+
+    const contentType = resolveMimeType(media.mimeType, media.fileName);
+    const safeName = (media.fileName || 'media').replace(/["\r\n]/g, '_');
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+
+    const cachePath = path.join(mediaCacheDir, mediaId);
+    let hasCache = false;
+    let total = media.fileSize;
+    try {
+      const stat = await fs.promises.stat(cachePath);
+      if (stat.isFile() && stat.size > 0) {
+        hasCache = true;
+        total = stat.size;
+      }
+    } catch {
+      hasCache = false;
+    }
+
+    // Fast path: stream directly from disk cache without loading into RAM or hitting DB bytes
+    if (hasCache) {
+      const range = req.headers.range;
+      if (range) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+        if (!match) {
+          res.setHeader('Content-Range', `bytes */${total}`);
+          return res.status(416).end();
+        }
+        const start = match[1] ? parseInt(match[1], 10) : 0;
+        const end = match[2] ? Math.min(parseInt(match[2], 10), total - 1) : total - 1;
+        if (isNaN(start) || isNaN(end) || start < 0 || start >= total || end < start) {
+          res.setHeader('Content-Range', `bytes */${total}`);
+          return res.status(416).end();
+        }
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+        res.setHeader('Content-Length', end - start + 1);
+        return fs.createReadStream(cachePath, { start, end }).pipe(res);
+      }
+
+      res.status(200);
+      res.setHeader('Content-Length', total);
+      return fs.createReadStream(cachePath).pipe(res);
+    }
+
+    // Persistent DB fallback (after server restart / across instances): wait if write in flight
+    if (activeMediaWrites.has(mediaId)) {
+      await activeMediaWrites.get(mediaId).catch(() => {});
+    }
+
+    let buffer;
+    if (media.chunkCount > 0) {
+      const chunks = await prisma.messageMediaChunk.findMany({
+        where: { mediaId },
+        orderBy: { chunkIndex: 'asc' },
+        select: { data: true }
+      });
+      if (!chunks.length) {
+        return res.status(404).json({ error: 'Media chunks not found' });
+      }
+      buffer = Buffer.concat(chunks.map(c => (Buffer.isBuffer(c.data) ? c.data : Buffer.from(c.data))));
+    } else {
+      const fullMedia = await prisma.messageMedia.findUnique({
+        where: { id: mediaId },
+        select: { data: true }
+      });
+      if (!fullMedia?.data) {
+        return res.status(404).json({ error: 'Media data not found' });
+      }
+      buffer = Buffer.isBuffer(fullMedia.data) ? fullMedia.data : Buffer.from(fullMedia.data);
+    }
+
+    // Re-populate local disk cache asynchronously for subsequent range requests
+    fs.promises.writeFile(cachePath, buffer).catch(() => {});
+
+    total = buffer.length;
+    const range = req.headers.range;
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      if (!match) {
+        res.setHeader('Content-Range', `bytes */${total}`);
+        return res.status(416).end();
+      }
+      const start = match[1] ? parseInt(match[1], 10) : 0;
+      const end = match[2] ? Math.min(parseInt(match[2], 10), total - 1) : total - 1;
+
+      if (isNaN(start) || isNaN(end) || start < 0 || start >= total || end < start) {
+        res.setHeader('Content-Range', `bytes */${total}`);
+        return res.status(416).end();
+      }
+
+      const chunkSize = end - start + 1;
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+      res.setHeader('Content-Length', chunkSize);
+      return res.end(buffer.subarray(start, end + 1));
+    }
+
+    res.status(200);
+    res.setHeader('Content-Length', total);
+    return res.end(buffer);
+  } catch (err) {
+    console.error('[Messages] GET /media/:id error:', err);
+    res.status(500).json({ error: 'Failed to retrieve media' });
   }
 });
 
@@ -233,6 +409,9 @@ router.post('/', authenticate, async (req, res) => {
     if (!recipientId) return res.status(400).json({ error: 'recipientId is required' });
     if (type === 'text' && (!text || !text.trim())) {
       return res.status(400).json({ error: 'Message text is required' });
+    }
+    if (fileUrl && String(fileUrl).startsWith('blob:')) {
+      return res.status(400).json({ error: 'Temporary blob URLs cannot be saved' });
     }
 
     await authorizeConversation(req.user, recipientId);
@@ -414,23 +593,67 @@ router.delete('/:id', authenticate, async (req, res) => {
 });
 
 // ── POST /api/messages/upload ────────────────────────────────────────────────
-// Upload an audio/image/video file and get back a persistent URL.
-router.post('/upload', authenticate, upload.single('file'), async (req, res) => {
+// Upload an audio/image/video/document file to persistent PostgreSQL storage.
+router.post('/upload', authenticate, (req, res, next) => {
+  upload.single('file')(req, res, (err) => {
+    if (err) {
+      const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+      const message = err.code === 'LIMIT_FILE_SIZE'
+        ? 'File exceeds the 50 MB size limit'
+        : (err.message || 'Invalid file upload');
+      return res.status(status).json({ error: message });
+    }
+    next();
+  });
+}, async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
 
-    // Build a URL the frontend can reference.
-    // The backend serves /uploads as static (registered in index.js).
-    const fileUrl = `/uploads/messages/${req.file.filename}`;
+    const mimeType = resolveMimeType(req.file.mimetype, req.file.originalname);
+    const fileName = req.file.originalname || 'attachment';
+    const isLarge = req.file.size > CHUNK_SIZE;
+    const chunkCount = isLarge ? Math.ceil(req.file.size / CHUNK_SIZE) : 0;
+
+    const media = await prisma.messageMedia.create({
+      data: {
+        uploaderId: String(req.user.id),
+        fileName,
+        mimeType,
+        fileSize: req.file.size,
+        chunkCount,
+        data: isLarge ? Buffer.alloc(0) : req.file.buffer
+      },
+      select: {
+        id: true,
+        fileName: true,
+        mimeType: true,
+        fileSize: true
+      }
+    });
+
+    // Write immediately to local fast cache so upload returns without waiting for remote DB chunks
+    const cachePath = path.join(mediaCacheDir, media.id);
+    await fs.promises.writeFile(cachePath, req.file.buffer);
+
+    if (isLarge) {
+      const bufferCopy = req.file.buffer;
+      const writePromise = persistChunksInBackground(media.id, bufferCopy)
+        .catch(err => console.error(`[Messages] Background chunk persist failed for ${media.id}:`, err))
+        .finally(() => activeMediaWrites.delete(media.id));
+      activeMediaWrites.set(media.id, writePromise);
+    }
+
+    const fileUrl = `/api/messages/media/${media.id}`;
     res.json({
+      mediaId: media.id,
       fileUrl,
-      fileName: req.file.originalname,
-      fileSize: req.file.size,
-      mimeType: req.file.mimetype
+      fileName: media.fileName,
+      fileSize: media.fileSize,
+      mimeType: media.mimeType
     });
   } catch (err) {
     console.error('[Messages] POST /upload error:', err);
-    res.status(500).json({ error: err.message || 'Upload failed' });
+    res.status(err.status || 500).json({ error: err.message || 'Upload failed' });
   }
 });
 

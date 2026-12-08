@@ -685,3 +685,28 @@ model MessageReadReceipt {
 
   @@unique([messageId, userId])
 }
+
+model MessageMedia {
+  id         String              @id @default(cuid())
+  uploaderId String?
+  fileName   String
+  mimeType   String
+  fileSize   Int
+  data       Bytes
+  chunkCount Int                 @default(0)
+  chunks     MessageMediaChunk[]
+  createdAt  DateTime            @default(now())
+
+  @@index([createdAt])
+}
+
+model MessageMediaChunk {
+  id         String       @id @default(cuid())
+  mediaId    String
+  media      MessageMedia @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+  chunkIndex Int
+  data       Bytes
+
+  @@unique([mediaId, chunkIndex])
+  @@index([mediaId])
+}

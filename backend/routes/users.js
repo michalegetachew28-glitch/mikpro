@@ -12,14 +12,37 @@ const prisma = require('../db');
  */
 router.get('/garage-contacts', authenticate, async (req, res) => {
   try {
-    const { garageId } = req.user;
+    const isCoder = req.user.role === 'coder';
+    let whereClause;
+
+    if (isCoder) {
+      whereClause = {
+        status: { notIn: ['deleted', 'suspended'] },
+        id: { not: req.user.id }
+      };
+    } else {
+      const currentUser = await prisma.user.findUnique({
+        where: { id: String(req.user.id) },
+        select: { id: true, garageId: true, ownerId: true }
+      });
+
+      const scopeFilters = [];
+      if (currentUser?.garageId) scopeFilters.push({ garageId: currentUser.garageId });
+      if (currentUser?.ownerId) {
+        scopeFilters.push({ ownerId: currentUser.ownerId });
+        scopeFilters.push({ id: currentUser.ownerId });
+      }
+
+      whereClause = {
+        ...(scopeFilters.length > 0 ? { OR: scopeFilters } : { garageId: req.user.garageId }),
+        status: { notIn: ['deleted', 'suspended'] },
+        id: { not: req.user.id },
+        role: { not: 'coder' }
+      };
+    }
 
     const users = await prisma.user.findMany({
-      where: {
-        garageId,
-        status: { not: 'deleted' },
-        id: { not: req.user.id }
-      },
+      where: whereClause,
       select: {
         id: true,
         name: true,
@@ -28,7 +51,8 @@ router.get('/garage-contacts', authenticate, async (req, res) => {
         role: true,
         status: true,
         address: true,
-        garageId: true
+        garageId: true,
+        ownerId: true
       }
     });
 

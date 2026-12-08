@@ -24,23 +24,54 @@ const roleColor = (role) => {
 
 const generateVideoThumbnail = (file) => {
   return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
     const video = document.createElement('video');
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
+    let settled = false;
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      URL.revokeObjectURL(objectUrl);
+      resolve(result);
+    };
+
+    const timeoutId = setTimeout(() => finish(null), 3500);
+
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
 
     video.onloadeddata = () => {
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      video.currentTime = 1; // get frame at 1s
+      canvas.width = video.videoWidth || 320;
+      canvas.height = video.videoHeight || 180;
+      const targetTime = (Number.isFinite(video.duration) && video.duration > 0)
+        ? Math.min(1, video.duration / 2)
+        : 0;
+      try {
+        video.currentTime = targetTime;
+      } catch {
+        finish(null);
+      }
     };
 
     video.onseeked = () => {
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL('image/jpeg', 0.7));
+      try {
+        if (context && canvas.width > 0 && canvas.height > 0) {
+          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+          finish(canvas.toDataURL('image/jpeg', 0.7));
+          return;
+        }
+      } catch {
+        // ignore canvas taint/error
+      }
+      finish(null);
     };
 
-    video.onerror = () => resolve(null);
-    video.src = URL.createObjectURL(file);
+    video.onerror = () => finish(null);
+    video.src = objectUrl;
   });
 };
 
@@ -53,13 +84,20 @@ const getMediaHost = () => {
 
 const resolveMediaUrl = (msg) => {
   if (!msg) return '';
-  if (msg.fileData) return msg.fileData;
-  if (msg.fileUrl) {
-    if (msg.fileUrl.startsWith('http') || msg.fileUrl.startsWith('blob:') || msg.fileUrl.startsWith('data:')) return msg.fileUrl;
+  // Prefer persistent server URL over transient local fileData/blob URLs
+  if (msg.fileUrl && !msg.fileUrl.startsWith('blob:')) {
+    if (msg.fileUrl.startsWith('http') || msg.fileUrl.startsWith('data:')) return msg.fileUrl;
     const apiHost = getMediaHost();
     return `${apiHost}${msg.fileUrl.startsWith('/') ? '' : '/'}${msg.fileUrl}`;
   }
-  if (msg.text && (msg.text.startsWith('data:') || msg.text.startsWith('blob:') || msg.text.startsWith('http') || msg.text.startsWith('/'))) {
+  if (msg.fileData) {
+    // Only use blob: URLs while actively uploading/sending in the current tab
+    if (msg.fileData.startsWith('blob:') && msg.status !== 'uploading' && msg.status !== 'sending' && msg.status !== 'failed') {
+      return '';
+    }
+    return msg.fileData;
+  }
+  if (msg.text && (msg.text.startsWith('data:') || msg.text.startsWith('http') || msg.text.startsWith('/'))) {
     if (msg.text.startsWith('/')) {
       const apiHost = getMediaHost();
       return `${apiHost}${msg.text}`;
@@ -73,12 +111,14 @@ const resolveMediaUrl = (msg) => {
 let activeVoiceAudio = null;
 
 // ── Voice Message Bubble ──────────────────────────────────────────────────
-const VoiceMessageBubble = ({ msg, isOwn }) => {
+const VoiceMessageBubble = ({ msg, isOwn, onRetryUpload, onReloadMessages }) => {
   const audioRef = useRef(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [audioDuration, setAudioDuration] = useState(msg.duration || 0);
   const [loadError, setLoadError] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
   const waveform = useMemo(() => (Array.isArray(msg.waveform) && msg.waveform.length > 0) ? msg.waveform : Array.from({ length: 40 }, () => Math.floor(Math.random() * 15 + 5)), [msg.waveform]);
 
   useEffect(() => {
@@ -86,6 +126,13 @@ const VoiceMessageBubble = ({ msg, isOwn }) => {
       setAudioDuration(msg.duration);
     }
   }, [msg.duration]);
+
+  const audioSource = useMemo(() => resolveMediaUrl(msg), [msg.fileData, msg.fileUrl, msg.text, msg.status]);
+
+  useEffect(() => {
+    setLoadError(false);
+    setIsBuffering(false);
+  }, [audioSource]);
 
   const togglePlay = (e) => {
     e?.stopPropagation();
@@ -99,11 +146,31 @@ const VoiceMessageBubble = ({ msg, isOwn }) => {
       }
       activeVoiceAudio = audio;
       setLoadError(false);
+      if (audio.readyState < 2) setIsBuffering(true);
       audio.play().catch(err => {
         console.warn("Audio play blocked", err);
         setIsPlaying(false);
+        setIsBuffering(false);
+        setLoadError(true);
       });
     }
+  };
+
+  const retryLoad = (e) => {
+    e?.stopPropagation();
+    setLoadError(false);
+    setIsBuffering(true);
+    setRetryKey(k => k + 1);
+    if (!audioSource && onReloadMessages) {
+      onReloadMessages();
+    }
+    setTimeout(() => {
+      if (audioRef.current) {
+        audioRef.current.load();
+      } else {
+        setIsBuffering(false);
+      }
+    }, 50);
   };
 
   const onTimeUpdate = () => {
@@ -117,6 +184,8 @@ const VoiceMessageBubble = ({ msg, isOwn }) => {
   };
 
   const onLoadedMetadata = () => {
+    setIsBuffering(false);
+    setLoadError(false);
     if (audioRef.current) {
       const d = audioRef.current.duration;
       if (Number.isFinite(d) && d > 0 && !msg.duration) {
@@ -127,6 +196,7 @@ const VoiceMessageBubble = ({ msg, isOwn }) => {
 
   const onEnded = () => {
     setIsPlaying(false);
+    setIsBuffering(false);
     setCurrentTime(0);
     if (activeVoiceAudio === audioRef.current) activeVoiceAudio = null;
   };
@@ -146,23 +216,41 @@ const VoiceMessageBubble = ({ msg, isOwn }) => {
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
-  const audioSource = useMemo(() => resolveMediaUrl(msg), [msg.fileData, msg.fileUrl, msg.text]);
+  const isUploading = msg.status === 'uploading' || msg.status === 'sending';
+  const isUploadFailed = msg.status === 'failed';
 
   return (
     <div className={`voice-bubble ${isOwn ? 'own' : ''}`}>
       <audio
+        key={`${retryKey}:${audioSource}`}
         ref={audioRef}
         src={audioSource || undefined}
+        onLoadStart={() => { if (audioSource) setIsBuffering(true); }}
+        onCanPlay={() => { setIsBuffering(false); setLoadError(false); }}
+        onWaiting={() => setIsBuffering(true)}
+        onPlaying={() => { setIsBuffering(false); setIsPlaying(true); }}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
         onTimeUpdate={onTimeUpdate}
         onLoadedMetadata={onLoadedMetadata}
         onEnded={onEnded}
-        onError={() => { setIsPlaying(false); setLoadError(true); }}
+        onError={() => { setIsPlaying(false); setIsBuffering(false); if (audioSource) setLoadError(true); }}
         preload="metadata"
       />
-      <button className="voice-play-btn" onClick={togglePlay} type="button" disabled={!audioSource}>
-        {isPlaying ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" style={{ marginLeft: '2px' }} />}
+      <button
+        className="voice-play-btn"
+        onClick={isUploadFailed && onRetryUpload ? () => onRetryUpload(msg.id) : (loadError ? retryLoad : togglePlay)}
+        type="button"
+        disabled={!audioSource && !isUploadFailed}
+        title={isUploadFailed ? 'Retry upload' : loadError ? 'Retry loading audio' : isPlaying ? 'Pause' : 'Play'}
+      >
+        {isUploading || isBuffering ? (
+          <Clock size={18} className="spin" />
+        ) : isPlaying ? (
+          <Pause size={20} fill="currentColor" />
+        ) : (
+          <Play size={20} fill="currentColor" style={{ marginLeft: '2px' }} />
+        )}
       </button>
 
       <div className="voice-content">
@@ -182,10 +270,268 @@ const VoiceMessageBubble = ({ msg, isOwn }) => {
         </div>
         <div className="voice-info">
           <span className="voice-duration">
-            {loadError ? 'Audio unavailable' : (isPlaying ? formatSeconds(currentTime) : formatSeconds(audioDuration))}
+            {isUploadFailed ? (
+              <span style={{ color: '#ef4444' }}>Upload failed · Tap play to retry</span>
+            ) : isUploading ? (
+              'Uploading...'
+            ) : loadError ? (
+              <span style={{ color: '#ef4444', cursor: 'pointer' }} onClick={retryLoad}>
+                Audio unavailable · Retry
+              </span>
+            ) : isPlaying ? (
+              formatSeconds(currentTime)
+            ) : (
+              formatSeconds(audioDuration)
+            )}
           </span>
         </div>
       </div>
+    </div>
+  );
+};
+
+// ── Image Message Bubble ──────────────────────────────────────────────────
+const ImageMessageBubble = ({ msg, uploadProgress, onOpenFullscreen, onRetryUpload, onImageLoad, onReloadMessages }) => {
+  const imgRef = useRef(null);
+  const imageUrl = useMemo(() => resolveMediaUrl(msg), [msg.fileData, msg.fileUrl, msg.text, msg.status]);
+  const [imgLoading, setImgLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
+
+  useEffect(() => {
+    setLoadError(false);
+    if (!imageUrl) {
+      setImgLoading(false);
+      return;
+    }
+    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+      setImgLoading(false);
+      return;
+    }
+    // Only show loading indicator if image takes >250ms, and never spin forever
+    const showTimer = setTimeout(() => {
+      if (imgRef.current && (!imgRef.current.complete || imgRef.current.naturalWidth === 0)) {
+        setImgLoading(true);
+      }
+    }, 250);
+    const maxTimer = setTimeout(() => setImgLoading(false), 12000);
+    return () => {
+      clearTimeout(showTimer);
+      clearTimeout(maxTimer);
+    };
+  }, [imageUrl, retryKey]);
+
+  const handleRetry = (e) => {
+    e.stopPropagation();
+    setLoadError(false);
+    setImgLoading(true);
+    setRetryKey(k => k + 1);
+    if (!imageUrl && onReloadMessages) onReloadMessages();
+  };
+
+  const isUploading = msg.status === 'uploading' || msg.status === 'processing' || msg.status === 'sending';
+
+  return (
+    <div className="msg-media image-container no-hover-effect" style={{ position: 'relative', minWidth: '160px', minHeight: '100px' }}>
+      {!loadError && imageUrl ? (
+        <img
+          ref={imgRef}
+          key={retryKey}
+          src={imageUrl}
+          alt={msg.fileName || 'Image'}
+          onClick={() => onOpenFullscreen({ type: 'image', url: imageUrl, name: msg.fileName })}
+          onLoad={() => {
+            setImgLoading(false);
+            setLoadError(false);
+            if (onImageLoad) onImageLoad();
+          }}
+          onError={() => {
+            setImgLoading(false);
+            setLoadError(true);
+          }}
+          style={{
+            opacity: isUploading ? 0.6 : 1,
+            cursor: 'pointer'
+          }}
+        />
+      ) : (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '6px',
+            padding: '20px 16px',
+            background: 'rgba(0,0,0,0.2)',
+            borderRadius: '10px',
+            color: '#94a3b8',
+            fontSize: '0.82rem'
+          }}
+        >
+          <ImageIcon size={24} />
+          <span>Image unavailable</span>
+          <button type="button" className="retry-btn small" onClick={handleRetry}>
+            Retry
+          </button>
+        </div>
+      )}
+
+      {imgLoading && !loadError && !isUploading && msg.status !== 'failed' && (
+        <div className="media-upload-overlay" style={{ background: 'rgba(15, 23, 42, 0.45)', pointerEvents: 'none' }}>
+          <div className="upload-spinner" />
+          <span className="status-label">Loading image...</span>
+        </div>
+      )}
+
+      {msg.text && msg.fileName && msg.text !== msg.fileName && msg.text !== 'image' && !msg.text.startsWith('data:') && !msg.text.startsWith('blob:') && (
+        <div className="msg-caption">{msg.text}</div>
+      )}
+
+      {isUploading && (
+        <div className="media-upload-overlay">
+          <div className="upload-spinner" />
+          <span className="status-label">
+            {msg.status === 'uploading' ? `Uploading ${uploadProgress || 0}%` : 'Sending...'}
+          </span>
+        </div>
+      )}
+
+      {msg.status === 'failed' && (
+        <div className="media-upload-overlay failed">
+          <X size={20} color="#ef4444" />
+          <span>Upload failed</span>
+          <button type="button" className="retry-btn" onClick={() => onRetryUpload(msg.id)}>Retry</button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ── Video Message Bubble ──────────────────────────────────────────────────
+const VideoMessageBubble = ({ msg, uploadProgress, onRetryUpload, onReloadMessages }) => {
+  const videoRef = useRef(null);
+  const videoUrl = useMemo(() => resolveMediaUrl(msg), [msg.fileData, msg.fileUrl, msg.text, msg.status]);
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
+
+  useEffect(() => {
+    setLoadError(false);
+    setIsBuffering(false);
+  }, [videoUrl]);
+
+  const handleRetryLoad = (e) => {
+    e.stopPropagation();
+    setLoadError(false);
+    setIsBuffering(true);
+    setRetryKey(k => k + 1);
+    if (!videoUrl && onReloadMessages) {
+      onReloadMessages();
+    }
+    setTimeout(() => {
+      if (videoRef.current) videoRef.current.load();
+      else setIsBuffering(false);
+    }, 50);
+  };
+
+  const isUploading = msg.status === 'uploading' || msg.status === 'processing' || msg.status === 'sending';
+  const isUploadFailed = msg.status === 'failed';
+
+  return (
+    <div className="msg-media video-container" style={{ position: 'relative' }}>
+      {isUploadFailed ? (
+        <div
+          style={{
+            width: '100%',
+            minWidth: '200px',
+            height: '150px',
+            borderRadius: '10px',
+            background: msg.thumbnail ? `url(${msg.thumbnail}) center/cover no-repeat` : 'rgba(15, 23, 42, 0.7)'
+          }}
+        />
+      ) : !loadError && videoUrl ? (
+        <video
+          key={retryKey}
+          ref={videoRef}
+          src={videoUrl}
+          controls
+          playsInline
+          preload="metadata"
+          poster={msg.thumbnail || undefined}
+          onLoadStart={() => { if (!isUploading) setIsBuffering(true); }}
+          onLoadedData={() => { setIsBuffering(false); setLoadError(false); }}
+          onCanPlay={() => { setIsBuffering(false); setLoadError(false); }}
+          onWaiting={() => { if (!isUploading) setIsBuffering(true); }}
+          onPlaying={() => setIsBuffering(false)}
+          onError={() => {
+            setIsBuffering(false);
+            if (!isUploading && !isUploadFailed) setLoadError(true);
+          }}
+          style={{ opacity: isUploading ? 0.35 : 1, width: '100%', maxHeight: '320px', borderRadius: '10px', background: '#000' }}
+        >
+          Your browser does not support video playback.
+        </video>
+      ) : (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '8px',
+            padding: '24px 16px',
+            background: 'rgba(0,0,0,0.3)',
+            borderRadius: '10px',
+            color: '#cbd5e1',
+            fontSize: '0.85rem',
+            minWidth: '200px'
+          }}
+        >
+          <Video size={26} />
+          <span>Video could not be loaded</span>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <button type="button" className="retry-btn small" onClick={handleRetryLoad}>
+              Retry
+            </button>
+            {videoUrl && (
+              <a
+                href={videoUrl}
+                download={msg.fileName || 'video.mp4'}
+                className="retry-btn small"
+                onClick={e => e.stopPropagation()}
+                style={{ textDecoration: 'none' }}
+              >
+                Download
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+
+      {isBuffering && !isUploading && !loadError && (
+        <div className="media-upload-overlay" style={{ pointerEvents: 'none', background: 'rgba(15, 23, 42, 0.35)' }}>
+          <div className="upload-spinner" />
+          <span className="status-label">Loading video...</span>
+        </div>
+      )}
+
+      {isUploading && (
+        <div className="media-upload-overlay">
+          <div className="upload-spinner" />
+          <span className="status-label">
+            {msg.status === 'uploading' ? `Uploading ${uploadProgress || 0}%` : 'Sending...'}
+          </span>
+        </div>
+      )}
+
+      {msg.status === 'failed' && (
+        <div className="media-upload-overlay failed">
+          <X size={20} color="#ef4444" />
+          <span>Upload failed</span>
+          <button type="button" className="retry-btn" onClick={() => onRetryUpload(msg.id)}>Retry</button>
+        </div>
+      )}
     </div>
   );
 };
@@ -1092,11 +1438,23 @@ const Messaging = () => {
 
   const startRecording = async () => {
     if (isRecording) return;
+    setMediaError(null);
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      alert("Voice recording is not supported in this browser.");
+      setMediaError("Voice recording is not supported in this browser.");
       return;
     }
     try {
+      if (navigator.permissions?.query) {
+        try {
+          const perm = await navigator.permissions.query({ name: 'microphone' });
+          if (perm.state === 'denied') {
+            setMediaError("Microphone permission is blocked. Please allow microphone access in your browser settings.");
+            return;
+          }
+        } catch {
+          // Some browsers (Safari/Firefox) don't support querying 'microphone'
+        }
+      }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const candidates = [
         'audio/webm;codecs=opus',
@@ -1200,7 +1558,18 @@ const Messaging = () => {
 
     } catch (err) {
       console.error("Mic access denied", err);
-      alert("Microphone access denied. Please check your browser permissions.");
+      const name = err?.name || '';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        setMediaError("Microphone access denied. Please allow microphone permissions in your browser.");
+      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        setMediaError("No microphone found. Please connect a microphone and try again.");
+      } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+        setMediaError("Microphone is currently in use by another app.");
+      } else if (name === 'SecurityError') {
+        setMediaError("Microphone requires a secure HTTPS connection.");
+      } else {
+        setMediaError("Could not access microphone. Please check your device permissions.");
+      }
     }
   };
 
@@ -1271,13 +1640,14 @@ const Messaging = () => {
     if (!preview || !activeChatContact) return;
 
     if (preview.blob.size < 100) {
-      alert("Recording was too short or silent. Please try again.");
+      setMediaError("Recording was too short or silent. Please try again.");
       if (!previewOverride) setVoicePreview(null);
       return;
     }
 
     const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
     setIsUploading(true);
+    setMediaError(null);
 
     try {
       const mime = preview.blob.type || '';
@@ -1285,10 +1655,26 @@ const Messaging = () => {
         : mime.includes('ogg') ? 'ogg'
         : 'webm';
       const voiceFileName = `voice_message.${ext}`;
+      const meta = {
+        waveform: preview.waveform,
+        duration: preview.duration,
+        fileBlob: preview.blob,
+        onProgress: (pct) => setUploadProgress(prev => ({ ...prev, [msgId]: pct }))
+      };
+
+      pendingMediaRef.current.set(msgId, {
+        recipientId: activeChatContact.id,
+        previewUrl: preview.url,
+        type: 'audio',
+        fileName: voiceFileName,
+        replyToId: replyTo?.id,
+        thumbnail: null,
+        metadata: { waveform: preview.waveform, duration: preview.duration, fileBlob: preview.blob }
+      });
 
       if (!previewOverride) setVoicePreview(null);
 
-      await sendMessage(
+      const ok = await sendMessage(
         activeChatContact.id,
         preview.url,
         'audio',
@@ -1297,13 +1683,16 @@ const Messaging = () => {
         msgId,
         null,
         'sent',
-        { waveform: preview.waveform, duration: preview.duration, fileBlob: preview.blob }
+        meta
       );
 
+      if (ok) pendingMediaRef.current.delete(msgId);
       setReplyTo(null);
       setIsUploading(false);
+      setUploadProgress(prev => { const n = { ...prev }; delete n[msgId]; return n; });
     } catch (err) {
       console.error("Voice upload failed", err);
+      setMediaError("Voice message upload failed. Tap Retry on the message.");
       setIsUploading(false);
     }
   };
@@ -1360,27 +1749,10 @@ const Messaging = () => {
     // 3. Groups
     const groupList = (groups || []).map(g => ({ ...g, type: 'group' }));
 
-    // 4. Merge all
-    let merged = [...groupList, ...normalizedApiUsers, ...staffFallback, ...extraCustomers];
+    // 4. Merge all (any user in the garage can view and message any other user in the garage)
+    const merged = [...groupList, ...normalizedApiUsers, ...staffFallback, ...extraCustomers];
 
-    // 5. Role-based filtering for customers:
-    if (currentUser?.role === 'customer') {
-      const allowedRoles = ['admin', 'manager', 'receptionist', 'cashier'];
-      const myRepairs = (repairs || []).filter(r => {
-        const vehicle = (vehicles || []).find(v => String(v.id) === String(r.vehicleId));
-        return vehicle && String(vehicle.customerId) === String(currentUser.id);
-      });
-      const assignedMechanicIds = new Set(
-        myRepairs.map(r => String(r.mechanicId)).filter(Boolean)
-      );
-      merged = merged.filter(c =>
-        c.type === 'group' ||
-        allowedRoles.includes(c.role) ||
-        assignedMechanicIds.has(String(c.id))
-      );
-    }
-
-    // 6. Attach lastMessageTime and sort
+    // 5. Attach lastMessageTime and sort
     return merged.map(c => ({
       ...c,
       lastMessageTime: lastMessageMap[c.id] || 0
@@ -1517,43 +1889,73 @@ const Messaging = () => {
 
   const [uploadProgress, setUploadProgress] = useState({}); // msgId -> progress
   const [failedUploads, setFailedUploads] = useState([]); // Array of msgIds
+  const [mediaError, setMediaError] = useState(null);
+  const pendingMediaRef = useRef(new Map());
 
   const handleFileUpload = async (e) => {
     const file = e.target.files[0];
     if (!file || !activeChatContact) return;
 
+    const MAX_BYTES = 50 * 1024 * 1024;
+    if (file.size > MAX_BYTES) {
+      setMediaError(`"${file.name}" is larger than the 50 MB limit.`);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
     const msgId = 'msg_' + Date.now() + Math.random().toString(36).substr(2, 5);
     setIsUploading(true);
+    setMediaError(null);
     setUploadProgress(prev => ({ ...prev, [msgId]: 0 }));
 
     let type = 'file';
-    if (file.type.startsWith('image/')) type = 'image';
-    else if (file.type.startsWith('video/')) type = 'video';
-    else if (file.type.startsWith('audio/')) type = 'audio';
+    if (file.type.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp|bmp|heic|heif)$/i.test(file.name)) type = 'image';
+    else if (file.type.startsWith('video/') || /\.(mp4|m4v|mov|avi|webm|mkv|3gp)$/i.test(file.name)) type = 'video';
+    else if (file.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|opus)$/i.test(file.name)) type = 'audio';
 
     try {
-      const reader = new FileReader();
-
-      reader.onprogress = (event) => {
-        if (event.lengthComputable) {
-          const progress = Math.round((event.loaded / event.total) * 100);
-          setUploadProgress(prev => ({ ...prev, [msgId]: progress }));
-        }
-      };
-
-      const fileData = await new Promise((resolve, reject) => {
-        reader.onload = (ev) => resolve(ev.target.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
+      const previewUrl = URL.createObjectURL(file);
 
       let thumbnail = null;
       if (type === 'video') {
-        thumbnail = await generateVideoThumbnail(file);
+        thumbnail = await Promise.race([
+          generateVideoThumbnail(file),
+          new Promise(resolve => setTimeout(() => resolve(null), 600))
+        ]);
       }
 
-      // Single sendMessage call — sendMessage saves to IndexedDB and broadcasts to all tabs
-      await sendMessage(activeChatContact.id, fileData, type, file.name, replyTo?.id, msgId, thumbnail, 'sent');
+      pendingMediaRef.current.set(msgId, {
+        recipientId: activeChatContact.id,
+        previewUrl,
+        type,
+        fileName: file.name,
+        replyToId: replyTo?.id,
+        thumbnail,
+        metadata: { fileBlob: file }
+      });
+
+      const ok = await sendMessage(
+        activeChatContact.id,
+        previewUrl,
+        type,
+        file.name,
+        replyTo?.id,
+        msgId,
+        thumbnail,
+        'uploading',
+        {
+          fileBlob: file,
+          onProgress: (pct) => setUploadProgress(prev => ({ ...prev, [msgId]: pct }))
+        }
+      );
+
+      if (ok) {
+        pendingMediaRef.current.delete(msgId);
+        setTimeout(() => URL.revokeObjectURL(previewUrl), 2000);
+      } else {
+        setFailedUploads(prev => prev.includes(msgId) ? prev : [...prev, msgId]);
+        setMediaError(`Failed to upload "${file.name}". Tap Retry to try again.`);
+      }
 
       setIsUploading(false);
       setReplyTo(null);
@@ -1564,15 +1966,46 @@ const Messaging = () => {
       console.error("Upload failed", err);
       setIsUploading(false);
       setFailedUploads(prev => [...prev, msgId]);
-      alert("Failed to read file. Please try again.");
+      setMediaError(err?.message || "Failed to upload file. Please try again.");
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
-  const handleRetryUpload = (msgId) => {
-    // In a real app we'd need the file object again, but for this simulation we'll just re-trigger
-    alert("Please re-select the file to retry.");
+  const handleRetryUpload = async (msgId) => {
+    const cached = pendingMediaRef.current.get(msgId);
+    if (!cached) {
+      setMediaError("Please re-select the file to retry.");
+      setFailedUploads(prev => prev.filter(id => id !== msgId));
+      if (fileInputRef.current) fileInputRef.current.click();
+      return;
+    }
+
+    setMediaError(null);
     setFailedUploads(prev => prev.filter(id => id !== msgId));
-    if (fileInputRef.current) fileInputRef.current.click();
+    setUploadProgress(prev => ({ ...prev, [msgId]: 0 }));
+
+    const ok = await sendMessage(
+      cached.recipientId,
+      cached.previewUrl,
+      cached.type,
+      cached.fileName,
+      cached.replyToId,
+      msgId,
+      cached.thumbnail,
+      'uploading',
+      {
+        ...cached.metadata,
+        onProgress: (pct) => setUploadProgress(prev => ({ ...prev, [msgId]: pct }))
+      }
+    );
+
+    if (ok) {
+      pendingMediaRef.current.delete(msgId);
+    } else {
+      setFailedUploads(prev => prev.includes(msgId) ? prev : [...prev, msgId]);
+      setMediaError("Retry failed. Please check your connection.");
+    }
+    setUploadProgress(prev => { const n = { ...prev }; delete n[msgId]; return n; });
   };
 
   const scrollToMessage = (msgId) => {
@@ -1907,87 +2340,51 @@ const Messaging = () => {
 
                             {/* Media / Text */}
                             {msg.type === 'image' ? (
-                              <div className="msg-media image-container no-hover-effect">
-                                <img
-                                  src={resolveMediaUrl(msg)}
-                                  alt={msg.fileName || 'Image'}
-                                  onClick={() => setFullScreenMedia({ type: 'image', url: resolveMediaUrl(msg), name: msg.fileName })}
-                                  onLoad={() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }}
-                                  onError={(e) => {
-                                    e.target.onerror = null;
-                                    e.target.src = 'https://via.placeholder.com/200x150?text=Image+Load+Failed';
-                                  }}
-                                  style={{
-                                    opacity: (msg.status === 'uploading' || msg.status === 'processing') ? 0.6 : 1,
-                                    cursor: 'pointer'
-                                  }}
-                                />
-                                {msg.text && msg.fileData?.startsWith?.('data:') === false && (
-                                  <div className="msg-caption">{msg.text}</div>
-                                )}
-                                {(msg.status === 'uploading' || msg.status === 'processing') && (
-                                  <div className="media-upload-overlay">
-                                    <div className="upload-spinner" />
-                                    <span className="status-label">
-                                      {msg.status === 'uploading' ? `Uploading ${uploadProgress[msg.id] || 0}%` : 'Processing...'}
-                                    </span>
-                                  </div>
-                                )}
-                                {msg.status === 'failed' && (
-                                  <div className="media-upload-overlay failed">
-                                    <X size={20} color="#ef4444" />
-                                    <span>Failed</span>
-                                    <button className="retry-btn" onClick={() => handleRetryUpload(msg.id)}>Retry</button>
-                                  </div>
-                                )}
-                              </div>
+                              <ImageMessageBubble
+                                msg={msg}
+                                uploadProgress={uploadProgress[msg.id]}
+                                onOpenFullscreen={setFullScreenMedia}
+                                onRetryUpload={handleRetryUpload}
+                                onReloadMessages={() => activeChatContact?.id && loadMessagesForContact(activeChatContact.id, 1)}
+                                onImageLoad={() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }}
+                              />
                             ) : msg.type === 'video' ? (
-                              <div className="msg-media video-container">
-                                <video controls poster={msg.thumbnail} style={{ opacity: (msg.status === 'uploading' || msg.status === 'processing') ? 0.3 : 1 }}>
-                                  <source src={resolveMediaUrl(msg)} />
-                                  Your browser does not support video.
-                                </video>
-                                {(msg.status === 'uploading' || msg.status === 'processing') && (
-                                  <div className="media-upload-overlay">
-                                    <div className="upload-spinner" />
-                                    <span className="status-label">
-                                      {msg.status === 'uploading' ? `Uploading ${uploadProgress[msg.id] || 0}%` : 'Processing...'}
-                                    </span>
-                                  </div>
-                                )}
-                                {msg.status === 'failed' && (
-                                  <div className="media-upload-overlay failed">
-                                    <X size={20} color="#ef4444" />
-                                    <span>Failed</span>
-                                    <button className="retry-btn" onClick={() => handleRetryUpload(msg.id)}>Retry</button>
-                                  </div>
-                                )}
-                              </div>
+                              <VideoMessageBubble
+                                msg={msg}
+                                uploadProgress={uploadProgress[msg.id]}
+                                onRetryUpload={handleRetryUpload}
+                                onReloadMessages={() => activeChatContact?.id && loadMessagesForContact(activeChatContact.id, 1)}
+                              />
                             ) : msg.type === 'file' ? (
                               <div className="msg-media file-attachment">
                                 <div className="file-info">
                                   <div className="file-icon-wrap">
-                                    {(msg.status === 'uploading' || msg.status === 'processing') ? <Clock size={20} className="spin" /> :
+                                    {(msg.status === 'uploading' || msg.status === 'processing' || msg.status === 'sending') ? <Clock size={20} className="spin" /> :
                                       msg.status === 'failed' ? <X size={20} color="#ef4444" /> : <FileText size={20} />}
                                   </div>
                                   <div>
                                     <div className="file-name">{msg.fileName || 'Attachment'}</div>
                                     <div className="file-sub">
                                       {msg.status === 'uploading' ? `Uploading ${uploadProgress[msg.id] || 0}%` :
-                                        msg.status === 'processing' ? 'Processing...' :
+                                        (msg.status === 'processing' || msg.status === 'sending') ? 'Sending...' :
                                           msg.status === 'failed' ? 'Upload failed' : 'Tap to download'}
                                     </div>
                                   </div>
                                 </div>
-                                {msg.status === 'failed' && <button className="retry-btn small" onClick={() => handleRetryUpload(msg.id)}>Retry</button>}
-                                {msg.status !== 'uploading' && msg.status !== 'processing' && msg.status !== 'failed' && (
-                                  <a href={resolveMediaUrl(msg)} download={msg.fileName} className="file-download-btn" onClick={e => e.stopPropagation()}>
+                                {msg.status === 'failed' && <button type="button" className="retry-btn small" onClick={() => handleRetryUpload(msg.id)}>Retry</button>}
+                                {msg.status !== 'uploading' && msg.status !== 'processing' && msg.status !== 'sending' && msg.status !== 'failed' && resolveMediaUrl(msg) && (
+                                  <a href={resolveMediaUrl(msg)} download={msg.fileName} target="_blank" rel="noopener noreferrer" className="file-download-btn" onClick={e => e.stopPropagation()}>
                                     <Download size={18} />
                                   </a>
                                 )}
                               </div>
                             ) : (msg.type === 'voice' || msg.type === 'audio') ? (
-                              <VoiceMessageBubble msg={msg} isOwn={isOwn} formatTime={formatTime} />
+                              <VoiceMessageBubble
+                                msg={msg}
+                                isOwn={isOwn}
+                                onRetryUpload={handleRetryUpload}
+                                onReloadMessages={() => activeChatContact?.id && loadMessagesForContact(activeChatContact.id, 1)}
+                              />
                             ) : (msg.type === 'missed_call' || msg.type === 'declined_call') ? (
                               <CallStatusCard 
                                 msg={msg} 
@@ -2061,7 +2458,11 @@ const Messaging = () => {
                                       title="Failed to send — tap to retry"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        sendMessage(msg.recipientId, msg.fileData || msg.text, msg.type, msg.fileName, msg.replyToId, msg.id, msg.thumbnail, null, { waveform: msg.waveform, duration: msg.duration });
+                                        if (msg.type !== 'text' && pendingMediaRef.current.has(msg.id)) {
+                                          handleRetryUpload(msg.id);
+                                        } else {
+                                          sendMessage(msg.recipientId, msg.fileData || msg.text, msg.type, msg.fileName, msg.replyToId, msg.id, msg.thumbnail, null, { waveform: msg.waveform, duration: msg.duration });
+                                        }
                                       }}
                                       style={{ color: '#ef4444', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '11px', fontWeight: 600 }}
                                     >
@@ -2122,6 +2523,29 @@ const Messaging = () => {
                   </div>
                 </div>
                 <button className="icon-btn close-reply" onClick={() => setReplyTo(null)}><X size={18} /></button>
+              </div>
+            )}
+
+            {mediaError && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  padding: '8px 14px',
+                  margin: '0 12px 6px',
+                  borderRadius: '8px',
+                  background: 'rgba(239, 68, 68, 0.14)',
+                  border: '1px solid rgba(239, 68, 68, 0.35)',
+                  color: '#fca5a5',
+                  fontSize: '0.82rem'
+                }}
+              >
+                <span>{mediaError}</span>
+                <button type="button" className="icon-btn" onClick={() => setMediaError(null)} style={{ padding: '2px' }}>
+                  <X size={14} />
+                </button>
               </div>
             )}
 
