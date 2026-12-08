@@ -1,9 +1,18 @@
 import React, { useState } from 'react';
 import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
-import { Car, Search, Plus, Edit2, Trash2, Calendar, Hash, Wrench, User, Navigation, MessageSquare } from 'lucide-react';
+import { Car, Search, Plus, Edit2, Trash2, Calendar, Hash, Wrench, User, Navigation, MessageSquare, MapPin } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { SkeletonListPage } from './SkeletonLoader';
+import {
+  EthiopianPlate,
+  PLATE_COLORS,
+  NATIONAL_PLATE_COLORS,
+  VEHICLE_TYPES,
+  VehicleSilhouette,
+  getVehicleTypeLabel,
+  normalizePlateColor,
+} from './EthiopianPlate';
 import './Vehicles.css';
 
 const APPROVED_REGIONS = [
@@ -35,6 +44,7 @@ const Vehicles = () => {
   const [submitting, setSubmitting] = useState(false);
   const [formData, setFormData] = useState({ 
     customerId: '', make: '', model: '', year: new Date().getFullYear(), plate: '', mileage: '',
+    type: 'car', color: 'black', plateFormat: 'regional', plateLetters: 'AAA',
     regionName: 'Addis Ababa', regionAbbreviation: 'AA', regionCode: 1, amharicLetters: 'አአ', vehicleNumber: ''
   });
 
@@ -72,9 +82,10 @@ const Vehicles = () => {
 
     return (v.make || '').toLowerCase().includes(query) || 
            (v.model || '').toLowerCase().includes(query) ||
-           (v.plate || '').toLowerCase().includes(query) ||
+           (v.plate || v.plateNumber || '').toLowerCase().includes(query) ||
            (v.regionName || '').toLowerCase().includes(query) ||
            (v.regionAbbreviation || '').toLowerCase().includes(query) ||
+           (v.amharicLetters || '').toLowerCase().includes(query) ||
            (v.vehicleNumber || '').toLowerCase().includes(query) ||
            String(v.regionCode || '').includes(query) ||
            ownerName.includes(query);
@@ -83,21 +94,54 @@ const Vehicles = () => {
   const handleOpenModal = (vehicle = null) => {
     setErrorMsg('');
     if (vehicle) {
-      const fixedAbbrev = vehicle.regionAbbreviation === 'DD' ? 'DR' : (vehicle.regionAbbreviation || 'AA');
-      const regionMatch = APPROVED_REGIONS.find(r => r.abbreviation === fixedAbbrev);
-      setFormData({ 
-        customerId: vehicle.customerId, 
-        make: vehicle.make, 
-        model: vehicle.model, 
-        year: vehicle.year, 
-        plate: vehicle.plate, 
-        mileage: vehicle.mileage,
-        regionName: regionMatch ? regionMatch.name : (vehicle.regionName || 'Addis Ababa'),
-        regionAbbreviation: fixedAbbrev,
-        regionCode: vehicle.regionCode || 1,
-        amharicLetters: vehicle.amharicLetters || (regionMatch ? regionMatch.amharic : 'አአ'),
-        vehicleNumber: vehicle.vehicleNumber || ''
-      });
+      const rawPlate = (vehicle.plate || vehicle.plateNumber || '').trim();
+      const isNational =
+        String(vehicle.regionAbbreviation || '').toUpperCase() === 'ETH' ||
+        /^ETH\b/i.test(rawPlate);
+
+      if (isNational) {
+        const parts = rawPlate.split(/\s+/);
+        const letters = (vehicle.amharicLetters || (parts[0]?.toUpperCase() === 'ETH' ? parts[1] : '') || 'AAA').toUpperCase();
+        const num = vehicle.vehicleNumber || (parts[0]?.toUpperCase() === 'ETH' ? parts.slice(2).join('') : '') || '';
+        const rawColor = normalizePlateColor(vehicle.color || vehicle.plateColor);
+        setFormData({
+          customerId: vehicle.customerId,
+          make: vehicle.make,
+          model: vehicle.model,
+          year: vehicle.year,
+          plate: rawPlate || `ETH ${letters} ${num}`,
+          mileage: vehicle.mileage,
+          type: vehicle.type || 'car',
+          color: (rawColor === 'black' || rawColor === 'green') ? rawColor : 'black',
+          plateFormat: 'national',
+          plateLetters: letters,
+          regionName: 'National (ETH)',
+          regionAbbreviation: 'ETH',
+          regionCode: null,
+          amharicLetters: letters,
+          vehicleNumber: num
+        });
+      } else {
+        const fixedAbbrev = vehicle.regionAbbreviation === 'DD' ? 'DR' : (vehicle.regionAbbreviation || 'AA');
+        const regionMatch = APPROVED_REGIONS.find(r => r.abbreviation === fixedAbbrev);
+        setFormData({ 
+          customerId: vehicle.customerId, 
+          make: vehicle.make, 
+          model: vehicle.model, 
+          year: vehicle.year, 
+          plate: vehicle.plate || vehicle.plateNumber || '', 
+          mileage: vehicle.mileage,
+          type: vehicle.type || 'car',
+          color: normalizePlateColor(vehicle.color || vehicle.plateColor),
+          plateFormat: 'regional',
+          plateLetters: 'AAA',
+          regionName: regionMatch ? regionMatch.name : (vehicle.regionName || 'Addis Ababa'),
+          regionAbbreviation: fixedAbbrev,
+          regionCode: vehicle.regionCode || 1,
+          amharicLetters: vehicle.amharicLetters || (regionMatch ? regionMatch.amharic : 'አአ'),
+          vehicleNumber: vehicle.vehicleNumber || ''
+        });
+      }
       setEditingId(vehicle.id);
     } else {
       const defaultRegion = APPROVED_REGIONS[0]; // Addis Ababa
@@ -108,6 +152,10 @@ const Vehicles = () => {
         year: new Date().getFullYear(), 
         plate: '', 
         mileage: '',
+        type: 'car',
+        color: 'black',
+        plateFormat: 'regional',
+        plateLetters: 'AAA',
         regionName: defaultRegion.name,
         regionAbbreviation: defaultRegion.abbreviation,
         regionCode: 1,
@@ -119,7 +167,37 @@ const Vehicles = () => {
     setShowModal(true);
   };
 
-  const handleCloseModal = () => setShowModal(false);
+  const getDefaultFormData = () => {
+    const defaultRegion = APPROVED_REGIONS[0];
+    return {
+      customerId: customers[0]?.id || '',
+      make: '',
+      model: '',
+      year: new Date().getFullYear(),
+      plate: '',
+      mileage: '',
+      type: 'car',
+      color: 'black',
+      plateFormat: 'regional',
+      plateLetters: 'AAA',
+      regionName: defaultRegion.name,
+      regionAbbreviation: defaultRegion.abbreviation,
+      regionCode: 1,
+      amharicLetters: defaultRegion.amharic,
+      vehicleNumber: ''
+    };
+  };
+
+  const resetForm = () => {
+    setFormData(getDefaultFormData());
+    setEditingId(null);
+    setErrorMsg('');
+  };
+
+  const handleCloseModal = () => {
+    setShowModal(false);
+    resetForm();
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -141,28 +219,65 @@ const Vehicles = () => {
       return;
     }
 
-    const targetAbbrev = formData.regionAbbreviation === 'DD' ? 'DR' : formData.regionAbbreviation;
-    const regionMatch = APPROVED_REGIONS.find(r => r.abbreviation === targetAbbrev);
-    if (!regionMatch) {
-      setErrorMsg('Please select a valid region.');
-      return;
+    let constructedPlate = '';
+    let platePayloadFields = {};
+
+    if (formData.plateFormat === 'national') {
+      const letters = (formData.plateLetters || '').trim().toUpperCase();
+      if (!letters || !/^[A-Z]{2,5}$/.test(letters)) {
+        setErrorMsg('Plate letters must be 2–5 English letters (e.g. AAA).');
+        return;
+      }
+      if (!formData.vehicleNumber || !/^\d+$/.test(formData.vehicleNumber.trim())) {
+        setErrorMsg('Vehicle number is required and must contain only digits.');
+        return;
+      }
+      const num = formData.vehicleNumber.trim();
+      constructedPlate = `ETH ${letters} ${num}`;
+      const safeColor = (formData.color === 'black' || formData.color === 'green') ? formData.color : 'black';
+      platePayloadFields = {
+        plateFormat: 'national',
+        color: safeColor,
+        regionAbbreviation: 'ETH',
+        regionName: 'National (ETH)',
+        regionCode: null,
+        amharicLetters: letters,
+        vehicleNumber: num,
+        plate: constructedPlate,
+      };
+    } else {
+      const targetAbbrev = formData.regionAbbreviation === 'DD' ? 'DR' : formData.regionAbbreviation;
+      const regionMatch = APPROVED_REGIONS.find(r => r.abbreviation === targetAbbrev);
+      if (!regionMatch) {
+        setErrorMsg('Please select a valid region.');
+        return;
+      }
+
+      const codeVal = parseInt(formData.regionCode, 10);
+      if (isNaN(codeVal) || codeVal < 1 || codeVal > 5) {
+        setErrorMsg('Region code must be between 1 and 5.');
+        return;
+      }
+
+      if (!formData.vehicleNumber || !/^\d+$/.test(formData.vehicleNumber.trim())) {
+        setErrorMsg('Vehicle number is required and must contain only digits.');
+        return;
+      }
+
+      const amharic = formData.amharicLetters || regionMatch.amharic;
+      const num = formData.vehicleNumber.trim();
+      constructedPlate = `${regionMatch.abbreviation} ${codeVal} ${amharic} ${num}`;
+      platePayloadFields = {
+        plateFormat: 'regional',
+        color: normalizePlateColor(formData.color),
+        regionAbbreviation: regionMatch.abbreviation,
+        regionName: regionMatch.name,
+        regionCode: codeVal,
+        amharicLetters: amharic,
+        vehicleNumber: num,
+        plate: constructedPlate,
+      };
     }
-
-    const codeVal = parseInt(formData.regionCode, 10);
-    if (isNaN(codeVal) || codeVal < 1 || codeVal > 5) {
-      setErrorMsg('Region code must be between 1 and 5.');
-      return;
-    }
-
-    if (!formData.vehicleNumber || !/^\d+$/.test(formData.vehicleNumber.trim())) {
-      setErrorMsg('Vehicle number is required and must contain only digits.');
-      return;
-    }
-
-    // amharicLetters is auto-filled from region; ensure it's set
-    const amharic = formData.amharicLetters || regionMatch.amharic;
-
-    const constructedPlate = `${regionMatch.abbreviation} ${codeVal} ${amharic} ${formData.vehicleNumber.trim()}`;
 
     // Front-end duplicate check (handles both plate and plateNumber fields)
     const duplicate = (vehicles || []).some(v => {
@@ -178,12 +293,8 @@ const Vehicles = () => {
 
     const updatedFormData = {
       ...formData,
-      regionAbbreviation: regionMatch.abbreviation,
-      regionName: regionMatch.name,
-      regionCode: codeVal,
-      amharicLetters: amharic,
-      vehicleNumber: formData.vehicleNumber.trim(),
-      plate: constructedPlate,
+      type: formData.type || 'car',
+      ...platePayloadFields,
       year: parseInt(formData.year),
       mileage: parseInt(formData.mileage) || 0
     };
@@ -197,8 +308,13 @@ const Vehicles = () => {
           id: `v${Date.now()}`,
           ...updatedFormData
         };
-        await addItem('vehicles', newVehicle);
+        const saved = await addItem('vehicles', newVehicle);
+        if (!saved) {
+          setErrorMsg(t('failedToSyncDatabase'));
+          return;
+        }
       }
+      resetForm();
       handleCloseModal();
     } catch (err) {
       setErrorMsg(err?.message || 'Failed to save vehicle. Please try again.');
@@ -221,7 +337,7 @@ const Vehicles = () => {
             <p className="subtitle">{t("Manage customer vehicles and view service history.")}</p>
           </div>
         </div>
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div className="vehicles-header-actions">
           {(permissions.includes('all') || permissions.includes('repairs_view')) && (
             <button className="btn-outline" onClick={() => navigate('/tracker')}>
               <Navigation size={18} /> {t("Live Map Tracking")}
@@ -247,78 +363,140 @@ const Vehicles = () => {
         </div>
       </div>
 
-      <div className="table-responsive">
-        <table className="modern-table">
-          <thead>
-            <tr>
-              <th>{t("Vehicle Info")}</th>
-              <th>{t('owner')}</th>
-              <th>{t('plate')}</th>
-              <th>{t("Mileage")}</th>
-              <th>{t('actions')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredVehicles.length === 0 ? (
-              <tr>
-                <td colSpan="5" className="text-center py-6">{t("No vehicles found.")}</td>
-              </tr>
-            ) : (
-              filteredVehicles.map(vehicle => {
-                const owner = (customers || []).find(c => c.id === vehicle.customerId);
-                return (
-                  <tr key={vehicle.id}>
-                    <td>
-                      <div className="vehicle-info-cell">
-                        <div className="vehicle-avatar"><Car size={20} /></div>
-                        <div>
-                          <strong>{vehicle.year} {vehicle.make} {vehicle.model}</strong>
-                        </div>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="td-content">
-                        <User size={14} className="td-icon" />
-                        <span>{owner ? owner.name : (t("Unknown Owner"))}</span>
-                      </div>
-                    </td>
-                    <td>
-                      <span className="plate-badge">{vehicle.plate}</span>
-                    </td>
-                    <td>{(vehicle.mileage || 0).toLocaleString()} {t('kilometersShort')}</td>
-                    <td>
-                      <div className="action-buttons">
-                        <button className="icon-btn-small" onClick={() => navigate('/tracker')} title={t("Live Track")}>
-                          <Navigation size={16} />
-                        </button>
-                        <button className="icon-btn-small chat-btn" style={{ color: 'white', background: 'var(--primary)' }} onClick={() => owner && openChatWith(owner)} title={t('chat')}>
-                          <MessageSquare size={16} />
-                        </button>
-                        {canManage && (
-                          <button className="icon-btn-small" onClick={() => handleOpenModal(vehicle)} title={t('edit')}>
-                            <Edit2 size={16} />
-                          </button>
-                        )}
-                        <button className="icon-btn-small" title={t("History")}>
-                          <Wrench size={16} />
-                        </button>
-                        {canDelete && (
-                          <button 
-                            className="icon-btn-small delete-btn" 
-                            onClick={() => requestConfirmation(t('confirmDeleteVehicle'), () => deleteItem('vehicles', vehicle.id))} 
-                            title={t('deleteBtn')}
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+      <div className="vehicles-grid">
+        {filteredVehicles.length === 0 ? (
+          <div className="vehicles-empty-state">
+            <Car size={40} style={{ opacity: 0.35 }} />
+            <p>{t("No vehicles found.")}</p>
+          </div>
+        ) : (
+          filteredVehicles.map(vehicle => {
+            const owner = (customers || []).find(c => c.id === vehicle.customerId);
+            const vehicleImage = vehicle.image || vehicle.photoUrl || vehicle.imageUrl;
+            const registeredDate = vehicle.createdAt
+              ? new Date(vehicle.createdAt).toLocaleDateString()
+              : '—';
+
+            return (
+              <div className="vehicle-card" key={vehicle.id}>
+                <div className="vehicle-card-media">
+                  {vehicleImage ? (
+                    <img
+                      src={vehicleImage}
+                      alt={`${vehicle.make || ''} ${vehicle.model || ''}`.trim() || 'Vehicle'}
+                      className="vehicle-card-photo"
+                    />
+                  ) : (
+                    <VehicleSilhouette type={vehicle.type} className="vehicle-card-silhouette" />
+                  )}
+                  <div className="vehicle-card-badges">
+                    <span className="vehicle-type-badge">
+                      <Car size={12} />
+                      {getVehicleTypeLabel(vehicle.type)}
+                    </span>
+                    {vehicle.year && (
+                      <span className="vehicle-year-badge">{vehicle.year}</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="vehicle-card-body">
+                  <div className="vehicle-card-plate-row">
+                    <EthiopianPlate
+                      plate={vehicle.plate || vehicle.plateNumber}
+                      regionAbbreviation={vehicle.regionAbbreviation}
+                      regionCode={vehicle.regionCode}
+                      amharicLetters={vehicle.amharicLetters}
+                      vehicleNumber={vehicle.vehicleNumber}
+                      color={vehicle.color || vehicle.plateColor}
+                      size="md"
+                    />
+                  </div>
+
+                  <div className="vehicle-card-title-block">
+                    <h3 className="vehicle-card-title">
+                      {[vehicle.make, vehicle.model].filter(Boolean).join(' ') || t('Vehicle')}
+                    </h3>
+                    <div className="vehicle-card-owner">
+                      <User size={14} />
+                      <span>{owner ? owner.name : t("Unknown Owner")}</span>
+                    </div>
+                  </div>
+
+                  <div className="vehicle-card-details">
+                    <div className="vehicle-detail-item">
+                      <span className="vehicle-detail-label">{t('Region')}</span>
+                      <span className="vehicle-detail-value">
+                        {vehicle.regionName || vehicle.regionAbbreviation || '—'}
+                      </span>
+                    </div>
+                    <div className="vehicle-detail-item">
+                      <span className="vehicle-detail-label">{t('Mileage')}</span>
+                      <span className="vehicle-detail-value">
+                        {(vehicle.mileage || 0).toLocaleString()} {t('kilometersShort')}
+                      </span>
+                    </div>
+                    <div className="vehicle-detail-item">
+                      <span className="vehicle-detail-label">{t('Vehicle Type')}</span>
+                      <span className="vehicle-detail-value">
+                        {getVehicleTypeLabel(vehicle.type)}
+                      </span>
+                    </div>
+                    <div className="vehicle-detail-item">
+                      <span className="vehicle-detail-label">{t('Registered')}</span>
+                      <span className="vehicle-detail-value">{registeredDate}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="vehicle-card-actions">
+                  <button
+                    className="icon-btn-small"
+                    onClick={() => navigate('/tracker')}
+                    title={t("Live Track")}
+                  >
+                    <Navigation size={15} />
+                  </button>
+                  <div className="action-buttons">
+                    <button
+                      className="icon-btn-small chat-btn"
+                      style={{ color: 'white', background: 'var(--primary)' }}
+                      onClick={() => owner && openChatWith(owner)}
+                      title={t('chat')}
+                    >
+                      <MessageSquare size={15} />
+                    </button>
+                    {canManage && (
+                      <button
+                        className="icon-btn-small"
+                        onClick={() => handleOpenModal(vehicle)}
+                        title={t('edit')}
+                      >
+                        <Edit2 size={15} />
+                      </button>
+                    )}
+                    <button
+                      className="icon-btn-small"
+                      onClick={() => navigate('/repairs')}
+                      title={t("History")}
+                    >
+                      <Wrench size={15} />
+                    </button>
+                    {canDelete && (
+                      <button
+                        className="icon-btn-small delete-btn"
+                        onClick={() => requestConfirmation(t('confirmDeleteVehicle'), () => deleteItem('vehicles', vehicle.id))}
+                        title={t('deleteBtn')}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
       </div>
 
       {showModal && (
@@ -350,8 +528,60 @@ const Vehicles = () => {
                 </div>
               </div>
 
-              <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: '16px', marginBottom: '16px', background: 'rgba(255, 255, 255, 0.02)' }}>
-                <h3 style={{ fontSize: '0.9rem', marginBottom: '12px', fontWeight: 'bold', color: 'var(--text-primary)' }}>Ethiopian Plate Details</h3>
+              <div className="form-group">
+                <label>{t("Vehicle Type")}</label>
+                <select name="type" value={formData.type} onChange={handleChange}>
+                  {VEHICLE_TYPES.map(vt => (
+                    <option key={vt.id} value={vt.id}>{vt.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="plate-section-box">
+                <h3 style={{ fontSize: '0.9rem', marginBottom: '12px', fontWeight: 'bold', color: 'var(--text-primary)' }}>
+                  {t("Ethiopian Plate Details")}
+                </h3>
+
+                {/* Plate Format Selector: Old Regional vs New ETH National */}
+                <div className="plate-format-selector" role="group" aria-label={t("Plate Format")}>
+                  <button
+                    type="button"
+                    className={`plate-format-btn ${formData.plateFormat === 'regional' ? 'active' : ''}`}
+                    onClick={() => setFormData(prev => {
+                      const regionMatch = APPROVED_REGIONS.find(r => r.abbreviation === prev.regionAbbreviation) || APPROVED_REGIONS[0];
+                      const code = prev.regionCode || 1;
+                      const amharic = regionMatch.amharic;
+                      return {
+                        ...prev,
+                        plateFormat: 'regional',
+                        regionAbbreviation: regionMatch.abbreviation,
+                        regionName: regionMatch.name,
+                        regionCode: code,
+                        amharicLetters: amharic,
+                        plate: `${regionMatch.abbreviation} ${code} ${amharic} ${prev.vehicleNumber}`
+                      };
+                    })}
+                  >
+                    {t("Old Regional Plate")}
+                  </button>
+                  <button
+                    type="button"
+                    className={`plate-format-btn ${formData.plateFormat === 'national' ? 'active' : ''}`}
+                    onClick={() => setFormData(prev => {
+                      const letters = (prev.plateLetters || 'AAA').toUpperCase();
+                      const nextColor = (prev.color === 'black' || prev.color === 'green') ? prev.color : 'black';
+                      return {
+                        ...prev,
+                        plateFormat: 'national',
+                        plateLetters: letters,
+                        color: nextColor,
+                        plate: `ETH ${letters} ${prev.vehicleNumber}`
+                      };
+                    })}
+                  >
+                    {t("New ETH National Plate")}
+                  </button>
+                </div>
                 
                 {errorMsg && (
                   <div className="error-message" style={{ color: 'var(--danger)', marginBottom: '12px', fontSize: '0.85rem' }}>
@@ -359,87 +589,153 @@ const Vehicles = () => {
                   </div>
                 )}
 
-                <div className="form-group grid-2-col" style={{ marginBottom: '12px' }}>
-                  <div>
-                    <label>Region *</label>
-                    <select 
-                      value={formData.regionAbbreviation} 
-                      onChange={(e) => {
-                        const abbrev = e.target.value;
-                        const match = APPROVED_REGIONS.find(r => r.abbreviation === abbrev);
-                        if (match) {
-                          setFormData(prev => {
-                            const newAmharic = match.amharic;
-                            const plate = `${match.abbreviation} ${prev.regionCode} ${newAmharic} ${prev.vehicleNumber}`;
-                            return { ...prev, regionAbbreviation: match.abbreviation, regionName: match.name, amharicLetters: newAmharic, plate };
-                          });
-                        }
-                      }}
-                      required
-                    >
-                      {APPROVED_REGIONS.map(r => (
-                        <option key={r.abbreviation} value={r.abbreviation}>{r.name} ({r.abbreviation})</option>
-                      ))}
-                    </select>
+                {formData.plateFormat === 'national' ? (
+                  <div className="form-group grid-2-col" style={{ marginBottom: '12px' }}>
+                    <div>
+                      <label>{t("Letter Series")} *</label>
+                      <input
+                        type="text"
+                        maxLength={5}
+                        className="uppercase-input"
+                        value={formData.plateLetters}
+                        onChange={(e) => {
+                          const letters = e.target.value.replace(/[^a-zA-Z]/g, '').toUpperCase();
+                          setFormData(prev => ({
+                            ...prev,
+                            plateLetters: letters,
+                            plate: `ETH ${letters} ${prev.vehicleNumber}`
+                          }));
+                        }}
+                        placeholder="AAA"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label>{t("Registration Number")} *</label>
+                      <input
+                        type="text"
+                        value={formData.vehicleNumber}
+                        onChange={(e) => {
+                          const num = e.target.value.replace(/\D/g, '');
+                          setFormData(prev => ({
+                            ...prev,
+                            vehicleNumber: num,
+                            plate: `ETH ${prev.plateLetters} ${num}`
+                          }));
+                        }}
+                        placeholder="e.g. 12345"
+                        required
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label>Code (1-5) *</label>
-                    <select 
-                      value={formData.regionCode} 
-                      onChange={(e) => {
-                        const codeVal = parseInt(e.target.value, 10);
-                        setFormData(prev => {
-                          const plate = `${prev.regionAbbreviation} ${codeVal} ${prev.amharicLetters} ${prev.vehicleNumber}`;
-                          return { ...prev, regionCode: codeVal, plate };
-                        });
-                      }}
-                      required
-                    >
-                      {CODES.map(c => (
-                        <option key={c} value={c}>{c}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
+                ) : (
+                  <>
+                    <div className="form-group grid-2-col" style={{ marginBottom: '12px' }}>
+                      <div>
+                        <label>Region *</label>
+                        <select 
+                          value={formData.regionAbbreviation} 
+                          onChange={(e) => {
+                            const abbrev = e.target.value;
+                            const match = APPROVED_REGIONS.find(r => r.abbreviation === abbrev);
+                            if (match) {
+                              setFormData(prev => {
+                                const newAmharic = match.amharic;
+                                const plate = `${match.abbreviation} ${prev.regionCode} ${newAmharic} ${prev.vehicleNumber}`;
+                                return { ...prev, regionAbbreviation: match.abbreviation, regionName: match.name, amharicLetters: newAmharic, plate };
+                              });
+                            }
+                          }}
+                          required
+                        >
+                          {APPROVED_REGIONS.map(r => (
+                            <option key={r.abbreviation} value={r.abbreviation}>{r.name} ({r.abbreviation})</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label>Code (1-5) *</label>
+                        <select 
+                          value={formData.regionCode || 1} 
+                          onChange={(e) => {
+                            const codeVal = parseInt(e.target.value, 10);
+                            setFormData(prev => {
+                              const plate = `${prev.regionAbbreviation} ${codeVal} ${prev.amharicLetters} ${prev.vehicleNumber}`;
+                              return { ...prev, regionCode: codeVal, plate };
+                            });
+                          }}
+                          required
+                        >
+                          {CODES.map(c => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
 
-                <div className="form-group grid-2-col" style={{ marginBottom: '12px' }}>
-                  <div>
-                    <label>Amharic Abbreviation</label>
-                    <input 
-                      type="text" 
-                      value={formData.amharicLetters} 
-                      readOnly
-                      style={{ background: 'var(--bg-main)', cursor: 'not-allowed', opacity: 0.8, fontFamily: 'inherit', fontSize: '1.05rem', letterSpacing: '0.04em' }}
-                      title="Auto-filled when you select a region"
-                    />
-                  </div>
-                  <div>
-                    <label>Vehicle Number *</label>
-                    <input 
-                      type="text" 
-                      value={formData.vehicleNumber} 
-                      onChange={(e) => {
-                        const num = e.target.value.replace(/\D/g, ''); // Digits only
-                        setFormData(prev => {
-                          const plate = `${prev.regionAbbreviation} ${prev.regionCode} ${prev.amharicLetters} ${num}`;
-                          return { ...prev, vehicleNumber: num, plate };
-                        });
-                      }}
-                      placeholder="e.g. 12345"
-                      required
-                    />
+                    <div className="form-group grid-2-col" style={{ marginBottom: '12px' }}>
+                      <div>
+                        <label>Amharic Abbreviation</label>
+                        <input 
+                          type="text" 
+                          value={formData.amharicLetters} 
+                          readOnly
+                          style={{ background: 'var(--bg-main)', cursor: 'not-allowed', opacity: 0.8, fontFamily: 'inherit', fontSize: '1.05rem', letterSpacing: '0.04em' }}
+                          title="Auto-filled when you select a region"
+                        />
+                      </div>
+                      <div>
+                        <label>Vehicle Number *</label>
+                        <input 
+                          type="text" 
+                          value={formData.vehicleNumber} 
+                          onChange={(e) => {
+                            const num = e.target.value.replace(/\D/g, ''); // Digits only
+                            setFormData(prev => {
+                              const plate = `${prev.regionAbbreviation} ${prev.regionCode} ${prev.amharicLetters} ${num}`;
+                              return { ...prev, vehicleNumber: num, plate };
+                            });
+                          }}
+                          placeholder="e.g. 12345"
+                          required
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                <div className="form-group" style={{ marginBottom: '12px' }}>
+                  <label>{t("Plate Color")} *</label>
+                  <div className="plate-color-picker">
+                    {(formData.plateFormat === 'national' ? NATIONAL_PLATE_COLORS : PLATE_COLORS).map(pc => (
+                      <button
+                        key={pc.id}
+                        type="button"
+                        className={`plate-color-option ${formData.color === pc.id ? 'active' : ''}`}
+                        style={{ '--swatch-color': pc.hex }}
+                        onClick={() => setFormData(prev => ({ ...prev, color: pc.id }))}
+                      >
+                        <span className="plate-color-dot" />
+                        <span>{pc.label}</span>
+                      </button>
+                    ))}
                   </div>
                 </div>
 
                 {/* Live Plate Preview Box */}
                 <div className="plate-preview-container">
                   <div className="plate-preview-title">{t("Live Plate Preview")}</div>
-                  <div className="ethiopian-plate-preview">
-                    <div className="plate-region">{formData.regionAbbreviation || 'AA'}</div>
-                    <div className="plate-code">{formData.regionCode || '1'}</div>
-                    <div className="plate-amharic">{formData.amharicLetters || '—'}</div>
-                    <div className="plate-number">{formData.vehicleNumber || '—————'}</div>
-                  </div>
+                  <EthiopianPlate
+                    plate={formData.plate}
+                    plateFormat={formData.plateFormat}
+                    regionAbbreviation={formData.plateFormat === 'national' ? 'ETH' : formData.regionAbbreviation}
+                    regionCode={formData.regionCode}
+                    amharicLetters={formData.plateFormat === 'national' ? formData.plateLetters : formData.amharicLetters}
+                    plateLetters={formData.plateLetters}
+                    vehicleNumber={formData.vehicleNumber}
+                    color={formData.color}
+                    size="lg"
+                  />
                 </div>
               </div>
 

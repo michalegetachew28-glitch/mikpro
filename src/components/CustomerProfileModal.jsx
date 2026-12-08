@@ -4,6 +4,7 @@ import {
   History, CreditCard, ExternalLink, Calendar, CheckCircle2
 } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
+import { EthiopianPlate, getVehicleTypeLabel } from './EthiopianPlate';
 
 const CustomerProfileModal = ({ customer, onClose, onGenerateBill, isSubmitting, isBillSent }) => {
   const { vehicles, repairs, invoices, language, t, formatDate } = useAppContext();
@@ -65,7 +66,20 @@ const CustomerProfileModal = ({ customer, onClose, onGenerateBill, isSubmitting,
                     {customerVehicles.map(v => (
                       <div key={v.id} style={{ background: 'var(--bg-main)', border: '1px solid var(--border)', padding: 12, borderRadius: 10 }}>
                         <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{v.year} {v.make} {v.model}</div>
-                        <span className="plate-badge-small" style={{ marginTop: 6, display: 'inline-block' }}>{v.plate}</span>
+                        <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                          {getVehicleTypeLabel(v.type)}
+                        </div>
+                        <div style={{ marginTop: 8 }}>
+                          <EthiopianPlate
+                            plate={v.plate || v.plateNumber}
+                            regionAbbreviation={v.regionAbbreviation}
+                            regionCode={v.regionCode}
+                            amharicLetters={v.amharicLetters}
+                            vehicleNumber={v.vehicleNumber}
+                            color={v.color || v.plateColor}
+                            size="sm"
+                          />
+                        </div>
                       </div>
                     ))}
                   </div>

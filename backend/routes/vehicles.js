@@ -45,7 +45,43 @@ const ALLOWED_REGIONS = [
 ];
 
 function processPlateData(body) {
-  // Structured fields take priority
+  const rawPlate = String(body.plateNumber || body.plate || '').trim();
+  const isNational =
+    body.plateFormat === 'national' ||
+    String(body.regionAbbreviation || '').trim().toUpperCase() === 'ETH' ||
+    /^ETH\b/i.test(rawPlate);
+
+  if (isNational) {
+    let letters = String(body.plateLetters || body.amharicLetters || '').trim().toUpperCase();
+    let num = String(body.vehicleNumber || '').trim();
+
+    if ((!letters || !num) && rawPlate) {
+      const parts = rawPlate.split(/\s+/);
+      if (parts.length >= 3 && parts[0].toUpperCase() === 'ETH') {
+        letters = letters || parts[1].toUpperCase();
+        num = num || parts.slice(2).join('');
+      }
+    }
+
+    if (!letters || !/^[A-Z]{2,5}$/.test(letters)) {
+      throw new Error('National plate letters must be 2–5 English letters (e.g. AAA).');
+    }
+    if (!num || !/^\d+$/.test(num)) {
+      throw new Error('Vehicle number must contain digits only.');
+    }
+
+    const plate = `ETH ${letters} ${num}`;
+    return {
+      regionName: 'National (ETH)',
+      regionAbbreviation: 'ETH',
+      regionCode: null,
+      amharicLetters: letters,
+      vehicleNumber: num,
+      plateNumber: plate
+    };
+  }
+
+  // Structured fields take priority for Old Regional Plate
   if (body.regionName || body.regionAbbreviation || body.regionCode || body.amharicLetters || body.vehicleNumber) {
     let { regionName, regionAbbreviation, regionCode, amharicLetters, vehicleNumber } = body;
 
@@ -145,27 +181,11 @@ router.post('/', authenticate, async (req, res) => {
       });
     }
 
-    // 2. Verify garage exists in DB
-    const garage = await verifyGarage(garageId);
-    if (!garage) {
-      return res.status(400).json({ error: `Garage (${garageId}) does not exist in the database. Contact support.` });
-    }
-
-    // 3. Validate required fields
+    // 2. Validate required fields and plate details before DB queries
     const { customerId, make, model, year, vin, color, type } = req.body;
     if (!customerId) return res.status(400).json({ error: 'customerId is required.' });
     if (!model)      return res.status(400).json({ error: 'Vehicle model is required.' });
 
-    // 4. Verify customer exists and belongs to this garage
-    const customer = await prisma.customer.findUnique({ where: { id: customerId } });
-    if (!customer) {
-      return res.status(400).json({ error: `Customer (${customerId}) does not exist.` });
-    }
-    if (customer.garageId !== garageId) {
-      return res.status(403).json({ error: 'Customer does not belong to your garage.' });
-    }
-
-    // 5. Parse + validate plate number
     let plateDetails;
     try {
       plateDetails = processPlateData(req.body);
@@ -174,30 +194,40 @@ router.post('/', authenticate, async (req, res) => {
     }
     console.log(`[POST /vehicles] Plate: ${plateDetails.plateNumber}`);
 
-    // 6. Duplicate plate check
-    const duplicate = await prisma.vehicle.findUnique({
-      where: { plateNumber: plateDetails.plateNumber }
-    });
+    // 3. Verify garage, customer, and duplicate plate in parallel
+    const [garage, customer, duplicate] = await Promise.all([
+      verifyGarage(garageId),
+      prisma.customer.findUnique({ where: { id: customerId } }),
+      prisma.vehicle.findUnique({ where: { plateNumber: plateDetails.plateNumber } })
+    ]);
+
+    if (!garage) {
+      return res.status(400).json({ error: `Garage (${garageId}) does not exist in the database. Contact support.` });
+    }
+    if (!customer) {
+      return res.status(400).json({ error: `Customer (${customerId}) does not exist.` });
+    }
+    if (customer.garageId !== garageId) {
+      return res.status(403).json({ error: 'Customer does not belong to your garage.' });
+    }
     if (duplicate) {
       return res.status(400).json({ error: `Plate number "${plateDetails.plateNumber}" already exists.` });
     }
 
-    // 7. Create vehicle inside a transaction
-    const vehicle = await prisma.$transaction(async (tx) => {
-      return tx.vehicle.create({
-        data: {
-          garageId,
-          customerId,
-          make:  make  || '',
-          model,
-          year:  year  ? String(year) : null,
-          vin:   vin   || null,
-          color: color || null,
-          type:  type  || 'car',
-          ...plateDetails
-        },
-        include: { customer: true }
-      });
+    // 3. Create vehicle directly (single atomic statement; avoids 5s interactive $transaction timeout)
+    const vehicle = await prisma.vehicle.create({
+      data: {
+        garageId,
+        customerId,
+        make:  make  || '',
+        model,
+        year:  year  ? String(year) : null,
+        vin:   vin   || null,
+        color: color || null,
+        type:  type  || 'car',
+        ...plateDetails
+      },
+      include: { customer: true }
     });
 
     console.log(`[POST /vehicles] Created vehicle: ${vehicle.id} plate: ${vehicle.plateNumber}`);

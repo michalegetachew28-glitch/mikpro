@@ -8,6 +8,12 @@
   display: flex;
   flex-direction: column;
   gap: 20px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.settings-page .loc-page-container {
+  padding: 4px 0 16px;
 }
 
 .loc-header {
@@ -106,6 +112,7 @@
   display: flex;
   flex-direction: column;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  min-width: 0;
 }
 
 .loc-map-toolbar {
@@ -120,7 +127,7 @@
 
 .loc-search-box {
   flex: 1;
-  min-width: 240px;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -128,14 +135,18 @@
   border: 1px solid var(--border, #cbd5e1);
   border-radius: 8px;
   padding: 6px 10px;
+  box-sizing: border-box;
 }
 
 .loc-search-icon {
   color: #94a3b8;
+  flex-shrink: 0;
 }
 
 .loc-search-box input {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   border: none;
   outline: none;
   font-size: 0.88rem;
@@ -152,6 +163,7 @@
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .loc-btn-gps {
@@ -241,6 +253,7 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
 }
 
 .loc-card {
@@ -249,6 +262,8 @@
   border-radius: 14px;
   padding: 18px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .loc-card h3 {
@@ -271,7 +286,13 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  gap: 12px;
   margin-bottom: 12px;
+}
+
+.loc-card-header-flex > div {
+  min-width: 0;
+  flex: 1;
 }
 
 .loc-form-group {
@@ -279,6 +300,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .loc-form-group label {
@@ -298,6 +320,9 @@
   font-size: 0.88rem;
   outline: none;
   transition: border-color 0.2s;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .loc-form-group input:focus,
@@ -322,6 +347,7 @@
 
 .loc-range-slider {
   flex: 1;
+  min-width: 0;
   accent-color: #6366f1;
   cursor: pointer;
 }
@@ -372,6 +398,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .loc-input-addon input {
@@ -405,6 +432,8 @@
 .loc-toggle-text {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  flex: 1;
 }
 
 .loc-toggle-text strong {
@@ -422,6 +451,7 @@
   height: 18px;
   accent-color: #6366f1;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 /* Switch */
@@ -430,6 +460,7 @@
   display: inline-block;
   width: 40px;
   height: 22px;
+  flex-shrink: 0;
 }
 
 .loc-switch input {
@@ -509,4 +540,126 @@ input:checked + .loc-slider:before {
 
 .dark-theme .loc-map-wrapper .leaflet-control-attribution a {
   color: #818cf8;
+}
+
+/* ── Mobile & Tablet Responsive Overrides ──────────────────────────────── */
+@media (max-width: 768px) {
+  .loc-page-container {
+    padding: 14px;
+    gap: 14px;
+  }
+
+  .settings-page .loc-page-container {
+    padding: 0 0 12px;
+  }
+
+  .loc-header {
+    gap: 12px;
+  }
+
+  .loc-header h1 {
+    font-size: 1.35rem;
+  }
+
+  .loc-subtitle {
+    font-size: 0.84rem;
+  }
+
+  .loc-btn-primary {
+    width: 100%;
+    justify-content: center;
+    padding: 12px 16px;
+    min-height: 44px;
+  }
+
+  .loc-content-grid {
+    gap: 16px;
+  }
+
+  .loc-map-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .loc-search-box {
+    width: 100%;
+  }
+
+  .loc-btn-gps {
+    width: 100%;
+    justify-content: center;
+    min-height: 40px;
+  }
+
+  .loc-map-wrapper {
+    height: 300px;
+  }
+
+  .loc-map-hint {
+    bottom: 8px;
+    left: 8px;
+    right: 8px;
+    padding: 6px 10px;
+    font-size: 0.74rem;
+  }
+
+  .loc-coords-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+    padding: 12px 14px;
+  }
+
+  .loc-coord-val {
+    font-size: 0.86rem;
+    word-break: break-word;
+  }
+
+  .loc-card {
+    padding: 14px;
+  }
+
+  .loc-preset-pill {
+    padding: 6px 12px;
+    min-height: 34px;
+  }
+}
+
+@media (max-width: 480px) {
+  .loc-page-container {
+    padding: 10px;
+  }
+
+  .settings-page .loc-page-container {
+    padding: 0 0 10px;
+  }
+
+  .loc-map-wrapper {
+    height: 260px;
+  }
+
+  .loc-form-row {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .loc-radius-controls {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .loc-range-slider {
+    flex: 1 1 100%;
+  }
+
+  .loc-radius-input-box {
+    min-width: 0;
+  }
+
+  .loc-toggle-item {
+    padding: 10px;
+    gap: 10px;
+  }
 }

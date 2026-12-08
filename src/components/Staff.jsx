@@ -98,6 +98,11 @@ const Staff = () => {
     setShowModal(false);
     setShowPermModal(false);
     setTargetAccount(null);
+    setEditingId(null);
+    setFormData({
+      name: '', role: 'mechanic', phone: '', address: '', password: '', confirmPassword: ''
+    });
+    setError('');
   };
 
   const handleToggleStatus = async (person) => {

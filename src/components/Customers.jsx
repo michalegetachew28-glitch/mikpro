@@ -5,6 +5,7 @@ import { Users, Search, Plus, Edit2, Trash2, Phone, Mail, MapPin, Car, X, Naviga
 import { useNavigate, useLocation } from 'react-router-dom';
 import PhoneInput from './PhoneInput';
 import { SkeletonListPage } from './SkeletonLoader';
+import { EthiopianPlate, PLATE_COLORS, NATIONAL_PLATE_COLORS, VEHICLE_TYPES, getVehicleTypeLabel, normalizePlateColor } from './EthiopianPlate';
 import './Customers.css';
 
 const APPROVED_REGIONS = [
@@ -79,7 +80,8 @@ const Customers = () => {
   const [showAddVehicleModal, setShowAddVehicleModal] = useState(false);
   const [vehicleFormData, setVehicleFormData] = useState({
     make: '', model: '', year: new Date().getFullYear(), plate: '', mileage: '',
-    regionName: 'Addis Ababa', regionAbbreviation: 'AA', regionCode: 1, amharicLetters: '', vehicleNumber: ''
+    type: 'car', color: 'black', plateFormat: 'regional', plateLetters: 'AAA',
+    regionName: 'Addis Ababa', regionAbbreviation: 'AA', regionCode: 1, amharicLetters: 'አአ', vehicleNumber: ''
   });
   const [vError, setVError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -94,7 +96,25 @@ const Customers = () => {
     (c.email || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const handleCloseModal = () => setShowModal(false);
+  const resetCustomerForm = () => {
+    setFormData({ name: '', phone: '', email: '', address: '', password: '', confirmPassword: '' });
+    setEditingId(null);
+    setError('');
+  };
+
+  const resetVehicleForm = () => {
+    setVehicleFormData({
+      make: '', model: '', year: new Date().getFullYear(), plate: '', mileage: '',
+      type: 'car', color: 'black', plateFormat: 'regional', plateLetters: 'AAA',
+      regionName: 'Addis Ababa', regionAbbreviation: 'AA', regionCode: 1, amharicLetters: 'አአ', vehicleNumber: ''
+    });
+    setVError('');
+  };
+
+  const handleCloseModal = () => {
+    setShowModal(false);
+    resetCustomerForm();
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -176,10 +196,14 @@ const Customers = () => {
       year: new Date().getFullYear(), 
       plate: '', 
       mileage: '',
+      type: 'car',
+      color: 'black',
+      plateFormat: 'regional',
+      plateLetters: 'AAA',
       regionName: 'Addis Ababa',
       regionAbbreviation: 'AA',
       regionCode: 1,
-      amharicLetters: '',
+      amharicLetters: 'አአ',
       vehicleNumber: ''
     });
     setVError('');
@@ -191,29 +215,68 @@ const Customers = () => {
     if (!selectedCustomer) return;
     setVError('');
 
-    const targetAbbrev = vehicleFormData.regionAbbreviation === 'DD' ? 'DR' : vehicleFormData.regionAbbreviation;
-    const targetRegion = vehicleFormData.regionName === 'Dire Dawa' ? 'Dire Dawa' : vehicleFormData.regionName;
+    let constructedPlate = '';
+    let platePayloadFields = {};
 
-    const codeVal = parseInt(vehicleFormData.regionCode, 10);
-    if (isNaN(codeVal) || codeVal < 1 || codeVal > 5) {
-      setVError('Code must be between 1 and 5.');
-      return;
+    if (vehicleFormData.plateFormat === 'national') {
+      const letters = (vehicleFormData.plateLetters || '').trim().toUpperCase();
+      if (!letters || !/^[A-Z]{2,5}$/.test(letters)) {
+        setVError('Plate letters must be 2–5 English letters (e.g. AAA).');
+        return;
+      }
+      if (!vehicleFormData.vehicleNumber || !/^\d+$/.test(vehicleFormData.vehicleNumber.trim())) {
+        setVError('Vehicle number must consist only of digits.');
+        return;
+      }
+      const num = vehicleFormData.vehicleNumber.trim();
+      constructedPlate = `ETH ${letters} ${num}`;
+      const safeColor = (vehicleFormData.color === 'black' || vehicleFormData.color === 'green') ? vehicleFormData.color : 'black';
+      platePayloadFields = {
+        plateFormat: 'national',
+        color: safeColor,
+        regionAbbreviation: 'ETH',
+        regionName: 'National (ETH)',
+        regionCode: null,
+        amharicLetters: letters,
+        vehicleNumber: num,
+        plate: constructedPlate,
+      };
+    } else {
+      const targetAbbrev = vehicleFormData.regionAbbreviation === 'DD' ? 'DR' : vehicleFormData.regionAbbreviation;
+      const targetRegion = vehicleFormData.regionName === 'Dire Dawa' ? 'Dire Dawa' : vehicleFormData.regionName;
+
+      const codeVal = parseInt(vehicleFormData.regionCode, 10);
+      if (isNaN(codeVal) || codeVal < 1 || codeVal > 5) {
+        setVError('Code must be between 1 and 5.');
+        return;
+      }
+
+      if (!vehicleFormData.vehicleNumber || !/^\d+$/.test(vehicleFormData.vehicleNumber.trim())) {
+        setVError('Vehicle number must consist only of digits.');
+        return;
+      }
+
+      if (!vehicleFormData.amharicLetters || !vehicleFormData.amharicLetters.trim()) {
+        setVError('Amharic letters are required.');
+        return;
+      }
+
+      const num = vehicleFormData.vehicleNumber.trim();
+      constructedPlate = `${targetAbbrev} ${codeVal} ${vehicleFormData.amharicLetters.trim()} ${num}`;
+      platePayloadFields = {
+        plateFormat: 'regional',
+        color: normalizePlateColor(vehicleFormData.color),
+        regionAbbreviation: targetAbbrev,
+        regionName: targetRegion,
+        regionCode: codeVal,
+        amharicLetters: vehicleFormData.amharicLetters.trim(),
+        vehicleNumber: num,
+        plate: constructedPlate,
+      };
     }
-
-    if (!vehicleFormData.vehicleNumber || !/^\d+$/.test(vehicleFormData.vehicleNumber.trim())) {
-      setVError('Vehicle number must consist only of digits.');
-      return;
-    }
-
-    if (!vehicleFormData.amharicLetters || !vehicleFormData.amharicLetters.trim()) {
-      setVError('Amharic letters are required.');
-      return;
-    }
-
-    const constructedPlate = `${targetAbbrev} ${codeVal} ${vehicleFormData.amharicLetters.trim()} ${vehicleFormData.vehicleNumber.trim()}`;
 
     const duplicate = (vehicles || []).some(
-      v => v.plate.toUpperCase().replace(/\s+/g, '') === constructedPlate.toUpperCase().replace(/\s+/g, '')
+      v => (v.plate || v.plateNumber || '').toUpperCase().replace(/\s+/g, '') === constructedPlate.toUpperCase().replace(/\s+/g, '')
     );
 
     if (duplicate) {
@@ -224,20 +287,20 @@ const Customers = () => {
     const newVehicle = {
       customerId: selectedCustomer.id,
       ...vehicleFormData,
-      regionAbbreviation: targetAbbrev,
-      regionName: targetRegion,
-      regionCode: codeVal,
-      amharicLetters: vehicleFormData.amharicLetters.trim(),
-      vehicleNumber: vehicleFormData.vehicleNumber.trim(),
-      plate: constructedPlate,
+      type: vehicleFormData.type || 'car',
+      ...platePayloadFields,
       year: parseInt(vehicleFormData.year),
       mileage: parseInt(vehicleFormData.mileage) || 0
     };
     
     try {
-      await addItem('vehicles', newVehicle);
+      const saved = await addItem('vehicles', newVehicle);
+      if (!saved) {
+        setVError(t("failedToSyncDatabase"));
+        return;
+      }
+      resetVehicleForm();
       setShowAddVehicleModal(false);
-      addNotification(t("Vehicle registered successfully!"), 'success');
     } catch (err) {
       setVError(err.message || t("failedToSyncDatabase"));
     }
@@ -522,95 +585,201 @@ const Customers = () => {
               </div>
               {vError && <div className="auth-error" style={{ marginBottom: '15px', color: 'var(--danger)', fontSize: '0.85rem' }}>{vError}</div>}
 
+              <div className="form-group">
+                <label>{t("Vehicle Type")}</label>
+                <select
+                  value={vehicleFormData.type}
+                  onChange={e => setVehicleFormData({ ...vehicleFormData, type: e.target.value })}
+                >
+                  {VEHICLE_TYPES.map(vt => (
+                    <option key={vt.id} value={vt.id}>{vt.label}</option>
+                  ))}
+                </select>
+              </div>
+
               <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: '16px', marginBottom: '16px', background: 'rgba(255, 255, 255, 0.02)' }}>
-                <h3 style={{ fontSize: '0.9rem', marginBottom: '12px', fontWeight: 'bold', color: 'var(--text-primary)' }}>Ethiopian Plate Details</h3>
-                
-                <div className="form-group grid-2-col" style={{ marginBottom: '12px' }}>
-                  <div>
-                    <label>Region *</label>
-                    <select 
-                      value={vehicleFormData.regionAbbreviation} 
-                      onChange={(e) => {
-                        const abbrev = e.target.value;
-                        const match = APPROVED_REGIONS.find(r => r.abbreviation === abbrev);
-                        if (match) {
-                          setVehicleFormData(prev => {
-                            const plate = `${match.abbreviation} ${prev.regionCode} ${prev.amharicLetters} ${prev.vehicleNumber}`;
-                            return { ...prev, regionAbbreviation: match.abbreviation, regionName: match.name, plate };
-                          });
-                        }
-                      }}
-                      required
-                    >
-                      {APPROVED_REGIONS.map(r => (
-                        <option key={r.abbreviation} value={r.abbreviation}>{r.name} ({r.abbreviation})</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label>Code (1-5) *</label>
-                    <select 
-                      value={vehicleFormData.regionCode} 
-                      onChange={(e) => {
-                        const codeVal = parseInt(e.target.value, 10);
-                        setVehicleFormData(prev => {
-                          const plate = `${prev.regionAbbreviation} ${codeVal} ${prev.amharicLetters} ${prev.vehicleNumber}`;
-                          return { ...prev, regionCode: codeVal, plate };
-                        });
-                      }}
-                      required
-                    >
-                      {CODES.map(c => (
-                        <option key={c} value={c}>{c}</option>
-                      ))}
-                    </select>
-                  </div>
+                <h3 style={{ fontSize: '0.9rem', marginBottom: '12px', fontWeight: 'bold', color: 'var(--text-primary)' }}>
+                  {t("Ethiopian Plate Details")}
+                </h3>
+
+                <div className="plate-format-selector" role="group" aria-label={t("Plate Format")}>
+                  <button
+                    type="button"
+                    className={`plate-format-btn ${vehicleFormData.plateFormat === 'regional' ? 'active' : ''}`}
+                    onClick={() => setVehicleFormData(prev => ({ ...prev, plateFormat: 'regional' }))}
+                  >
+                    {t("Old Regional Plate")}
+                  </button>
+                  <button
+                    type="button"
+                    className={`plate-format-btn ${vehicleFormData.plateFormat === 'national' ? 'active' : ''}`}
+                    onClick={() => setVehicleFormData(prev => {
+                      const nextColor = (prev.color === 'black' || prev.color === 'green') ? prev.color : 'black';
+                      return {
+                        ...prev,
+                        plateFormat: 'national',
+                        plateLetters: (prev.plateLetters || 'AAA').toUpperCase(),
+                        color: nextColor,
+                        plate: `ETH ${(prev.plateLetters || 'AAA').toUpperCase()} ${prev.vehicleNumber}`
+                      };
+                    })}
+                  >
+                    {t("New ETH National Plate")}
+                  </button>
                 </div>
 
-                <div className="form-group grid-2-col" style={{ marginBottom: '12px' }}>
-                  <div>
-                    <label>Amharic Letters *</label>
-                    <input 
-                      type="text" 
-                      value={vehicleFormData.amharicLetters} 
-                      onChange={(e) => {
-                        const letters = e.target.value;
-                        setVehicleFormData(prev => {
-                          const plate = `${prev.regionAbbreviation} ${prev.regionCode} ${letters} ${prev.vehicleNumber}`;
-                          return { ...prev, amharicLetters: letters, plate };
-                        });
-                      }}
-                      placeholder="e.g. አአ"
-                      required
-                    />
+                {vehicleFormData.plateFormat === 'national' ? (
+                  <div className="form-group grid-2-col" style={{ marginBottom: '12px' }}>
+                    <div>
+                      <label>{t("Letter Series")} *</label>
+                      <input
+                        type="text"
+                        maxLength={5}
+                        className="uppercase-input"
+                        value={vehicleFormData.plateLetters}
+                        onChange={(e) => {
+                          const letters = e.target.value.replace(/[^a-zA-Z]/g, '').toUpperCase();
+                          setVehicleFormData(prev => ({
+                            ...prev,
+                            plateLetters: letters,
+                            plate: `ETH ${letters} ${prev.vehicleNumber}`
+                          }));
+                        }}
+                        placeholder="AAA"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label>{t("Registration Number")} *</label>
+                      <input
+                        type="text"
+                        value={vehicleFormData.vehicleNumber}
+                        onChange={(e) => {
+                          const num = e.target.value.replace(/\D/g, '');
+                          setVehicleFormData(prev => ({
+                            ...prev,
+                            vehicleNumber: num,
+                            plate: `ETH ${prev.plateLetters} ${num}`
+                          }));
+                        }}
+                        placeholder="e.g. 12345"
+                        required
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label>Vehicle Number *</label>
-                    <input 
-                      type="text" 
-                      value={vehicleFormData.vehicleNumber} 
-                      onChange={(e) => {
-                        const num = e.target.value.replace(/\D/g, ''); // Digits only
-                        setVehicleFormData(prev => {
-                          const plate = `${prev.regionAbbreviation} ${prev.regionCode} ${prev.amharicLetters} ${num}`;
-                          return { ...prev, vehicleNumber: num, plate };
-                        });
-                      }}
-                      placeholder="e.g. 12345"
-                      required
-                    />
+                ) : (
+                  <>
+                    <div className="form-group grid-2-col" style={{ marginBottom: '12px' }}>
+                      <div>
+                        <label>Region *</label>
+                        <select 
+                          value={vehicleFormData.regionAbbreviation} 
+                          onChange={(e) => {
+                            const abbrev = e.target.value;
+                            const match = APPROVED_REGIONS.find(r => r.abbreviation === abbrev);
+                            if (match) {
+                              setVehicleFormData(prev => {
+                                const plate = `${match.abbreviation} ${prev.regionCode} ${prev.amharicLetters} ${prev.vehicleNumber}`;
+                                return { ...prev, regionAbbreviation: match.abbreviation, regionName: match.name, plate };
+                              });
+                            }
+                          }}
+                          required
+                        >
+                          {APPROVED_REGIONS.map(r => (
+                            <option key={r.abbreviation} value={r.abbreviation}>{r.name} ({r.abbreviation})</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label>Code (1-5) *</label>
+                        <select 
+                          value={vehicleFormData.regionCode} 
+                          onChange={(e) => {
+                            const codeVal = parseInt(e.target.value, 10);
+                            setVehicleFormData(prev => {
+                              const plate = `${prev.regionAbbreviation} ${codeVal} ${prev.amharicLetters} ${prev.vehicleNumber}`;
+                              return { ...prev, regionCode: codeVal, plate };
+                            });
+                          }}
+                          required
+                        >
+                          {CODES.map(c => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="form-group grid-2-col" style={{ marginBottom: '12px' }}>
+                      <div>
+                        <label>Amharic Letters *</label>
+                        <input 
+                          type="text" 
+                          value={vehicleFormData.amharicLetters} 
+                          onChange={(e) => {
+                            const letters = e.target.value;
+                            setVehicleFormData(prev => {
+                              const plate = `${prev.regionAbbreviation} ${prev.regionCode} ${letters} ${prev.vehicleNumber}`;
+                              return { ...prev, amharicLetters: letters, plate };
+                            });
+                          }}
+                          placeholder="e.g. አአ"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label>Vehicle Number *</label>
+                        <input 
+                          type="text" 
+                          value={vehicleFormData.vehicleNumber} 
+                          onChange={(e) => {
+                            const num = e.target.value.replace(/\D/g, ''); // Digits only
+                            setVehicleFormData(prev => {
+                              const plate = `${prev.regionAbbreviation} ${prev.regionCode} ${prev.amharicLetters} ${num}`;
+                              return { ...prev, vehicleNumber: num, plate };
+                            });
+                          }}
+                          placeholder="e.g. 12345"
+                          required
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                <div className="form-group" style={{ marginBottom: '12px' }}>
+                  <label>{t("Plate Color")} *</label>
+                  <div className="plate-color-picker">
+                    {(vehicleFormData.plateFormat === 'national' ? NATIONAL_PLATE_COLORS : PLATE_COLORS).map(pc => (
+                      <button
+                        key={pc.id}
+                        type="button"
+                        className={`plate-color-option ${vehicleFormData.color === pc.id ? 'active' : ''}`}
+                        style={{ '--swatch-color': pc.hex }}
+                        onClick={() => setVehicleFormData(prev => ({ ...prev, color: pc.id }))}
+                      >
+                        <span className="plate-color-dot" />
+                        <span>{pc.label}</span>
+                      </button>
+                    ))}
                   </div>
                 </div>
 
                 {/* Live Plate Preview Box */}
                 <div className="plate-preview-container">
                   <div className="plate-preview-title">{t("Live Plate Preview")}</div>
-                  <div className="ethiopian-plate-preview">
-                    <div className="plate-region">{vehicleFormData.regionAbbreviation || 'AA'}</div>
-                    <div className="plate-code">{vehicleFormData.regionCode || '1'}</div>
-                    <div className="plate-amharic">{vehicleFormData.amharicLetters || '—'}</div>
-                    <div className="plate-number">{vehicleFormData.vehicleNumber || '—————'}</div>
-                  </div>
+                  <EthiopianPlate
+                    plate={vehicleFormData.plate}
+                    plateFormat={vehicleFormData.plateFormat}
+                    regionAbbreviation={vehicleFormData.plateFormat === 'national' ? 'ETH' : vehicleFormData.regionAbbreviation}
+                    regionCode={vehicleFormData.regionCode}
+                    amharicLetters={vehicleFormData.plateFormat === 'national' ? vehicleFormData.plateLetters : vehicleFormData.amharicLetters}
+                    plateLetters={vehicleFormData.plateLetters}
+                    vehicleNumber={vehicleFormData.vehicleNumber}
+                    color={vehicleFormData.color}
+                    size="lg"
+                  />
                 </div>
               </div>
 
@@ -666,12 +835,23 @@ const Customers = () => {
                     }}>
                       <Car size={20} />
                     </div>
-                    <div style={{ flex: 1 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
                         {v.year} {v.make} {v.model}
                       </div>
-                      <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                        {t("Plate")}: <strong>{v.plate}</strong>
+                      <div style={{ marginTop: 6 }}>
+                        <EthiopianPlate
+                          plate={v.plate || v.plateNumber}
+                          regionAbbreviation={v.regionAbbreviation}
+                          regionCode={v.regionCode}
+                          amharicLetters={v.amharicLetters}
+                          vehicleNumber={v.vehicleNumber}
+                          color={v.color || v.plateColor}
+                          size="sm"
+                        />
+                      </div>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 6 }}>
+                        {getVehicleTypeLabel(v.type)}
                         {v.mileage ? ` · ${Number(v.mileage).toLocaleString()} ${t('kilometersShort')}` : ''}
                       </div>
                     </div>

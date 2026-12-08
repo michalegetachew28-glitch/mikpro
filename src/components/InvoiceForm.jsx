@@ -56,6 +56,20 @@ const InvoiceForm = ({ onClose, onSave, prefill }) => {
     return false;
   });
 
+  const resetInvoiceForm = () => {
+    setCustomerId('');
+    setVehicleId('');
+    setRepairId('');
+    setLaborCost(0);
+    setDiscount(0);
+    setTaxRate(billingSettings?.taxRate || 15);
+    setNotes('');
+    setError('');
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    setDueDate(d.toISOString().split('T')[0]);
+  };
+
   const calculateSubtotal = () => parseFloat(laborCost || 0);
 
   const handleSubmit = async (e) => {
@@ -114,6 +128,7 @@ const InvoiceForm = ({ onClose, onSave, prefill }) => {
         date: data.createdAt || new Date().toISOString()
       };
 
+      resetInvoiceForm();
       onSave(newInvoice);
     } catch (err) {
       setError(err.message || 'Failed to create invoice. Please try again.');

@@ -8,6 +8,7 @@ import { toEthiopian, formatEthiopianDate } from '../utils/ethiopianDate';
 import EthiopianSelector from './EthiopianSelector';
 import { SkeletonListPage } from './SkeletonLoader';
 import ErrorState from './ErrorState';
+import { EthiopianPlate } from './EthiopianPlate';
 import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
@@ -275,7 +276,20 @@ const Repairs = () => {
     setShowModal(true);
   };
 
-  const handleCloseModal = () => setShowModal(false);
+  const handleCloseModal = () => {
+    setShowModal(false);
+    setEditingId(null);
+    setFormData({
+      vehicleId: '',
+      mechanicId: '',
+      status: 'pending',
+      notes: '',
+      laborCost: '',
+      dateIn: new Date().toISOString().split('T')[0],
+      mileage: '',
+      parts: []
+    });
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -592,6 +606,7 @@ const Repairs = () => {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to register vehicle');
       addNotification(`Vehicle ${regForm.plateNumber} registered successfully!`, 'success');
+      setRegForm({ plateNumber: '', make: '', model: '', year: String(new Date().getFullYear()), vin: '' });
       setShowRegisterModal(false);
       setRegisterTarget(null);
     } catch (err) {
@@ -1070,7 +1085,15 @@ const Repairs = () => {
                                           ACTIVE #{activeRep.id.toUpperCase().slice(-8)}
                                         </span>
                                       )}
-                                      <div className="plate-badge-small" style={{ margin: 0 }}>{v.plate}</div>
+                                      <EthiopianPlate
+                                        plate={v.plate || v.plateNumber}
+                                        regionAbbreviation={v.regionAbbreviation}
+                                        regionCode={v.regionCode}
+                                        amharicLetters={v.amharicLetters}
+                                        vehicleNumber={v.vehicleNumber}
+                                        color={v.color || v.plateColor}
+                                        size="sm"
+                                      />
                                     </div>
                                   </div>
                                   <div style={{ fontSize: '0.8rem', opacity: 0.6, marginTop: 4 }}>{v.year} {v.make} {v.model}</div>
@@ -1713,9 +1736,21 @@ const RepairHistoryCard = ({
   return (
     <div className={`repair-card ${repair.assignmentStatus === 'declined' ? 'card-declined' : ''}`} key={repair.id}>
       <div className="repair-card-header">
-        <span className="plate-badge-small" style={{ margin: 0, fontSize: '1.2rem', padding: '6px 12px' }}>
-          {vehicle?.plateNumber || vehicle?.plate || t('No Plate')}
-        </span>
+        {vehicle ? (
+          <EthiopianPlate
+            plate={vehicle.plateNumber || vehicle.plate}
+            regionAbbreviation={vehicle.regionAbbreviation}
+            regionCode={vehicle.regionCode}
+            amharicLetters={vehicle.amharicLetters}
+            vehicleNumber={vehicle.vehicleNumber}
+            color={vehicle.color || vehicle.plateColor}
+            size="md"
+          />
+        ) : (
+          <span className="plate-badge-small" style={{ margin: 0 }}>
+            {t('No Plate')}
+          </span>
+        )}
         <div className="action-buttons">
           {/* Message Customer button — only visible to non-customers */}
           {owner && currentUser?.role !== 'customer' && (

@@ -1,0 +1,357 @@
+/* EthiopianPlate.css - Realistic Ethiopian License Plate & Vehicle Visual */
+
+.et-plate {
+  --plate-ink: #111827;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #ffffff;
+  color: var(--plate-ink);
+  border: 3px solid var(--plate-ink);
+  border-radius: 8px;
+  padding: 8px 16px;
+  box-shadow:
+    0 2px 6px rgba(15, 23, 42, 0.12),
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.9),
+    inset 0 1px 3px rgba(15, 23, 42, 0.08);
+  font-family: 'Consolas', 'Roboto Mono', 'Courier New', monospace;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  user-select: none;
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow: hidden;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+/* Color variants — background ALWAYS stays WHITE */
+.et-plate--black {
+  --plate-ink: #111827;
+}
+
+.et-plate--green {
+  --plate-ink: #15803d;
+}
+
+.et-plate--orange {
+  --plate-ink: #ea580c;
+}
+
+.et-plate--blue {
+  --plate-ink: #1d4ed8;
+}
+
+/* Subtle metallic mounting rivets */
+.et-plate__rivet {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  border: 1px solid #94a3b8;
+  flex-shrink: 0;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.25);
+}
+
+.et-plate__body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.et-plate__region-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.05;
+  padding-right: 8px;
+  border-right: 2px solid currentColor;
+  flex-shrink: 0;
+}
+
+.et-plate__amharic {
+  font-size: 0.78em;
+  font-weight: 800;
+  letter-spacing: 0;
+  font-family: 'Nyala', 'Noto Sans Ethiopic', system-ui, sans-serif;
+}
+
+.et-plate__region {
+  font-size: 0.72em;
+  font-weight: 800;
+  opacity: 0.92;
+}
+
+.et-plate__code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.55em;
+  height: 1.55em;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  font-size: 0.9em;
+  font-weight: 900;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.et-plate__number {
+  font-size: 1.32em;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* New ETH National Plate Layout (matches official white ETH plate design) */
+.et-plate--national {
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 6px 14px 6px 10px;
+  border-radius: 9px;
+  box-shadow:
+    0 3px 8px rgba(15, 23, 42, 0.14),
+    inset 0 0 0 2px #ffffff,
+    inset 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+
+.et-plate--national .et-plate__body {
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+.et-plate__eth-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding-right: 10px;
+  border-right: 1.5px solid rgba(15, 23, 42, 0.14);
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.et-plate__eth-am {
+  font-size: 0.72em;
+  font-weight: 900;
+  color: #1f2937;
+  font-family: 'Nyala', 'Noto Sans Ethiopic', system-ui, sans-serif;
+  letter-spacing: 0;
+}
+
+.et-plate__eth-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5px 5px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.22);
+  border-radius: 3px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14);
+  font-size: 0.56em;
+  font-weight: 800;
+  color: #1f2937;
+  letter-spacing: 0.06em;
+  font-family: 'Times New Roman', Georgia, serif;
+}
+
+.et-plate__qr {
+  width: 16px;
+  height: 16px;
+  color: #334155;
+  margin-top: 1px;
+  flex-shrink: 0;
+}
+
+.et-plate__national-code {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: 'Arial Narrow', 'Roboto Condensed', 'Segoe UI', system-ui, sans-serif;
+  font-size: 1.52em;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--plate-ink);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8), 0 -0.5px 0 rgba(0, 0, 0, 0.15);
+}
+
+.et-plate--lg.et-plate--national {
+  padding: 8px 18px 8px 12px;
+}
+
+.et-plate--lg .et-plate__qr {
+  width: 20px;
+  height: 20px;
+}
+
+.et-plate--sm.et-plate--national {
+  padding: 4px 10px 4px 7px;
+  gap: 6px;
+}
+
+.et-plate--sm .et-plate__eth-col {
+  padding-right: 6px;
+}
+
+.et-plate--sm .et-plate__qr {
+  display: none;
+}
+
+.et-plate--sm .et-plate__national-code {
+  font-size: 1.25em;
+}
+
+/* Plate Format Selector */
+.plate-format-selector {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.plate-format-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border, #cbd5e1);
+  background: var(--bg-main, #ffffff);
+  color: var(--text-secondary, #64748b);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  text-align: center;
+}
+
+.plate-format-btn:hover {
+  border-color: var(--primary, #4361ee);
+  color: var(--text-primary, #1e293b);
+}
+
+.plate-format-btn.active {
+  background: rgba(67, 97, 238, 0.1);
+  border-color: var(--primary, #4361ee);
+  color: var(--primary, #4361ee);
+}
+
+@media (max-width: 480px) {
+  .plate-format-selector {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Size variants */
+.et-plate--lg {
+  font-size: 1.15rem;
+  padding: 10px 18px;
+  min-width: min(100%, 280px);
+  border-width: 3.5px;
+  border-radius: 10px;
+}
+
+.et-plate--md {
+  font-size: 0.95rem;
+  padding: 6px 12px;
+  border-width: 2.5px;
+  border-radius: 7px;
+  gap: 7px;
+}
+
+.et-plate--md .et-plate__rivet {
+  width: 5px;
+  height: 5px;
+}
+
+.et-plate--md .et-plate__body {
+  gap: 8px;
+}
+
+.et-plate--sm {
+  font-size: 0.78rem;
+  padding: 4px 8px;
+  border-width: 2px;
+  border-radius: 6px;
+  gap: 5px;
+}
+
+.et-plate--sm .et-plate__rivet {
+  display: none;
+}
+
+.et-plate--sm .et-plate__body {
+  gap: 6px;
+}
+
+.et-plate--sm .et-plate__region-group {
+  padding-right: 6px;
+  border-right-width: 1.5px;
+}
+
+/* Color Selector Swatches in Registration Modal */
+.plate-color-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.plate-color-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border, #cbd5e1);
+  background: var(--bg-main, #ffffff);
+  color: var(--text-primary, #1e293b);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  min-width: 0;
+}
+
+.plate-color-option:hover {
+  border-color: var(--primary, #4361ee);
+}
+
+.plate-color-option.active {
+  border-color: var(--swatch-color, #4361ee);
+  background: rgba(67, 97, 238, 0.08);
+  box-shadow: 0 0 0 2px rgba(67, 97, 238, 0.16);
+}
+
+.plate-color-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--swatch-color, #111827);
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.25);
+  flex-shrink: 0;
+}
+
+@media (max-width: 480px) {
+  .et-plate--lg {
+    font-size: 1rem;
+    padding: 8px 12px;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .plate-color-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

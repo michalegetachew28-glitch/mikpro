@@ -39,34 +39,49 @@ function fromJDN(jdn) {
   return new Date(y, m - 1, d);
 }
 
+function parseInputDate(date) {
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+    const [y, m, d] = date.trim().split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+  return new Date(date);
+}
+
 /**
  * Converts Gregorian Date to Ethiopian Date
  */
 export function toEthiopian(date) {
-  const gDate = new Date(date);
+  const gDate = parseInputDate(date);
   const jdn = getJDN(gDate.getFullYear(), gDate.getMonth() + 1, gDate.getDate());
-  
+
   const era = 1724221;
-  let n = jdn - era;
-  
-  const r = n % 1461;
-  const yearWithinCycle = Math.floor(r / 365);
-  const actualYearWithinCycle = r === 1460 ? 3 : yearWithinCycle;
-  const year = Math.floor(n / 1461) * 4 + actualYearWithinCycle;
+  const n = jdn - era;
 
-  // Re-calculate n to find month/day
-  const dayOfYear = n - (365 * year + Math.floor(year / 4));
-  
-  let month = Math.floor(dayOfYear / 30) + 1;
-  let day = (dayOfYear % 30) + 1;
+  const cycle = Math.floor(n / 1461);
+  const r = ((n % 1461) + 1461) % 1461;
 
-  if (day <= 0) {
-    month--;
-    day += 30;
+  let yearInCycle;
+  let dayOfYear;
+  if (r < 365) {
+    yearInCycle = 1;
+    dayOfYear = r;
+  } else if (r < 730) {
+    yearInCycle = 2;
+    dayOfYear = r - 365;
+  } else if (r < 1096) {
+    yearInCycle = 3; // Ethiopian leap year (366 days, Pagume has 6 days)
+    dayOfYear = r - 730;
+  } else {
+    yearInCycle = 4;
+    dayOfYear = r - 1096;
   }
 
+  const year = cycle * 4 + yearInCycle;
+  const month = Math.floor(dayOfYear / 30) + 1;
+  const day = (dayOfYear % 30) + 1;
+
   return {
-    year: year + 1,
+    year,
     month,
     day,
     monthName: ETHIOPIAN_MONTHS[month - 1]

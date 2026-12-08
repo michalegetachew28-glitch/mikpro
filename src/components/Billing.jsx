@@ -159,6 +159,7 @@ const Billing = () => {
   const handleSaveInvoice = (newInvoice) => {
     setInvoices(prev => [newInvoice, ...prev]);
     setShowInvoiceForm(false);
+    setPrefillInvoice(null);
     setSelectedInvoice(newInvoice);
     
     // Auto-display and scroll to invoice detail viewer.
@@ -1234,7 +1235,7 @@ const Billing = () => {
             <div className="invoice-list-section">
               <div style={{ padding: 16, borderBottom: '1px solid var(--border)' }}>
                 {(currentUser?.permissions?.includes('all') || (currentUser?.permissions?.includes('billing_manage') && !['inventoryManager', 'storekeeper'].includes(currentUser?.role))) && (
-                    <button className="btn-primary" style={{ width: '100%', padding: '12px' }} onClick={() => setShowInvoiceForm(true)}>
+                    <button className="btn-primary" style={{ width: '100%', padding: '12px' }} onClick={() => { setPrefillInvoice(null); setShowInvoiceForm(true); }}>
                       <FilePlus size={20} /> {t("Create New Invoice")}
                     </button>
                 )}
