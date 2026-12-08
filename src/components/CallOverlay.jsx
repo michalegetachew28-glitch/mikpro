@@ -16,10 +16,12 @@ const CallOverlay = () => {
 
   const [duration, setDuration] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
-  const [isSpeaker, setIsSpeaker] = useState(true);
+  const [isLoudMode, setIsLoudMode] = useState(false);
+  const [isRemoteMuted, setIsRemoteMuted] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [isControlsVisible, setIsControlsVisible] = useState(true);
   const [isCameraOff, setIsCameraOff] = useState(false);
+  const [isSwitchingCamera, setIsSwitchingCamera] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [pipPosition, setPipPosition] = useState({ x: 0, y: 0 });
   const [isDraggingPip, setIsDraggingPip] = useState(false);
@@ -41,6 +43,11 @@ const CallOverlay = () => {
   const remoteVideoRef = useRef(null);
   const remoteAudioRef = useRef(null);
   const controlsTimer = useRef(null);
+  const audioCtxRef = useRef(null);
+  const audioSourceRef = useRef(null);
+  const gainNodeRef = useRef(null);
+  const audioDestRef = useRef(null);
+  const sourceTrackIdRef = useRef(null);
 
   const {
     remoteStream,
@@ -70,10 +77,89 @@ const CallOverlay = () => {
     } catch (e) { /* ignore */ }
   }, []);
 
+  // Build or update Web Audio gain pipeline for Loud Sound Mode
+  const applyLoudAudioPipeline = useCallback(async (stream, loud) => {
+    const audioEl = remoteAudioRef.current;
+    if (!audioEl || !stream) return;
+
+    const audioTracks = stream.getAudioTracks();
+    if (!loud || audioTracks.length === 0) {
+      if (gainNodeRef.current) {
+        gainNodeRef.current.gain.value = 1.0;
+      }
+      if (audioEl.srcObject !== stream) {
+        audioEl.srcObject = stream;
+        audioEl.play().catch(() => {});
+      }
+      return;
+    }
+
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        audioCtxRef.current = new AudioCtx();
+        sourceTrackIdRef.current = null;
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+
+      const trackId = audioTracks[0].id;
+      if (sourceTrackIdRef.current !== trackId || !audioDestRef.current) {
+        try { audioSourceRef.current?.disconnect(); } catch (e) { /* ignore */ }
+        const source = ctx.createMediaStreamSource(new MediaStream(audioTracks));
+        const compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.setValueAtTime(-18, ctx.currentTime);
+        compressor.knee.setValueAtTime(18, ctx.currentTime);
+        compressor.ratio.setValueAtTime(6, ctx.currentTime);
+        compressor.attack.setValueAtTime(0.003, ctx.currentTime);
+        compressor.release.setValueAtTime(0.25, ctx.currentTime);
+
+        const gainNode = ctx.createGain();
+        gainNode.gain.setValueAtTime(2.6, ctx.currentTime);
+
+        const dest = ctx.createMediaStreamDestination();
+        source.connect(compressor);
+        compressor.connect(gainNode);
+        gainNode.connect(dest);
+
+        audioSourceRef.current = source;
+        gainNodeRef.current = gainNode;
+        audioDestRef.current = dest;
+        sourceTrackIdRef.current = trackId;
+      } else if (gainNodeRef.current) {
+        gainNodeRef.current.gain.setValueAtTime(2.6, ctx.currentTime);
+      }
+
+      if (audioDestRef.current && audioEl.srcObject !== audioDestRef.current.stream) {
+        audioEl.srcObject = audioDestRef.current.stream;
+        await audioEl.play().catch(() => {});
+      }
+    } catch (err) {
+      console.warn('[CallOverlay] Loud audio pipeline fallback:', err);
+      if (audioEl.srcObject !== stream) {
+        audioEl.srcObject = stream;
+        audioEl.play().catch(() => {});
+      }
+    }
+  }, []);
+
   // Attach remote stream to <video> and <audio> elements
   useEffect(() => {
     const attachStream = async (stream, element) => {
       if (!stream || !element) return;
+
+      if (element.tagName === 'AUDIO') {
+        element.muted = isRemoteMuted;
+        element.volume = 1.0;
+        if (isLoudMode && stream.getAudioTracks().length > 0) {
+          await applyLoudAudioPipeline(stream, true);
+          return;
+        }
+      }
 
       const currentTracksIds = (element.srcObject?.getTracks() || [])
         .map((t) => t.id)
@@ -84,11 +170,6 @@ const CallOverlay = () => {
         .map((t) => t.id)
         .sort()
         .join(',');
-
-      if (element.tagName === 'AUDIO') {
-        element.muted = !isSpeaker;
-        element.volume = 1.0;
-      }
 
       if (element.srcObject && currentTracksIds === newTracksIds) {
         if (stream.getTracks().length > 0 && element.paused) {
@@ -117,7 +198,7 @@ const CallOverlay = () => {
       attachStream(remoteStream, remoteVideoRef.current);
       attachStream(remoteStream, remoteAudioRef.current);
     }
-  }, [remoteStream, callState, videoState, isMinimized, isSpeaker]);
+  }, [remoteStream, callState, videoState, isMinimized, isLoudMode, isRemoteMuted, applyLoudAudioPipeline]);
 
   // Attach local stream to local preview video elements
   useEffect(() => {
@@ -264,42 +345,141 @@ const CallOverlay = () => {
     }
     mediaRequestingRef.current = false;
     setIsMuted(false);
-    setIsSpeaker(true);
+    setIsLoudMode(false);
+    setIsRemoteMuted(false);
     setIsCameraOff(false);
+    setIsSwitchingCamera(false);
     setIsMinimized(false);
     setShowSettings(false);
     setMediaError(null);
     setNeedsInteraction(false);
     setFacingMode('user');
     setPipPosition({ x: 0, y: 0 });
+    try { audioSourceRef.current?.disconnect(); } catch (e) { /* ignore */ }
+    if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+      audioCtxRef.current.close().catch(() => {});
+    }
+    audioCtxRef.current = null;
+    audioSourceRef.current = null;
+    gainNodeRef.current = null;
+    audioDestRef.current = null;
+    sourceTrackIdRef.current = null;
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
     if (localVideoFullRef.current) localVideoFullRef.current.srcObject = null;
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
     if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
   }, [callState, localStream]);
 
-  // Switch Camera without interrupting audio
+  // Switch Camera without interrupting audio (stop active video track first for mobile hardware release)
   const handleSwitchCamera = useCallback(async () => {
-    if (!localStream || activeCall?.type !== 'video') return;
+    if (!localStream || activeCall?.type !== 'video' || isSwitchingCamera) return;
     const nextMode = facingMode === 'user' ? 'environment' : 'user';
+    const currentVideoTrack = localStream.getVideoTracks()[0];
+    const currentDeviceId = currentVideoTrack?.getSettings?.()?.deviceId;
+
+    setIsSwitchingCamera(true);
+    setMediaError(null);
+
+    // Release active camera hardware before requesting the other camera (critical on Android/iOS)
+    localStream.getVideoTracks().forEach((t) => t.stop());
+
+    let newVideoStream = null;
     try {
-      const newVideoStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: nextMode, width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: false,
-      });
-      const newVideoTrack = newVideoStream.getVideoTracks()[0];
+      try {
+        newVideoStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { exact: nextMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+      } catch (exactErr) {
+        // Fallback: enumerate videoinput devices and pick the opposite/next camera by deviceId
+        const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+        const videoDevices = devices.filter((d) => d.kind === 'videoinput');
+        const pattern = nextMode === 'environment' ? /back|rear|environment/i : /front|user|selfie|facetime/i;
+        const targetDevice =
+          videoDevices.find((d) => d.deviceId !== currentDeviceId && pattern.test(d.label || '')) ||
+          videoDevices.find((d) => d.deviceId !== currentDeviceId);
+
+        if (targetDevice?.deviceId) {
+          newVideoStream = await navigator.mediaDevices.getUserMedia({
+            video: { deviceId: { exact: targetDevice.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false,
+          });
+        } else {
+          newVideoStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: nextMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false,
+          });
+        }
+      }
+
+      const newVideoTrack = newVideoStream?.getVideoTracks()[0];
       if (newVideoTrack) {
         newVideoTrack.enabled = !isCameraOff;
         await replaceTrack(newVideoTrack);
-        localStream.getVideoTracks().forEach((t) => t.stop());
         const combined = new MediaStream([...localStream.getAudioTracks(), newVideoTrack]);
-        setFacingMode(nextMode);
+        const actualFacing = newVideoTrack.getSettings?.()?.facingMode;
+        setFacingMode(actualFacing === 'user' || actualFacing === 'environment' ? actualFacing : nextMode);
         setLocalStream(combined);
+        if (localVideoRef.current) localVideoRef.current.srcObject = combined;
+        if (localVideoFullRef.current) localVideoFullRef.current.srcObject = combined;
       }
     } catch (err) {
-      console.warn('[CallOverlay] Failed to switch camera:', err);
+      console.warn('[CallOverlay] Failed to switch camera, restoring previous:', err);
+      try {
+        const fallbackStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        const fallbackTrack = fallbackStream.getVideoTracks()[0];
+        if (fallbackTrack) {
+          fallbackTrack.enabled = !isCameraOff;
+          await replaceTrack(fallbackTrack);
+          const combined = new MediaStream([...localStream.getAudioTracks(), fallbackTrack]);
+          setLocalStream(combined);
+        }
+      } catch (restoreErr) {
+        setMediaError('Unable to switch camera on this device');
+      }
+    } finally {
+      setIsSwitchingCamera(false);
     }
-  }, [localStream, activeCall?.type, facingMode, isCameraOff, replaceTrack]);
+  }, [localStream, activeCall?.type, facingMode, isCameraOff, isSwitchingCamera, replaceTrack]);
+
+  // Toggle Loud Sound / Speakerphone mode
+  const handleToggleLoudMode = useCallback(async () => {
+    const nextLoud = !isLoudMode;
+    setIsLoudMode(nextLoud);
+    if (nextLoud && isRemoteMuted) {
+      setIsRemoteMuted(false);
+    }
+
+    const audioEl = remoteAudioRef.current;
+    if (audioEl) {
+      audioEl.muted = false;
+      audioEl.volume = 1.0;
+    }
+
+    if (remoteStream) {
+      await applyLoudAudioPipeline(remoteStream, nextLoud);
+    }
+
+    // If setSinkId is supported and user hasn't manually picked a speaker, prefer loudspeaker when Loud Mode is ON
+    if (audioEl && typeof audioEl.setSinkId === 'function' && !selectedSpeakerId) {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const outputs = devices.filter((d) => d.kind === 'audiooutput');
+        setAudioOutputs(outputs);
+        if (nextLoud) {
+          const speakerDev = outputs.find((d) => /speaker|loud|built-in/i.test(d.label || ''));
+          if (speakerDev?.deviceId) {
+            await audioEl.setSinkId(speakerDev.deviceId).catch(() => {});
+          }
+        } else {
+          await audioEl.setSinkId('').catch(() => {});
+        }
+      } catch (e) { /* ignore */ }
+    }
+  }, [isLoudMode, isRemoteMuted, remoteStream, selectedSpeakerId, applyLoudAudioPipeline]);
 
   // Switch Microphone device cleanly
   const handleSelectMic = useCallback(
@@ -508,7 +688,7 @@ const CallOverlay = () => {
                   autoPlay
                   playsInline
                   muted
-                  className="mco-local-full-preview"
+                  className={`mco-local-full-preview ${facingMode === 'environment' ? 'is-back-camera' : ''}`}
                 />
               )}
 
@@ -543,7 +723,13 @@ const CallOverlay = () => {
                       <span>Cam Off</span>
                     </div>
                   ) : (
-                    <video ref={localVideoRef} autoPlay playsInline muted className="mco-pip-video" />
+                    <video
+                      ref={localVideoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className={`mco-pip-video ${facingMode === 'environment' ? 'is-back-camera' : ''}`}
+                    />
                   )}
                   <span className="mco-pip-tag">You</span>
                 </div>
@@ -601,6 +787,12 @@ const CallOverlay = () => {
                     statusText
                   )}
                 </p>
+                {isLoudMode && (
+                  <div className="mco-loud-pill">
+                    <Volume2 size={13} />
+                    <span>Loud Sound ON</span>
+                  </div>
+                )}
               </div>
 
               {isConnected && (
@@ -677,23 +869,25 @@ const CallOverlay = () => {
               {isVideo && (
                 <button
                   type="button"
-                  className="mco-dock-btn"
+                  className={`mco-dock-btn ${facingMode === 'environment' ? 'is-active' : ''}`}
                   onClick={handleSwitchCamera}
-                  title="Switch Camera"
+                  disabled={isSwitchingCamera}
+                  title={facingMode === 'user' ? 'Switch to Back Camera' : 'Switch to Selfie Camera'}
                   aria-label="Switch camera"
                 >
-                  <SwitchCamera size={20} />
+                  <SwitchCamera size={20} className={isSwitchingCamera ? 'spin' : ''} />
                 </button>
               )}
 
               <button
                 type="button"
-                className={`mco-dock-btn ${!isSpeaker ? 'is-active' : ''}`}
-                onClick={() => setIsSpeaker(!isSpeaker)}
-                title={isSpeaker ? 'Mute Speaker' : 'Unmute Speaker'}
-                aria-label={isSpeaker ? 'Mute speaker' : 'Unmute speaker'}
+                className={`mco-dock-btn mco-loud-btn ${isLoudMode ? 'is-loud' : ''} ${isRemoteMuted ? 'is-muted-audio' : ''}`}
+                onClick={handleToggleLoudMode}
+                title={isLoudMode ? 'Loud Sound ON (Tap for Normal)' : 'Loud Sound OFF (Tap for Loud)'}
+                aria-label={isLoudMode ? 'Turn off loud sound' : 'Turn on loud sound'}
               >
-                {isSpeaker ? <Volume2 size={20} /> : <VolumeX size={20} />}
+                {isRemoteMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                <span className="mco-loud-label">Loud</span>
               </button>
 
               <button
@@ -765,6 +959,26 @@ const CallOverlay = () => {
                   </label>
                 )}
 
+                <div className="mco-setting-row">
+                  <span>Loud Sound Mode (Boost)</span>
+                  <button
+                    type="button"
+                    className={`mco-toggle-chip ${isLoudMode ? 'on' : ''}`}
+                    onClick={handleToggleLoudMode}
+                  >
+                    {isLoudMode ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+                <div className="mco-setting-row">
+                  <span>Mute Incoming Audio</span>
+                  <button
+                    type="button"
+                    className={`mco-toggle-chip ${isRemoteMuted ? 'on warn' : ''}`}
+                    onClick={() => setIsRemoteMuted(!isRemoteMuted)}
+                  >
+                    {isRemoteMuted ? 'Muted' : 'Active'}
+                  </button>
+                </div>
                 <div className="mco-setting-row">
                   <span>Echo Cancellation & Noise Suppression</span>
                   <Wifi size={14} className="mco-ok-icon" />

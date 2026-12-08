@@ -457,6 +457,10 @@
   opacity: 0.85;
 }
 
+.mco-local-full-preview.is-back-camera {
+  transform: none;
+}
+
 .mco-video-placeholder {
   position: absolute;
   inset: 0;
@@ -539,6 +543,10 @@
   height: 100%;
   object-fit: cover;
   transform: scaleX(-1);
+}
+
+.mco-pip-video.is-back-camera {
+  transform: none;
 }
 
 .mco-pip-off {
@@ -658,6 +666,63 @@
 .mco-dock-btn.is-active {
   background: #ffffff;
   color: #0f172a;
+}
+
+.mco-dock-btn.mco-loud-btn {
+  width: auto;
+  min-width: 56px;
+  padding: 0 12px;
+  gap: 5px;
+  border-radius: 24px;
+}
+
+.mco-loud-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.mco-dock-btn.mco-loud-btn.is-loud {
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.42);
+}
+
+.mco-loud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(16, 185, 129, 0.2);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #6ee7b7;
+}
+
+.mco-toggle-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mco-toggle-chip.on {
+  background: rgba(16, 185, 129, 0.25);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #6ee7b7;
+}
+
+.mco-toggle-chip.on.warn {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
 }
 
 .mco-dock-btn.end {
