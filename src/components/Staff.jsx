@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
-import { BriefcaseBusiness, Plus, Edit2, Trash2, MessageSquare, Navigation, Shield, UserX, UserCheck, Settings2 } from 'lucide-react';
+import { BriefcaseBusiness, Plus, Edit2, Trash2, MessageSquare, Navigation, Shield, UserX, UserCheck, Settings2, UserPlus, Check, X as XIcon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import PhoneInput from './PhoneInput';
 import { api } from '../services/api';
@@ -19,11 +19,9 @@ const ALL_PERMISSIONS = [
   'activity_view'
 ];
 
-const STAFF_SYNC_ROLES = ['admin', 'mechanic', 'receptionist', 'cashier', 'storekeeper', 'manager', 'inventoryManager'];
-
 const Staff = () => {
   const { 
-    openChatWith, t, language, logActivity, requestConfirmation, customers,
+    openChatWith, t, logActivity, requestConfirmation,
     isSyncing, isInitialLoadComplete, addItem, updateItem
   } = useAppContext();
   const navigate = useNavigate();
@@ -34,8 +32,8 @@ const Staff = () => {
   const [editingId, setEditingId] = useState(null);
   const [targetAccount, setTargetAccount] = useState(null);
   const [error, setError] = useState('');
-  const [activeTab, setActiveTab] = useState('staff'); // staff, customers
   const [staffList, setStaffList] = useState([]);
+  const [pendingRequests, setPendingRequests] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
 
   const [formData, setFormData] = useState({
@@ -43,31 +41,47 @@ const Staff = () => {
   });
   const [isPhoneValid, setIsPhoneValid] = useState(true);
 
-  // Load staff from backend
+  // Load staff & join requests from backend
   const loadStaff = useCallback(async () => {
-    if (!currentUser?.garageId) return;
+    if (!currentUser) return;
     setIsLoading(true);
     try {
       const data = await api.getStaff();
       setStaffList(Array.isArray(data) ? data : []);
+      if (currentUser?.garageId && ['admin', 'manager', 'coder'].includes(currentUser?.role)) {
+        const reqData = await api.getGarageRequests(currentUser.garageId).catch(() => null);
+        if (reqData) {
+          setPendingRequests(reqData.pendingRequests || []);
+        }
+      }
     } catch (err) {
       console.error('[Staff] Failed to load staff', err);
     } finally {
       setIsLoading(false);
     }
-  }, [currentUser?.garageId]);
+  }, [currentUser]);
+
+  const handleRequestAction = async (membershipId, action) => {
+    try {
+      await api.handleGarageRequest(currentUser.garageId, membershipId, { action });
+      await loadStaff();
+    } catch (err) {
+      setError(err.message || 'Failed to process join request');
+    }
+  };
 
   useEffect(() => {
     loadStaff();
   }, [loadStaff]);
 
   const filteredUsers = useMemo(() => {
-    if (activeTab === 'staff') {
-      return staffList.filter(Boolean);
-    }
-    // Customers tab - use customers from AppContext
-    return (customers || []).filter(Boolean);
-  }, [staffList, customers, activeTab]);
+    return (staffList || [])
+      .filter(Boolean)
+      .filter(s => {
+        const r = (s.role || '').toLowerCase();
+        return r !== 'admin' && r !== 'coder' && r !== 'customer';
+      });
+  }, [staffList]);
 
   const handleOpenModal = (person = null) => {
     setError('');
@@ -226,14 +240,54 @@ const Staff = () => {
           <div>
             <h1>{t('staff')}</h1>
             <p className="subtitle">
-              {t("Manage mechanics, admins, and permissions securely.")}
+              {t("Manage mechanics and staff permissions securely.")}
             </p>
           </div>
         </div>
-        <button className="btn-primary" onClick={() => handleOpenModal()}>
-          <Plus size={18} /> {t("Add Employee")}
-        </button>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button className="btn-primary" onClick={() => handleOpenModal()}>
+            <Plus size={18} /> {t("Add Employee")}
+          </button>
+        </div>
       </div>
+
+      {pendingRequests.length > 0 && (
+        <div className="pending-requests-panel" style={{ marginBottom: '20px', padding: '16px', borderRadius: '12px', border: '1px solid rgba(59, 130, 246, 0.3)', background: 'rgba(59, 130, 246, 0.06)' }}>
+          <h3 style={{ margin: '0 0 12px 0', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <UserPlus size={18} color="#3b82f6" /> Pending Employee Join Requests ({pendingRequests.length})
+          </h3>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '12px' }}>
+            {pendingRequests.map(reqItem => (
+              <div key={reqItem.id} style={{ padding: '12px', borderRadius: '10px', background: 'var(--card-bg, #fff)', border: '1px solid var(--border-color, rgba(148,163,184,0.25))', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                <div>
+                  <div style={{ fontWeight: 600 }}>{reqItem.user?.name}</div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    {reqItem.user?.phone} · Role: <strong style={{ textTransform: 'capitalize' }}>{reqItem.role}</strong>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button
+                    className="icon-btn-small"
+                    style={{ background: '#10b981', color: '#fff', borderRadius: '6px', padding: '6px' }}
+                    title="Approve"
+                    onClick={() => handleRequestAction(reqItem.id, 'approve')}
+                  >
+                    <Check size={15} />
+                  </button>
+                  <button
+                    className="icon-btn-small"
+                    style={{ background: '#ef4444', color: '#fff', borderRadius: '6px', padding: '6px' }}
+                    title="Reject"
+                    onClick={() => handleRequestAction(reqItem.id, 'reject')}
+                  >
+                    <XIcon size={15} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {isLoading || (isSyncing && !isInitialLoadComplete) ? (
         <SkeletonCardGrid count={6} />
@@ -241,30 +295,32 @@ const Staff = () => {
         <div className="staff-grid">
           {filteredUsers.filter(Boolean).map(person => (
           <div className={`staff-card ${person.status === 'inactive' ? 'inactive' : ''}`} key={person.id || person.phone}>
-            <div className="staff-actions">
-              <button
-                className="icon-btn-small"
-                onClick={() => handleToggleStatus(person)}
-                title={person.status === 'inactive' ? t('active') : t('inactive')}
-                style={{ color: person.status === 'inactive' ? 'var(--success)' : 'var(--danger)' }}
-              >
-                {person.status === 'inactive' ? <UserCheck size={16} /> : <UserX size={16} />}
-              </button>
-              <button className="icon-btn-small" onClick={() => handleOpenPermModal(person)} title={t("Manage Permissions")}>
-                <Shield size={16} />
-              </button>
-              <button className="icon-btn-small" onClick={() => handleOpenModal(person)} title={t('edit')}>
-                <Edit2 size={16} />
-              </button>
-              <button
-                className="icon-btn-small delete-btn"
-                onClick={() => requestConfirmation(t('confirmDeleteStaff'), () => handleDeletePerson(person))}
-                disabled={person.id === currentUser?.id}
-                title={t('deleteBtn')}
-              >
-                <Trash2 size={16} />
-              </button>
-            </div>
+            {!person.isEmployeeOnly && (
+              <div className="staff-actions">
+                <button
+                  className="icon-btn-small"
+                  onClick={() => handleToggleStatus(person)}
+                  title={person.status === 'inactive' ? t('active') : t('inactive')}
+                  style={{ color: person.status === 'inactive' ? 'var(--success)' : 'var(--danger)' }}
+                >
+                  {person.status === 'inactive' ? <UserCheck size={16} /> : <UserX size={16} />}
+                </button>
+                <button className="icon-btn-small" onClick={() => handleOpenPermModal(person)} title={t("Manage Permissions")}>
+                  <Shield size={16} />
+                </button>
+                <button className="icon-btn-small" onClick={() => handleOpenModal(person)} title={t('edit')}>
+                  <Edit2 size={16} />
+                </button>
+                <button
+                  className="icon-btn-small delete-btn"
+                  onClick={() => requestConfirmation(t('confirmDeleteStaff'), () => handleDeletePerson(person))}
+                  disabled={person.id === currentUser?.id}
+                  title={t('deleteBtn')}
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            )}
 
             <div className="staff-avatar">
               {person.profilePic ? (
@@ -369,12 +425,9 @@ const Staff = () => {
                 <label>{t("Role")} *</label>
                 <select value={formData.role} onChange={(e) => setFormData({ ...formData, role: e.target.value })} required>
                   <option value="mechanic">{t('mechanic')}</option>
-                  <option value="receptionist">{t('receptionist')}</option>
                   <option value="cashier">{t('cashier')}</option>
-                  <option value="storekeeper">{t('storekeeper')}</option>
                   <option value="inventoryManager">{t('inventoryManager')}</option>
                   <option value="manager">{t('manager') || 'Manager'}</option>
-                  <option value="admin">{t('admin')}</option>
                 </select>
               </div>
 

@@ -2245,3 +2245,145 @@
   box-shadow: 0 0 20px rgba(99, 102, 241, 0.15);
 }
 
+/* Support Inbox Enhancements */
+.sap-sup-filter-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sap-sup-filter-tab {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--sap-text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.sap-sup-filter-tab.active {
+  background: var(--sap-accent);
+  color: #fff;
+  border-color: var(--sap-accent);
+}
+
+.sap-sup-conv-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 3px 0;
+  font-size: 0.7rem;
+}
+
+.sap-sup-garage {
+  color: var(--sap-text-muted);
+  font-weight: 500;
+}
+
+.sap-sup-role {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.18);
+  color: #a5b4fc;
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.sap-sup-status-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.sap-sup-status-open {
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+}
+
+.sap-sup-status-progress {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+.sap-sup-status-resolved {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+.sap-sup-status-select {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(15, 23, 42, 0.8);
+  color: #f8fafc;
+  font-size: 0.8rem;
+  font-weight: 600;
+  outline: none;
+  cursor: pointer;
+}
+
+.sap-sup-msg-sender {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.72rem;
+  margin-bottom: 4px;
+  opacity: 0.9;
+}
+
+.sap-sup-msg-sender span {
+  opacity: 0.75;
+  text-transform: capitalize;
+}
+
+.sap-sup-del-btn {
+  background: transparent;
+  border: none;
+  color: inherit;
+  opacity: 0.55;
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sap-sup-del-btn:hover {
+  opacity: 1;
+  color: #ef4444;
+}
+
+.sap-sup-emoji-popover {
+  position: absolute;
+  bottom: 66px;
+  left: 16px;
+  background: #1e293b;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 6px 8px;
+  display: flex;
+  gap: 6px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+  z-index: 20;
+}
+
+.sap-sup-emoji-popover button {
+  background: transparent;
+  border: none;
+  font-size: 1.15rem;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 6px;
+}
+
+.sap-sup-emoji-popover button:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+

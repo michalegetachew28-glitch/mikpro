@@ -18,31 +18,35 @@ router.get('/', authenticate, async (req, res) => {
       orderBy: { createdAt: 'desc' }
     });
 
-    // 2. Get all Staff/User records that DON'T have a linked Employee record yet
+    // 2. Get all active Staff memberships in this garage that DON'T have a linked Employee record yet
     const linkedUserIds = employees.map(e => e.userId).filter(Boolean);
-    const staffUsers = await prisma.user.findMany({
+    const staffMemberships = await prisma.garageMembership.findMany({
       where: {
         garageId,
+        status: 'active',
         role: { in: ['admin', 'mechanic', 'receptionist', 'cashier', 'storekeeper', 'manager', 'inventoryManager'] },
-        NOT: { role: 'customer' },
-        id: { notIn: linkedUserIds }
+        userId: { notIn: linkedUserIds }
       },
-      select: { id: true, name: true, email: true, phone: true, role: true, status: true, createdAt: true }
+      include: {
+        user: {
+          select: { id: true, name: true, email: true, phone: true, status: true, createdAt: true }
+        }
+      }
     });
 
-    // 3. Map Staff/Users into a compatible Employee shape (virtual employees)
-    const virtualEmployees = staffUsers.map((u) => ({
-      id: `staff_${u.id}`,
+    // 3. Map Staff memberships into a compatible Employee shape (virtual employees)
+    const virtualEmployees = staffMemberships.map((m) => ({
+      id: `staff_${m.user.id}`,
       garageId,
-      employeeNumber: `STAFF-${u.id.slice(-4).toUpperCase()}`,
-      fullName: u.name,
-      phone: u.phone,
-      email: u.email,
-      department: u.role,
-      status: u.status || 'active',
+      employeeNumber: `STAFF-${m.user.id.slice(-4).toUpperCase()}`,
+      fullName: m.user.name,
+      phone: m.user.phone,
+      email: m.user.email,
+      department: m.role,
+      status: m.status || 'active',
       employmentType: 'Full-time',
-      hireDate: u.createdAt,
-      userId: u.id,
+      hireDate: m.joinedAt || m.user.createdAt,
+      userId: m.user.id,
       isVirtual: true,
       salaryStructures: []
     }));
@@ -56,11 +60,13 @@ router.post('/sync-from-staff', authenticate, async (req, res) => {
   try {
     const garageId = req.user.garageId;
 
-    const staffUsers = await prisma.user.findMany({
+    const staffMemberships = await prisma.garageMembership.findMany({
       where: {
         garageId,
+        status: 'active',
         role: { in: ['admin', 'mechanic', 'receptionist', 'cashier', 'storekeeper', 'manager', 'inventoryManager'] }
-      }
+      },
+      include: { user: true }
     });
 
     const existing = await prisma.employee.findMany({
@@ -69,12 +75,13 @@ router.post('/sync-from-staff', authenticate, async (req, res) => {
     });
     const existingUserIds = new Set(existing.map(e => e.userId));
 
-    const toCreate = staffUsers.filter(u => !existingUserIds.has(u.id));
+    const toCreate = staffMemberships.filter(m => !existingUserIds.has(m.userId));
     const count = await prisma.employee.count({ where: { garageId } });
 
     let created = 0;
     for (let i = 0; i < toCreate.length; i++) {
-      const u = toCreate[i];
+      const m = toCreate[i];
+      const u = m.user;
       const employeeNumber = `EMP-${garageId.slice(-4).toUpperCase()}-${String(count + i + 1).padStart(4, '0')}`;
       await prisma.employee.create({
         data: {
@@ -83,8 +90,8 @@ router.post('/sync-from-staff', authenticate, async (req, res) => {
           fullName: u.name,
           phone: u.phone,
           email: u.email,
-          department: u.role,
-          hireDate: u.createdAt,
+          department: m.role,
+          hireDate: m.joinedAt || u.createdAt,
           employmentType: 'Full-time',
           userId: u.id
         }

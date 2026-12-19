@@ -115,40 +115,71 @@ const seedPlatformSettings = () => {
   return settings;
 };
 
+const getSavedProfilePicsMap = () => safeStorageRead('garage_profile_pics', {});
+
+const saveProfilePicForUser = (userId, picData) => {
+  if (!userId) return;
+  const map = getSavedProfilePicsMap();
+  if (picData) {
+    map[String(userId)] = picData;
+  } else {
+    delete map[String(userId)];
+  }
+  try {
+    localStorage.setItem('garage_profile_pics', JSON.stringify(map));
+  } catch {}
+};
+
 export const AuthProvider = ({ children }) => {
   const enrichUser = useCallback((user) => {
-    if (!user || user.role !== 'admin') return user;
+    if (!user) return user;
+    const savedPic = getSavedProfilePicsMap()[String(user.id)] || null;
+    const resolvedPic = user.profilePic || user.profilePics?.[0] || savedPic || null;
+    const baseUser = resolvedPic
+      ? { ...user, profilePic: resolvedPic, profilePics: [resolvedPic] }
+      : user;
+
+    if (baseUser.role !== 'admin') return baseUser;
     
     const now = new Date();
-    const expiryDate = user.expiryDate ? new Date(user.expiryDate) : null;
+    const expiryDate = baseUser.expiryDate ? new Date(baseUser.expiryDate) : null;
     
     // Determine subscription type
     let type = 'monthly'; // default to monthly for now if not trial
     if (expiryDate && expiryDate.getFullYear() > 2090) {
       type = 'unlimited';
-    } else if (expiryDate && user.createdAt) {
-       const diff = (expiryDate - new Date(user.createdAt)) / (1000 * 60 * 60 * 24);
+    } else if (expiryDate && baseUser.createdAt) {
+       const diff = (expiryDate - new Date(baseUser.createdAt)) / (1000 * 60 * 60 * 24);
        if (diff <= 15) type = 'trial';
     }
 
     const isExpired = expiryDate && expiryDate < now;
-    const status = (user.status === 'suspended' || isExpired) ? 'suspended' : 'active';
+    const status = (baseUser.status === 'suspended' || isExpired) ? 'suspended' : 'active';
     
     return {
-      ...user,
+      ...baseUser,
       subscription: {
         type,
         status,
-        startDate: user.createdAt,
-        expiryDate: user.expiryDate
+        startDate: baseUser.createdAt,
+        expiryDate: baseUser.expiryDate
       }
     };
   }, []);
 
   const [currentUser, setCurrentUser] = useState(() => {
     const user = safeStorageRead('garage_current_user', null);
+    if (user?.garageId) {
+      try { localStorage.setItem('garage_active_id', user.garageId); } catch {}
+    }
     return user;
   });
+  const [memberships, setMemberships] = useState(() => {
+    const user = safeStorageRead('garage_current_user', null);
+    return user?.memberships || [];
+  });
+  const [garageInvites, setGarageInvites] = useState([]);
+  const [needsGarageSelection, setNeedsGarageSelection] = useState(false);
   const [isApiMode] = useState(true);
   const [authLoading, setAuthLoading] = useState(false);
   const [apiLoading, setApiLoading] = useState(false);
@@ -217,8 +248,20 @@ export const AuthProvider = ({ children }) => {
     api.getMe({ signal: controller.signal })
       .then((freshUser) => {
         const enriched = enrichUser(freshUser);
+        if (enriched?.garageId) {
+          localStorage.setItem('garage_active_id', enriched.garageId);
+        } else {
+          localStorage.removeItem('garage_active_id');
+        }
         localStorage.setItem('garage_current_user', JSON.stringify(enriched));
         setCurrentUser(enriched);
+        setMemberships(enriched?.memberships || []);
+        api.getMyGarages()
+          .then((res) => {
+            if (res?.memberships) setMemberships(res.memberships);
+            if (res?.invites) setGarageInvites(res.invites);
+          })
+          .catch(() => {});
       })
       .catch((err) => {
         const isTimeout = err?.name === 'AbortError' || (err?.message || '').includes('timed out');
@@ -229,7 +272,10 @@ export const AuthProvider = ({ children }) => {
           // Genuine auth error (401/403) — clear the session
           localStorage.removeItem('garage_token');
           localStorage.removeItem('garage_current_user');
+          localStorage.removeItem('garage_active_id');
           setCurrentUser(null);
+          setMemberships([]);
+          setGarageInvites([]);
         }
       })
       .finally(() => {
@@ -422,8 +468,25 @@ export const AuthProvider = ({ children }) => {
           const data = await api.login({ emailOrPhone: identifier, password });
           const enriched = enrichUser(data.user);
           localStorage.setItem('garage_token', data.token);
+          if (enriched?.garageId) {
+            localStorage.setItem('garage_active_id', enriched.garageId);
+          } else {
+            localStorage.removeItem('garage_active_id');
+          }
           localStorage.setItem('garage_current_user', JSON.stringify(enriched));
           setCurrentUser(enriched);
+          setMemberships(enriched?.memberships || []);
+          if (enriched?.role === 'customer') {
+            setNeedsGarageSelection(true);
+          } else {
+            setNeedsGarageSelection(false);
+          }
+          api.getMyGarages()
+            .then((res) => {
+              if (res?.memberships) setMemberships(res.memberships);
+              if (res?.invites) setGarageInvites(res.invites);
+            })
+            .catch(() => {});
           return { success: true, user: enriched };
         } catch (err) {
           // Parse 403 suspended response
@@ -456,8 +519,12 @@ export const AuthProvider = ({ children }) => {
   const logout = useCallback(() => {
     setAuthLoading(true);
     setCurrentUser(null);
+    setMemberships([]);
+    setGarageInvites([]);
+    setNeedsGarageSelection(false);
     localStorage.removeItem('garage_current_user');
     localStorage.removeItem('garage_token');
+    localStorage.removeItem('garage_active_id');
     // Brief delay so overlay shows during navigation
     setTimeout(() => setAuthLoading(false), 600);
   }, []);
@@ -531,10 +598,14 @@ export const AuthProvider = ({ children }) => {
       return { success: true, data: result };
     } catch (err) {
       // Fallback to localStorage if API fails
-      const list = getPaymentRequests();
-      const newReq = { ...req, id: `pay_${Date.now()}`, status: 'pending', createdAt: new Date().toISOString() };
-      localStorage.setItem('garage_payment_requests', JSON.stringify([...list, newReq]));
-      return { success: true, fallback: true };
+      try {
+        const list = getPaymentRequests();
+        const newReq = { ...req, id: `pay_${Date.now()}`, status: 'pending', createdAt: new Date().toISOString() };
+        localStorage.setItem('garage_payment_requests', JSON.stringify([...list, newReq]));
+        return { success: true, fallback: true };
+      } catch (storageErr) {
+        return { success: false, error: err?.message || storageErr?.message || 'Failed to submit payment request' };
+      }
     }
   }, [getPaymentRequests]);
 
@@ -557,13 +628,113 @@ export const AuthProvider = ({ children }) => {
       const data = await api.register({ name, email, phone, password, role, garageName, address, garageId });
       const enriched = enrichUser(data.user);
       localStorage.setItem('garage_token', data.token);
+      if (enriched?.garageId) {
+        localStorage.setItem('garage_active_id', enriched.garageId);
+      } else {
+        localStorage.removeItem('garage_active_id');
+      }
       localStorage.setItem('garage_current_user', JSON.stringify(enriched));
       setCurrentUser(enriched);
+      setMemberships(enriched?.memberships || []);
       return { success: true, user: enriched };
     } catch (err) {
       return { success: false, message: err.message };
     }
+  }, [enrichUser]);
+
+  // ── Multi-Garage Management Actions ────────────────────────────────────
+  const applySessionUpdate = useCallback((data) => {
+    if (data?.token) {
+      localStorage.setItem('garage_token', data.token);
+    }
+    if (data?.user) {
+      const enriched = enrichUser(data.user);
+      if (enriched?.garageId) {
+        localStorage.setItem('garage_active_id', enriched.garageId);
+      } else {
+        localStorage.removeItem('garage_active_id');
+      }
+      localStorage.setItem('garage_current_user', JSON.stringify(enriched));
+      setCurrentUser(enriched);
+      if (enriched?.memberships) {
+        setMemberships(enriched.memberships);
+      }
+      return enriched;
+    }
+    return null;
+  }, [enrichUser]);
+
+  const refreshMemberships = useCallback(async () => {
+    try {
+      const res = await api.getMyGarages();
+      if (res?.memberships) setMemberships(res.memberships);
+      if (res?.invites) setGarageInvites(res.invites);
+      return res;
+    } catch (err) {
+      console.error('[AuthContext] refreshMemberships failed:', err);
+      return null;
+    }
   }, []);
+
+  const switchGarage = useCallback(async (garageId) => {
+    try {
+      const data = await api.switchGarage(garageId);
+      const updatedUser = applySessionUpdate(data);
+      setNeedsGarageSelection(false);
+      await refreshMemberships();
+      return { success: true, user: updatedUser };
+    } catch (err) {
+      return { success: false, message: err.message || 'Failed to switch garage' };
+    }
+  }, [applySessionUpdate, refreshMemberships]);
+
+  const registerNewGarage = useCallback(async (garageData) => {
+    try {
+      const data = await api.registerNewGarage(garageData);
+      const updatedUser = applySessionUpdate(data);
+      setNeedsGarageSelection(false);
+      await refreshMemberships();
+      return { success: true, garage: data.garage, user: updatedUser };
+    } catch (err) {
+      return { success: false, message: err.message || 'Failed to register garage' };
+    }
+  }, [applySessionUpdate, refreshMemberships]);
+
+  const joinGarage = useCallback(async (joinData) => {
+    try {
+      const data = await api.joinGarage(joinData);
+      if (!data.pending) {
+        applySessionUpdate(data);
+        setNeedsGarageSelection(false);
+      }
+      await refreshMemberships();
+      return { success: true, ...data };
+    } catch (err) {
+      return { success: false, message: err.message || 'Failed to join garage' };
+    }
+  }, [applySessionUpdate, refreshMemberships]);
+
+  const leaveGarage = useCallback(async (garageId) => {
+    try {
+      const data = await api.leaveGarage(garageId);
+      const updatedUser = applySessionUpdate(data);
+      await refreshMemberships();
+      return { success: true, user: updatedUser, message: data.message };
+    } catch (err) {
+      return { success: false, message: err.message || 'Failed to leave garage' };
+    }
+  }, [applySessionUpdate, refreshMemberships]);
+
+  const respondToGarageInvite = useCallback(async (inviteId, action) => {
+    try {
+      const data = await api.respondToGarageInvite(inviteId, action);
+      applySessionUpdate(data);
+      await refreshMemberships();
+      return { success: true, message: data.message };
+    } catch (err) {
+      return { success: false, message: err.message || 'Failed to respond to invitation' };
+    }
+  }, [applySessionUpdate, refreshMemberships]);
 
   // ── Super Admin async methods ──────────────────────────────────────────
   const getAllUsersAsync = useCallback(async () => {
@@ -769,22 +940,37 @@ export const AuthProvider = ({ children }) => {
 
   const updateAccountInfo = useCallback((updates) => {
     if (!currentUser) return;
+    if ('profilePic' in updates || 'profilePics' in updates) {
+      const nextPic = updates.profilePic ?? updates.profilePics?.[0] ?? null;
+      saveProfilePicForUser(currentUser.id, nextPic);
+    }
     const accounts = getAccounts();
-    const updatedAccounts = accounts.map(a => 
-      a.id === currentUser.id ? { ...a, ...updates } : a
-    );
-    localStorage.setItem('garage_accounts', JSON.stringify(updatedAccounts));
+    const exists = accounts.some(a => String(a.id) === String(currentUser.id));
+    const updatedAccounts = exists
+      ? accounts.map(a => String(a.id) === String(currentUser.id) ? { ...a, ...updates } : a)
+      : [...accounts, { ...currentUser, ...updates }];
+    try {
+      localStorage.setItem('garage_accounts', JSON.stringify(updatedAccounts));
+    } catch {}
     
     const updatedUser = { ...currentUser, ...updates };
     setCurrentUser(updatedUser);
-    localStorage.setItem('garage_current_user', JSON.stringify(updatedUser));
+    try {
+      localStorage.setItem('garage_current_user', JSON.stringify(updatedUser));
+    } catch {}
   }, [currentUser, getAccounts]);
 
   // Helper for admin to update OTHER accounts
   const updateOtherAccount = useCallback((userId, newData) => {
+    if ('profilePic' in newData || 'profilePics' in newData) {
+      const nextPic = newData.profilePic ?? newData.profilePics?.[0] ?? null;
+      saveProfilePicForUser(userId, nextPic);
+    }
     const accounts = getAccounts();
-    const updatedAccounts = accounts.map(a => a.id === userId ? { ...a, ...newData } : a);
-    localStorage.setItem('garage_accounts', JSON.stringify(updatedAccounts));
+    const updatedAccounts = accounts.map(a => String(a.id) === String(userId) ? { ...a, ...newData } : a);
+    try {
+      localStorage.setItem('garage_accounts', JSON.stringify(updatedAccounts));
+    } catch {}
     return { success: true };
   }, [getAccounts]);
 
@@ -942,7 +1128,9 @@ export const AuthProvider = ({ children }) => {
   }, [currentUser, updateAccountInfo]);
 
   const value = useMemo(() => ({
-    currentUser, authLoading, globalLoading, initializing, login, loginAsync, logout, register, registerAsync, getAccounts,
+    currentUser, memberships, garageInvites, needsGarageSelection, setNeedsGarageSelection, authLoading, globalLoading, initializing,
+    login, loginAsync, logout, register, registerAsync, getAccounts,
+    switchGarage, registerNewGarage, joinGarage, leaveGarage, respondToGarageInvite, refreshMemberships,
     updateAccountInfo, updateOtherAccount, deleteAccount, updateGarageInfo, verifyPassword,
     requestPasswordReset, verifyResetOtp, resetPassword, generateNextGarageId,
     addProfilePhoto, removeProfilePhoto, reorderProfilePhotos,
@@ -956,7 +1144,9 @@ export const AuthProvider = ({ children }) => {
     deleteClientAsync, platformPurgeAsync,
     getClientsAsync, getPlatformStatsAsync
   }), [
-    currentUser, authLoading, apiLoading, initializing, login, loginAsync, logout, register, getAccounts,
+    currentUser, memberships, garageInvites, needsGarageSelection, authLoading, apiLoading, initializing,
+    login, loginAsync, logout, register, getAccounts,
+    switchGarage, registerNewGarage, joinGarage, leaveGarage, respondToGarageInvite, refreshMemberships,
     updateAccountInfo, updateOtherAccount, deleteAccount, updateGarageInfo, verifyPassword,
     requestPasswordReset, verifyResetOtp, resetPassword, generateNextGarageId,
     addProfilePhoto, removeProfilePhoto, reorderProfilePhotos,

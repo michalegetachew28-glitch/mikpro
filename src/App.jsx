@@ -39,7 +39,9 @@ import SubscriptionPage from './components/SubscriptionPage';
 import InternalMessaging from './components/InternalMessaging';
 import LoadingOverlay from './components/LoadingOverlay';
 import CustomerRepairs from './components/CustomerRepairs';
+import CustomerVehicles from './components/CustomerVehicles';
 import Revenue from './components/Revenue';
+import GarageSelection from './components/GarageSelection';
 
 // Role-based guard
 const ProtectedRoute = ({ children, allowedRoles }) => {
@@ -58,7 +60,7 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
 };
 
 function App() {
-  const { currentUser, globalLoading, initializing } = useAuth();
+  const { currentUser, globalLoading, initializing, needsGarageSelection } = useAuth();
 
   // ── Safety net: if initializing is still true after 10s, force it false.
   // This protects against any edge-case where the AuthContext cleanup doesn't fire.
@@ -94,8 +96,24 @@ function App() {
         <Route
           path="/login"
           element={currentUser
-            ? <Navigate to={currentUser.role === 'coder' ? '/coder-portal' : '/dashboard'} replace />
+            ? <Navigate to={
+                currentUser.role === 'coder'
+                  ? '/coder-portal'
+                  : (currentUser.role === 'customer' && (needsGarageSelection || !currentUser.garageId)
+                      ? '/select-garage'
+                      : '/dashboard')
+              } replace />
             : <Login />}
+        />
+
+        {/* Customer Garage Selection Page */}
+        <Route
+          path="/select-garage"
+          element={
+            <ProtectedRoute>
+              <GarageSelection />
+            </ProtectedRoute>
+          }
         />
 
         {/* Public Landing Page */}
@@ -105,7 +123,9 @@ function App() {
         <Route
           element={
             <ProtectedRoute>
-              <Layout />
+              {currentUser?.role === 'customer' && (needsGarageSelection || !currentUser?.garageId)
+                ? <Navigate to="/select-garage" replace />
+                : <Layout />}
             </ProtectedRoute>
           }
         >
@@ -123,9 +143,10 @@ function App() {
 
           {/* Role-Specific Areas */}
           <Route path="appointments" element={<ProtectedRoute allowedRoles={['admin', 'receptionist', 'customer', 'manager', 'coder']}><Appointments /></ProtectedRoute>} />
-          <Route path="billing"      element={<ProtectedRoute allowedRoles={['admin', 'cashier', 'customer', 'manager', 'inventoryManager', 'coder']}><Billing /></ProtectedRoute>} />
+          <Route path="billing"      element={<ProtectedRoute allowedRoles={['admin', 'cashier', 'customer', 'manager', 'inventoryManager', 'storekeeper', 'coder']}><Billing /></ProtectedRoute>} />
           <Route path="vehicles"     element={<ProtectedRoute allowedRoles={['admin', 'mechanic', 'receptionist', 'manager', 'coder']}><Vehicles /></ProtectedRoute>} />
           <Route path="repairs"      element={<ProtectedRoute allowedRoles={['admin', 'mechanic', 'receptionist', 'manager', 'coder', 'cashier']}><Repairs /></ProtectedRoute>} />
+          <Route path="my-vehicles"  element={<ProtectedRoute allowedRoles={['customer']}><CustomerVehicles /></ProtectedRoute>} />
           <Route path="my-repairs"   element={<ProtectedRoute allowedRoles={['customer']}><CustomerRepairs /></ProtectedRoute>} />
           <Route path="attendance" element={<ProtectedRoute allowedRoles={['admin', 'manager', 'coder', 'mechanic', 'cashier', 'receptionist', 'storekeeper', 'inventoryManager']}><Attendance /></ProtectedRoute>} />
           <Route path="settings/garage-location" element={<ProtectedRoute allowedRoles={['admin', 'coder']}><GarageLocationSettings /></ProtectedRoute>} />
@@ -135,7 +156,7 @@ function App() {
           <Route path="salary"       element={<ProtectedRoute allowedRoles={['admin', 'mechanic', 'cashier', 'receptionist', 'storekeeper', 'manager', 'inventoryManager', 'coder']}><Salary /></ProtectedRoute>} />
 
           {/* Admin/Owner Only */}
-          <Route path="revenue"      element={<ProtectedRoute allowedRoles={['admin', 'manager', 'coder']}><Revenue /></ProtectedRoute>} />
+          <Route path="revenue"      element={<ProtectedRoute allowedRoles={['admin', 'manager', 'coder', 'storekeeper', 'inventoryManager']}><Revenue /></ProtectedRoute>} />
           <Route path="staff"        element={<ProtectedRoute allowedRoles={['admin', 'coder']}><ErrorBoundary><Staff /></ErrorBoundary></ProtectedRoute>} />
           <Route path="activity"     element={<ProtectedRoute allowedRoles={['coder']}><ActivityLogs /></ProtectedRoute>} />
           <Route path="backup"       element={<ProtectedRoute allowedRoles={['admin', 'coder']}><Backup /></ProtectedRoute>} />

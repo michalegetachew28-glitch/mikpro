@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { Car, Search, Plus, Edit2, Trash2, Calendar, Hash, Wrench, User, Navigation, MessageSquare, MapPin } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { SkeletonListPage } from './SkeletonLoader';
+import { isCustomerVehicle } from '../utils/customerScope';
 import {
   EthiopianPlate,
   PLATE_COLORS,
@@ -73,7 +74,7 @@ const Vehicles = () => {
       if (!hasAssignedRepair) return false;
     }
     if (currentUser?.role === 'customer') {
-      if (v.customerId !== currentUser.id) return false;
+      if (!isCustomerVehicle(v, currentUser.id)) return false;
     }
 
     const owner = (customers || []).find(c => c.id === v.customerId);

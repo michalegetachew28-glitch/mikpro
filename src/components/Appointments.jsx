@@ -3,6 +3,7 @@ import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { CalendarClock, Plus, Search, Calendar as CalendarIcon, Clock, Car, Check, X, Trash2, AlertCircle, Loader2 } from 'lucide-react';
 import { formatEthiopianDate } from '../utils/ethiopianDate';
+import { isCustomerVehicle } from '../utils/customerScope';
 import EthiopianSelector from './EthiopianSelector';
 import SearchSelect from './SearchSelect';
 import './Appointments.css';
@@ -76,7 +77,7 @@ const Appointments = () => {
     let scoped = allVehicles;
 
     if (isCustomer) {
-      scoped = allVehicles.filter(v => String(v.customerId) === String(currentUser?.id));
+      scoped = allVehicles.filter(v => isCustomerVehicle(v, currentUser?.id));
     } else if (formData.customerId) {
       scoped = allVehicles.filter(v => String(v.customerId) === String(formData.customerId));
     }

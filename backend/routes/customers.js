@@ -9,11 +9,18 @@ const prisma = require('../db');
 // ─── Helper ──────────────────────────────────────────────────────────────────
 
 /**
- * Always resolve garageId from the DB — never trust a stale JWT.
+ * Always resolve active garage context from verified auth middleware.
  */
-async function resolveGarageId(userId) {
+async function resolveGarageId(req) {
+  if (req.garageId) {
+    return {
+      garageId: req.garageId,
+      ownerId: req.user?.ownerId,
+      garageName: req.user?.garageName
+    };
+  }
   const user = await prisma.user.findUnique({
-    where: { id: userId },
+    where: { id: req.user.id },
     select: { garageId: true, ownerId: true, garageName: true }
   });
   return user || null;
@@ -24,7 +31,7 @@ async function resolveGarageId(userId) {
 // GET /api/customers
 router.get('/', authenticate, async (req, res) => {
   try {
-    const userInfo = await resolveGarageId(req.user.id);
+    const userInfo = await resolveGarageId(req);
     if (!userInfo?.garageId) {
       return res.status(400).json({ error: 'No garage linked to your account. Please log out and log back in.' });
     }
@@ -49,8 +56,8 @@ router.post('/', authenticate, async (req, res) => {
     if (!name || !name.trim()) return res.status(400).json({ error: 'Customer name is required.' });
     if (!phone || !phone.trim()) return res.status(400).json({ error: 'Customer phone is required.' });
 
-    // 2. Resolve garageId from DB
-    const userInfo = await resolveGarageId(req.user.id);
+    // 2. Resolve garageId from verified context
+    const userInfo = await resolveGarageId(req);
     console.log(`[POST /customers] Resolved garageId: ${userInfo?.garageId}`);
 
     if (!userInfo?.garageId) {
@@ -68,53 +75,82 @@ router.post('/', authenticate, async (req, res) => {
     const finalPhone = phone.trim();
     const finalEmail = (email && email.trim()) ? email.trim() : `${finalPhone}@mechpro.tmp`;
 
-    // 4. Check for duplicate phone/email ONLY — not name
+    // 4. Check if customer already exists in THIS garage
+    const existingInGarage = await prisma.customer.findFirst({
+      where: {
+        garageId: userInfo.garageId,
+        OR: [
+          { phone: finalPhone },
+          ...(email && email.trim() ? [{ email: email.trim() }] : [])
+        ]
+      }
+    });
+    if (existingInGarage) {
+      return res.status(400).json({ error: 'A customer with this phone or email is already registered in this garage.' });
+    }
+
+    // 5. Check if a centralized User already exists (from another garage)
     const existingUser = await prisma.user.findFirst({
       where: { OR: [{ phone: finalPhone }, { email: finalEmail }] }
     });
 
-    if (existingUser) {
-      // Check if it's just a temp email collision (same phone, different garage)
-      if (existingUser.phone === finalPhone) {
-        return res.status(400).json({ error: `Phone number ${finalPhone} is already registered.` });
-      }
-      if (email && email.trim() && existingUser.email === finalEmail) {
-        return res.status(400).json({ error: `Email ${finalEmail} is already registered.` });
-      }
-    }
+    // 6. Create or link User + Customer + GarageMembership in a single atomic transaction
+    const hashedPassword = existingUser ? null : await bcrypt.hash(password || 'cust123', 10);
 
-    // 5. Hash password
-    const hashedPassword = await bcrypt.hash(password || 'cust123', 10);
-
-    // 6. Create User + Customer in a single atomic transaction
     const result = await prisma.$transaction(async (tx) => {
-      // Create User record
-      const user = await tx.user.create({
-        data: {
-          ownerId:     userInfo.ownerId || req.user.id,
-          name:        name.trim(),
-          email:       finalEmail,
-          phone:       finalPhone,
-          password:    hashedPassword,
-          role:        'customer',
-          garageName:  garage.name,
-          address:     address ? address.trim() : null,
-          status:      'active',
+      let user = existingUser;
+      if (!user) {
+        user = await tx.user.create({
+          data: {
+            ownerId:     userInfo.ownerId || req.user.id,
+            name:        name.trim(),
+            email:       finalEmail,
+            phone:       finalPhone,
+            password:    hashedPassword,
+            role:        'customer',
+            garageName:  garage.name,
+            address:     address ? address.trim() : null,
+            status:      'active',
+            permissions: ['my_data_view'],
+            garageId:    userInfo.garageId
+          }
+        });
+      }
+
+      // Ensure active customer membership for this garage
+      await tx.garageMembership.upsert({
+        where: { userId_garageId: { userId: user.id, garageId: userInfo.garageId } },
+        update: {
+          status: 'active',
+          leftAt: null,
+          removedAt: null,
+          removedBy: null
+        },
+        create: {
+          userId: user.id,
+          garageId: userInfo.garageId,
+          role: 'customer',
           permissions: ['my_data_view'],
-          garageId:    userInfo.garageId
+          status: 'active'
         }
       });
 
-      // Create Customer record with same ID as User
+      // Create Customer record for this garage linked to centralized userId
+      const customerData = {
+        garageId: userInfo.garageId,
+        userId:   user.id,
+        name:     name.trim(),
+        phone:    finalPhone,
+        email:    (email && email.trim()) ? email.trim() : null,
+        address:  address ? address.trim() : null
+      };
+      // Preserve legacy id=user.id when creating a brand-new user
+      if (!existingUser) {
+        customerData.id = user.id;
+      }
+
       const customer = await tx.customer.create({
-        data: {
-          id:       user.id,
-          garageId: userInfo.garageId,
-          name:     name.trim(),
-          phone:    finalPhone,
-          email:    (email && email.trim()) ? email.trim() : null,
-          address:  address ? address.trim() : null
-        },
+        data: customerData,
         include: { vehicles: true }
       });
 
@@ -145,7 +181,7 @@ router.put('/:id', authenticate, async (req, res) => {
     const { id } = req.params;
     const { name, phone, email, address, password } = req.body;
 
-    const userInfo = await resolveGarageId(req.user.id);
+    const userInfo = await resolveGarageId(req);
     if (!userInfo?.garageId) return res.status(400).json({ error: 'No garage linked. Please log back in.' });
 
     const existingCustomer = await prisma.customer.findUnique({ where: { id } });
@@ -178,9 +214,10 @@ router.put('/:id', authenticate, async (req, res) => {
         userUpdates.password = await bcrypt.hash(password, 10);
       }
 
-      const userExists = await tx.user.findUnique({ where: { id } });
+      const targetUserId = existingCustomer.userId || id;
+      const userExists = await tx.user.findUnique({ where: { id: targetUserId } });
       if (userExists) {
-        await tx.user.update({ where: { id }, data: userUpdates });
+        await tx.user.update({ where: { id: targetUserId }, data: userUpdates });
       }
 
       return updatedCustomer;
@@ -201,7 +238,7 @@ router.delete('/:id', authenticate, async (req, res) => {
   try {
     const { id } = req.params;
 
-    const userInfo = await resolveGarageId(req.user.id);
+    const userInfo = await resolveGarageId(req);
     if (!userInfo?.garageId) return res.status(400).json({ error: 'No garage linked. Please log back in.' });
 
     const existingCustomer = await prisma.customer.findUnique({ where: { id } });
@@ -209,12 +246,16 @@ router.delete('/:id', authenticate, async (req, res) => {
     if (existingCustomer.garageId !== userInfo.garageId) return res.status(403).json({ error: 'Unauthorized.' });
 
     await prisma.$transaction(async (tx) => {
-      await tx.appointment.deleteMany({ where: { customerId: id } });
-      await tx.vehicle.deleteMany({ where: { customerId: id } });
+      await tx.appointment.deleteMany({ where: { customerId: id, garageId: userInfo.garageId } });
+      await tx.vehicle.deleteMany({ where: { customerId: id, garageId: userInfo.garageId } });
       await tx.customer.delete({ where: { id } });
 
-      const userExists = await tx.user.findUnique({ where: { id } });
-      if (userExists) await tx.user.delete({ where: { id } });
+      // Never globally delete the User account — only revoke membership in THIS garage
+      const targetUserId = existingCustomer.userId || id;
+      await tx.garageMembership.updateMany({
+        where: { userId: targetUserId, garageId: userInfo.garageId },
+        data: { status: 'removed', removedAt: new Date(), removedBy: req.user.id }
+      });
     });
 
     res.json({ success: true });

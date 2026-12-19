@@ -35,7 +35,7 @@ router.get('/', authenticate, async (req, res) => {
       partId: reqItem.partId,
       repairId: reqItem.repairId,
       mechanicId: reqItem.mechanicId,
-      managerId: reqItem.managerId,
+      managerId: reqItem.managerId || (reqItem.part ? reqItem.part.managerId : null),
       requestedQty: reqItem.requestedQty,
       approvedQty: reqItem.approvedQty,
       status: reqItem.status,
@@ -78,12 +78,18 @@ router.post('/', authenticate, async (req, res) => {
       return res.status(404).json({ error: 'Repair order not found' });
     }
 
+    const rawManagerId = req.body.managerId;
+    const resolvedManagerId = (rawManagerId && rawManagerId !== 'null' && rawManagerId !== 'undefined')
+      ? String(rawManagerId)
+      : (part.managerId || null);
+
     const mr = await prisma.materialRequest.create({
       data: {
         garageId: req.user.garageId,
         partId,
         repairId,
         mechanicId,
+        managerId: resolvedManagerId,
         requestedQty: parseInt(requestedQty || 1, 10),
         approvedQty: 0,
         status: 'pending',
@@ -98,6 +104,7 @@ router.post('/', authenticate, async (req, res) => {
       partId: mr.partId,
       repairId: mr.repairId,
       mechanicId: mr.mechanicId,
+      managerId: mr.managerId,
       requestedQty: mr.requestedQty,
       approvedQty: mr.approvedQty,
       status: mr.status,
@@ -206,7 +213,7 @@ router.put('/:id', authenticate, async (req, res) => {
       partId: updated.partId,
       repairId: updated.repairId,
       mechanicId: updated.mechanicId,
-      managerId: updated.managerId,
+      managerId: updated.managerId || (updated.part ? updated.part.managerId : null),
       requestedQty: updated.requestedQty,
       approvedQty: updated.approvedQty,
       status: updated.status,

@@ -17,11 +17,12 @@ const Settings = () => {
     language, setLanguage, clearAllData, t, customers, vehicles, repairs, inventory, staff, 
     appointments, notifications, messages, setCustomers, setVehicles, setRepairs, setInventory, 
     setStaff, setAppointments, setNotifications, setMessages, requestConfirmation,
-    mechanicPaymentDetails, addItem, deleteItem, isSyncing, isInitialLoadComplete
+    mechanicPaymentDetails, addItem, deleteItem, isSyncing, isInitialLoadComplete, materialRequests
   } = useAppContext();
   const { currentUser, updateAccountInfo, updateGarageInfo, verifyPassword } = useAuth();
   const isAdmin = currentUser?.role === 'admin';
   const isMechanic = currentUser?.role === 'mechanic';
+  const isSpareParts = ['storekeeper', 'inventorymanager'].includes((currentUser?.role || '').toLowerCase());
 
   const [profileData, setProfileData] = useState({
     name: currentUser?.name || '',
@@ -106,12 +107,14 @@ const Settings = () => {
   };
 
   const handleExport = () => {
-    const data = { customers, vehicles, repairs, inventory, staff, appointments, notifications, messages };
+    const data = isSpareParts
+      ? { inventory, materialRequests }
+      : { customers, vehicles, repairs, inventory, staff, appointments, notifications, messages };
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `garage_backup_${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `${isSpareParts ? 'spare_parts_backup' : 'garage_backup'}_${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -266,6 +269,10 @@ const Settings = () => {
         <div className="profile-grid">
            
             <div className="profile-pic-sidebar">
+               <div className="settings-profile-banner">
+                  <div className="banner-overlay-gradient"></div>
+               </div>
+
                <div className="profile-avatar-wrapper">
                   {currentUser?.profilePic || (currentUser?.profilePics && currentUser.profilePics[0]) ? (
                     <img src={currentUser.profilePics?.[0] || currentUser.profilePic} alt="Profile" className="profile-avatar-img" />
@@ -278,63 +285,59 @@ const Settings = () => {
                
                <div className="profile-static-info">
                   <h3>{currentUser?.name}</h3>
-                  <span className="role-tag">{currentUser?.role?.toUpperCase()}</span>
+                  <span className="role-tag">{t(currentUser?.role)?.toUpperCase() || currentUser?.role?.toUpperCase()}</span>
                </div>
 
                <div className="profile-gallery-container">
                   <div className="gallery-header">
-                     <span style={{ fontSize: '0.8rem', fontWeight: 600, opacity: 0.7 }}>{t("Photo Gallery")}</span>
+                     <span style={{ fontSize: '0.8rem', fontWeight: 600, opacity: 0.7 }}>{t("Profile Photo") || t("Photo Gallery")}</span>
                   </div>
                   <div className="gallery-grid">
-                     {(currentUser?.profilePics || (currentUser?.profilePic ? [currentUser.profilePic] : [])).map((pic, idx) => (
-                        <div key={idx} className={`gallery-item ${idx === 0 ? 'active' : ''}`} title={idx === 0 ? 'Primary Photo' : ''}>
-                           <img src={pic} alt={`Profile ${idx}`} onClick={() => {
-                              const pics = currentUser.profilePics ? [...currentUser.profilePics] : (currentUser.profilePic ? [currentUser.profilePic] : []);
-                              if (idx !== 0) {
-                                 const temp = pics[0];
-                                 pics[0] = pics[idx];
-                                 pics[idx] = temp;
-                                 updateAccountInfo({ profilePics: pics, profilePic: pics[0] });
-                              }
-                           }} />
-                           <div className="gallery-item-overlay">
-                              <button type="button" className="delete-photo-btn" onClick={(e) => {
-                                 e.stopPropagation();
-                                 const pics = currentUser.profilePics ? [...currentUser.profilePics] : (currentUser.profilePic ? [currentUser.profilePic] : []);
-                                 pics.splice(idx, 1);
-                                 updateAccountInfo({ profilePics: pics, profilePic: pics[0] || null });
-                              }}>
-                                 <Trash2 size={12} />
-                              </button>
-                           </div>
-                        </div>
-                     ))}
-                     
-                     <label className="add-photo-card">
-                        <Plus size={20} />
-                        <span>{t('add') || 'Add'}</span>
-                        <input 
-                           type="file" 
-                           accept="image/*" 
-                           multiple
-                           onChange={async (e) => {
-                              const files = Array.from(e.target.files);
-                              const newPics = [];
-                              for (const file of files) {
-                                 const reader = new FileReader();
-                                 const promise = new Promise(resolve => {
-                                    reader.onloadend = async () => resolve(await compressImage(reader.result));
-                                    reader.readAsDataURL(file);
-                                 });
-                                 newPics.push(await promise);
-                              }
-                              const currentPics = currentUser.profilePics ? [...currentUser.profilePics] : (currentUser.profilePic ? [currentUser.profilePic] : []);
-                              const updatedPics = [...currentPics, ...newPics];
-                              updateAccountInfo({ profilePics: updatedPics, profilePic: updatedPics[0] });
-                           }} 
-                           style={{ display: 'none' }} 
-                        />
-                     </label>
+                     {(() => {
+                        const singlePhoto = currentUser?.profilePic || currentUser?.profilePics?.[0] || null;
+                        if (singlePhoto) {
+                           return (
+                              <div className="gallery-item active" title={t('Profile Photo') || 'Profile Photo'}>
+                                 <img src={singlePhoto} alt="Profile" />
+                                 <div className="gallery-item-overlay">
+                                    <button
+                                       type="button"
+                                       className="delete-photo-btn"
+                                       title={t('Remove') || 'Remove'}
+                                       onClick={(e) => {
+                                          e.stopPropagation();
+                                          updateAccountInfo({ profilePics: [], profilePic: null });
+                                       }}
+                                    >
+                                       <Trash2 size={12} />
+                                    </button>
+                                 </div>
+                              </div>
+                           );
+                        }
+                        return (
+                           <label className="add-photo-card">
+                              <Plus size={20} />
+                              <span>{t('add') || 'Add'}</span>
+                              <input
+                                 type="file"
+                                 accept="image/*"
+                                 onChange={async (e) => {
+                                    const file = e.target.files?.[0];
+                                    if (!file) return;
+                                    const reader = new FileReader();
+                                    const compressed = await new Promise(resolve => {
+                                       reader.onloadend = async () => resolve(await compressImage(reader.result));
+                                       reader.readAsDataURL(file);
+                                    });
+                                    updateAccountInfo({ profilePics: [compressed], profilePic: compressed });
+                                    e.target.value = '';
+                                 }}
+                                 style={{ display: 'none' }}
+                              />
+                           </label>
+                        );
+                     })()}
                   </div>
                </div>
             </div>
@@ -463,7 +466,7 @@ const Settings = () => {
         {isAdmin ? (
           <form onSubmit={handleSaveGarageProfile} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {/* Logo preview + URL */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '12px 16px', background: 'var(--bg-main)', borderRadius: 12, border: '1px solid var(--border)' }}>
+            <div className="settings-logo-row" style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '12px 16px', background: 'var(--bg-main)', borderRadius: 12, border: '1px solid var(--border)' }}>
               {garageProfile.logoUrl ? (
                 <img src={garageProfile.logoUrl} alt="Garage Logo" style={{ width: 64, height: 64, borderRadius: 12, objectFit: 'cover', border: '2px solid var(--primary)' }} />
               ) : (
@@ -586,11 +589,19 @@ const Settings = () => {
             <h4>{t("Export Data")}</h4>
             <p>{t("Download a backup of all your garage data to a file. Keep this safe!")}</p>
           </div>
-          <div>
+          <div className="settings-actions-group">
             <button className="btn-primary" onClick={handleExport} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Download size={16} /> JSON
             </button>
-            <button className="btn-primary" onClick={() => generateBackupPDF({ customers, repairs, inventory, vehicles, staff }, currentUser?.garageName)} style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'var(--success)', borderColor: 'var(--success)' }}>
+            <button
+              className="btn-primary"
+              onClick={() => generateBackupPDF(
+                isSpareParts ? { inventory, materialRequests } : { customers, repairs, inventory, vehicles, staff },
+                currentUser?.garageName,
+                { sparePartsOnly: isSpareParts }
+              )}
+              style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'var(--success)', borderColor: 'var(--success)' }}
+            >
               <FileText size={16} /> {t("PDF Report")}
             </button>
           </div>
@@ -620,7 +631,7 @@ const Settings = () => {
               <h4>{t("Reset Application Data")}</h4>
               <p>{t("Warning: This will permanently delete all customers, vehicles, repairs, inventory, and staff associated with your garage. This action cannot be undone.")}</p>
             </div>
-            <div style={{ display: 'flex', gap: '12px' }}>
+            <div className="settings-actions-group">
               <button 
                 className="btn-primary" 
                 style={{ background: 'var(--danger)', borderColor: 'var(--danger)', display: 'flex', alignItems: 'center', gap: '8px' }}

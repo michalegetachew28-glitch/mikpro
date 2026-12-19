@@ -5,6 +5,7 @@ import { Wrench, Search, Plus, Edit2, Trash2, Calendar as CalendarIcon, DollarSi
 import { useLocation, useNavigate } from 'react-router-dom';
 import { storeMedia, getMedia } from '../utils/idbStorage';
 import { toEthiopian, formatEthiopianDate } from '../utils/ethiopianDate';
+import { isCustomerVehicle } from '../utils/customerScope';
 import EthiopianSelector from './EthiopianSelector';
 import { SkeletonListPage } from './SkeletonLoader';
 import ErrorState from './ErrorState';
@@ -174,7 +175,7 @@ const Repairs = () => {
     }
     if (currentUser?.role === 'customer') {
       const vehicle = (vehicles || []).find(v => v.id === r.vehicleId);
-      return vehicle && String(vehicle.customerId) === String(currentUser?.id);
+      return isCustomerVehicle(vehicle, currentUser?.id);
     }
 
     // Admin, Receptionist, Cashier see all in their garage
@@ -369,7 +370,7 @@ const Repairs = () => {
 
     // Group items by manager to send separate requests
     const itemsByManager = requestBasket.reduce((acc, item) => {
-      const mId = item.managerId === 'undefined' ? 'warehouse' : String(item.managerId);
+      const mId = (!item.managerId || item.managerId === 'undefined' || item.managerId === 'null') ? 'warehouse' : String(item.managerId);
       if (!acc[mId]) acc[mId] = [];
       acc[mId].push(item);
       return acc;

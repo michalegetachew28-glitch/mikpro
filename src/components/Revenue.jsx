@@ -161,9 +161,10 @@ const Revenue = () => {
   const { currentUser } = useAuth();
   const { t } = useAppContext();
   const role = currentUser?.role;
+  const isSparePartsUser = ['storekeeper', 'inventorymanager'].includes((role || '').toLowerCase());
 
   // ── Permission Guard ──────────────────────────────────────
-  const ALLOWED = ['admin', 'manager', 'coder'];
+  const ALLOWED = ['admin', 'manager', 'coder', 'storekeeper', 'inventoryManager'];
   if (!ALLOWED.includes(role)) {
     return (
       <div className="revenue-page">
@@ -778,8 +779,12 @@ const Revenue = () => {
       {/* Header */}
       <div className="revenue-header">
         <div className="revenue-header-left">
-          <h1>{t('Revenue')}</h1>
-          <p>{t('Track income, invoices, and financial performance across all periods.')}</p>
+          <h1>{isSparePartsUser ? (t('Spare Parts Revenue') || 'Spare Parts Revenue') : t('Revenue')}</h1>
+          <p>
+            {isSparePartsUser
+              ? (t('Track your spare parts sales, invoices, and financial performance across all periods.') || 'Track your spare parts sales, invoices, and financial performance across all periods.')
+              : t('Track income, invoices, and financial performance across all periods.')}
+          </p>
         </div>
         <div className="revenue-header-right">
           <button

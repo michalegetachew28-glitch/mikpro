@@ -36,10 +36,27 @@ router.get('/', authenticate, async (req, res) => {
 
     let invoices;
     if (req.user.role === 'customer') {
+      const myCustomers = await prisma.customer.findMany({
+        where: { garageId, OR: [{ userId: req.user.id }, { id: req.user.id }] },
+        select: { id: true }
+      });
+      const customerIds = Array.from(new Set([req.user.id, ...myCustomers.map(c => c.id)]));
       invoices = await prisma.invoice.findMany({
         where: {
           garageId,
-          customerId: req.user.id
+          customerId: { in: customerIds }
+        },
+        orderBy: { date: 'desc' }
+      });
+    } else if (['inventoryManager', 'storekeeper'].includes(req.user.role)) {
+      invoices = await prisma.invoice.findMany({
+        where: {
+          garageId,
+          invoice_type: 'inventory',
+          OR: [
+            { managerId: req.user.id },
+            { owner_id: req.user.id }
+          ]
         },
         orderBy: { date: 'desc' }
       });
@@ -51,22 +68,28 @@ router.get('/', authenticate, async (req, res) => {
     }
 
     // Map DB invoice records to matches frontend shape
-    const mapped = invoices.map(inv => ({
-      ...inv,
-      id: inv.orderId, // UI uses selectedInvoice.id for displays (INV-XXXXXX)
-      dbId: inv.id,
-      date: inv.date.toISOString(),
-      dueDate: inv.dueDate.toISOString().split('T')[0],
-      laborCost: inv.laborCost,
-      partsCost: inv.partsCost,
-      discount: inv.discount,
-      tax: inv.tax,
-      subtotal: inv.subtotal,
-      total: inv.total,
-      hasProof: inv.hasProof,
-      proofDetails: inv.proofDetails ? inv.proofDetails : undefined,
-      verifiedAt: inv.verifiedAt ? inv.verifiedAt.toISOString() : undefined
-    }));
+    const mapped = invoices.map(inv => {
+      const partsArr = Array.isArray(inv.partsList) ? inv.partsList : [];
+      const extractedMrId = inv.materialRequestId || partsArr.find(p => p && p.materialRequestId)?.materialRequestId;
+      return {
+        ...inv,
+        id: inv.orderId, // UI uses selectedInvoice.id for displays (INV-XXXXXX)
+        dbId: inv.id,
+        materialRequestId: extractedMrId,
+        items: partsArr.length > 0 ? partsArr : (Array.isArray(inv.serviceList) ? inv.serviceList : []),
+        date: inv.date.toISOString(),
+        dueDate: inv.dueDate.toISOString().split('T')[0],
+        laborCost: inv.laborCost,
+        partsCost: inv.partsCost,
+        discount: inv.discount,
+        tax: inv.tax,
+        subtotal: inv.subtotal,
+        total: inv.total,
+        hasProof: inv.hasProof,
+        proofDetails: inv.proofDetails ? inv.proofDetails : undefined,
+        verifiedAt: inv.verifiedAt ? inv.verifiedAt.toISOString() : undefined
+      };
+    });
 
     res.json(mapped);
   } catch (err) {
@@ -100,20 +123,34 @@ router.post('/', authenticate, async (req, res) => {
       discount,
       notes,
       repairId,
+      materialRequestId,
       invoice_type,
       mechanicId,
       serviceList,
-      partsList
+      partsList,
+      items
     } = req.body;
 
     if (!customerName || !dueDate) {
       return res.status(400).json({ error: 'Customer Name and Due Date are required.' });
     }
 
-    // Check for duplicate invoice on same Repair Order
-    if (repairId) {
+    const isInventoryInvoice = invoice_type === 'inventory' || !!materialRequestId;
+
+    // Check for duplicate invoice
+    if (isInventoryInvoice && materialRequestId) {
+      const existingInvBills = await prisma.invoice.findMany({
+        where: { garageId, invoice_type: 'inventory' }
+      });
+      const dupMr = existingInvBills.find(inv =>
+        Array.isArray(inv.partsList) && inv.partsList.some(p => p && String(p.materialRequestId) === String(materialRequestId))
+      );
+      if (dupMr) {
+        return res.status(400).json({ error: `A bill has already been generated for Material Request #${materialRequestId}` });
+      }
+    } else if (repairId && !isInventoryInvoice) {
       const existingInvoice = await prisma.invoice.findFirst({
-        where: { repairId }
+        where: { repairId, invoice_type: { not: 'inventory' } }
       });
       if (existingInvoice) {
         return res.status(400).json({ error: `An invoice has already been created for Repair Order #${repairId}` });
@@ -143,6 +180,11 @@ router.post('/', authenticate, async (req, res) => {
     const tax = subtotal * (taxRate / 100);
     const total = subtotal + tax - parseFloat(discount || 0);
 
+    const rawParts = Array.isArray(partsList) ? partsList : (Array.isArray(items) ? items : null);
+    const normalizedPartsList = rawParts
+      ? rawParts.map(p => (materialRequestId ? { ...p, materialRequestId } : p))
+      : null;
+
     const userName = await getUserName(req.user.id);
     const dbInvoice = await prisma.invoice.create({
       data: {
@@ -166,13 +208,13 @@ router.post('/', authenticate, async (req, res) => {
         status: 'unpaid',
         notes,
         repairId,
-        invoice_type: invoice_type || 'repair',
+        invoice_type: invoice_type || (materialRequestId ? 'inventory' : 'repair'),
         owner_id: req.user.id,
         managerId: req.user.id,
         managerName: userName,
         mechanicId: mechanicId || null,
         serviceList: serviceList ? JSON.parse(JSON.stringify(serviceList)) : null,
-        partsList: partsList ? JSON.parse(JSON.stringify(partsList)) : null,
+        partsList: normalizedPartsList ? JSON.parse(JSON.stringify(normalizedPartsList)) : null,
         paymentStatus: 'unpaid',
         invoiceStatus: 'active',
         createdBy: userName
@@ -186,6 +228,8 @@ router.post('/', authenticate, async (req, res) => {
       ...dbInvoice,
       id: dbInvoice.orderId,
       dbId: dbInvoice.id,
+      materialRequestId: materialRequestId || undefined,
+      items: normalizedPartsList || (Array.isArray(dbInvoice.serviceList) ? dbInvoice.serviceList : []),
       date: dbInvoice.date.toISOString(),
       dueDate: dbInvoice.dueDate.toISOString().split('T')[0]
     });
@@ -198,8 +242,9 @@ router.post('/', authenticate, async (req, res) => {
 router.post('/:id/proof', authenticate, async (req, res) => {
   try {
     const { txId, note, screenshot } = req.body;
-    if (!txId) {
-      return res.status(400).json({ error: 'Transaction reference is required.' });
+    const cleanTxId = (txId || '').trim();
+    if (!cleanTxId && !screenshot) {
+      return res.status(400).json({ error: 'Transaction reference or payment screenshot is required.' });
     }
 
     // ID can be the generated orderId (INV-XXXXXX)
@@ -211,13 +256,20 @@ router.post('/:id/proof', authenticate, async (req, res) => {
       return res.status(404).json({ error: 'Invoice not found' });
     }
 
-    // Scope check
-    if (req.user.role === 'customer' && invoice.customerId !== req.user.id) {
-      return res.status(403).json({ error: 'Access denied: Invoice not belonging to you' });
+    // Scope check (match Customer.id linked to User.id, same as GET /invoices)
+    if (req.user.role === 'customer') {
+      const myCustomers = await prisma.customer.findMany({
+        where: { garageId: invoice.garageId, OR: [{ userId: req.user.id }, { id: req.user.id }] },
+        select: { id: true }
+      });
+      const customerIds = new Set([req.user.id, ...myCustomers.map(c => c.id)]);
+      if (!customerIds.has(invoice.customerId)) {
+        return res.status(403).json({ error: 'Access denied: Invoice not belonging to you' });
+      }
     }
 
     const proofDetails = {
-      txId,
+      txId: cleanTxId || `SCR-${Date.now().toString().slice(-6)}`,
       note: note || '',
       date: new Date().toISOString(),
       screenshot: screenshot || null
@@ -237,10 +289,15 @@ router.post('/:id/proof', authenticate, async (req, res) => {
     // Trigger Notification for the garage managers
     // Mocked as audit log representation and DB sync.
 
+    const partsArr = Array.isArray(updated.partsList) ? updated.partsList : [];
+    const extractedMrId = updated.materialRequestId || partsArr.find(p => p && p.materialRequestId)?.materialRequestId;
+
     res.json({
       ...updated,
       id: updated.orderId,
       dbId: updated.id,
+      materialRequestId: extractedMrId,
+      items: partsArr.length > 0 ? partsArr : (Array.isArray(updated.serviceList) ? updated.serviceList : []),
       date: updated.date.toISOString(),
       dueDate: updated.dueDate.toISOString().split('T')[0]
     });
@@ -322,10 +379,15 @@ router.patch('/:id/status', authenticate, async (req, res) => {
       `Invoice ${invoice.orderId} marked as ${status} (Method: ${paymentMethod || 'transfer'})`
     );
 
+    const partsArr = Array.isArray(updated.partsList) ? updated.partsList : [];
+    const extractedMrId = updated.materialRequestId || partsArr.find(p => p && p.materialRequestId)?.materialRequestId;
+
     res.json({
       ...updated,
       id: updated.orderId,
       dbId: updated.id,
+      materialRequestId: extractedMrId,
+      items: partsArr.length > 0 ? partsArr : (Array.isArray(updated.serviceList) ? updated.serviceList : []),
       date: updated.date.toISOString(),
       dueDate: updated.dueDate.toISOString().split('T')[0]
     });

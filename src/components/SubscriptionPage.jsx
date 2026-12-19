@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useAppContext } from '../context/AppContext';
 import {
-   Zap, Clock, CheckCircle2, AlertTriangle, Send,
+   Zap, Clock, CheckCircle2, AlertTriangle, AlertCircle, Send,
    Upload, Camera, X, CreditCard, Landmark, Radio,
    History, Calendar, Copy, ChevronRight, Info
 } from 'lucide-react';
@@ -26,6 +26,9 @@ const SubscriptionPage = () => {
    const [copyStatus, setCopyStatus] = useState(null);
    const [selectedBankId, setSelectedBankId] = useState(null);
    const [bankError, setBankError] = useState(false);
+   const [receiptError, setReceiptError] = useState(false);
+   const [submitError, setSubmitError] = useState('');
+   const [submitting, setSubmitting] = useState(false);
    const [showReceiptView, setShowReceiptView] = useState(null);
 
    const [loading, setLoading] = useState(true);
@@ -57,19 +60,53 @@ const SubscriptionPage = () => {
       const file = e.target.files[0];
       if (file) {
          const reader = new FileReader();
-         reader.onloadend = () => setReceipt(reader.result);
+         reader.onloadend = () => {
+            setReceipt(reader.result);
+            setReceiptError(false);
+            setSubmitError('');
+         };
          reader.readAsDataURL(file);
       }
    };
 
+   const openPayModal = (plan) => {
+      const activeMethods = (settings?.paymentMethods || []).filter(m => m.status === 'active');
+      const bankMethods = activeMethods.filter(m => m.type === 'bank');
+      const mobileMethods = activeMethods.filter(m => m.type === 'mobile');
+      const initialType = bankMethods.length > 0 ? 'bank' : (mobileMethods.length > 0 ? 'mobile' : 'bank');
+      const initialList = initialType === 'bank' ? bankMethods : mobileMethods;
+
+      setSelectedPlan(plan);
+      setPayType(initialType);
+      setSelectedBankId(initialList.length === 1 ? initialList[0].id : null);
+      setBankError(false);
+      setReceiptError(false);
+      setSubmitError('');
+      setShowPayModal(true);
+   };
+
+   const handlePayTypeChange = (type) => {
+      setPayType(type);
+      setBankError(false);
+      setSubmitError('');
+      const matching = (settings?.paymentMethods || []).filter(m => m.type === type && m.status === 'active');
+      setSelectedBankId(matching.length === 1 ? matching[0].id : null);
+   };
+
    const handleSubmitPayment = async () => {
-      if (!selectedBankId) {
+      setSubmitError('');
+      const activeMethods = (settings?.paymentMethods || []).filter(m => m.status === 'active');
+      if (activeMethods.length > 0 && !selectedBankId) {
          setBankError(true);
          return;
       }
-      if (!selectedPlan || !receipt) return;
+      if (!receipt) {
+         setReceiptError(true);
+         return;
+      }
+      if (!selectedPlan) return;
 
-      setLoading(true);
+      setSubmitting(true);
       try {
          const selectedBank = (settings?.paymentMethods || []).find(m => m.id === selectedBankId);
 
@@ -82,12 +119,12 @@ const SubscriptionPage = () => {
             referenceNumber: refNum,
             notes: notes,
             planName: selectedPlan.name,
-            bankId: selectedBankId,
-            bankName: selectedBank?.provider,
-            bankAccount: selectedBank?.accountNumber || selectedBank?.mobileNumber
+            bankId: selectedBankId || null,
+            bankName: selectedBank?.provider || '',
+            bankAccount: selectedBank?.accountNumber || selectedBank?.mobileNumber || ''
          });
 
-         if (result.success) {
+         if (result?.success) {
             const updatedReqs = await getPaymentRequestsAsync();
             setRequests(updatedReqs.filter(r => r.adminId === currentUser.id));
             setShowPayModal(false);
@@ -97,9 +134,15 @@ const SubscriptionPage = () => {
             setNotes('');
             setSelectedBankId(null);
             setBankError(false);
+            setReceiptError(false);
+            setSubmitError('');
+         } else {
+            setSubmitError(result?.error || t("Failed to submit payment request. Please try again."));
          }
+      } catch (err) {
+         setSubmitError(err?.message || t("Failed to submit payment request. Please try again."));
       } finally {
-         setLoading(false);
+         setSubmitting(false);
       }
    };
 
@@ -276,7 +319,7 @@ const SubscriptionPage = () => {
                   </ul>
                   <button
                      className="select-plan-btn"
-                     onClick={() => { setSelectedPlan(p); setShowPayModal(true); }}
+                     onClick={() => openPayModal(p)}
                      disabled={pendingRequests.length > 0}
                   >
                      {pendingRequests.length > 0 ? t('Verification in Progress') : t('Select Plan')}
@@ -348,10 +391,10 @@ const SubscriptionPage = () => {
                      </div>
 
                      <div className="pay-tabs">
-                        <button className={`pay-tab ${payType === 'bank' ? 'active' : ''}`} onClick={() => setPayType('bank')}>
+                        <button type="button" className={`pay-tab ${payType === 'bank' ? 'active' : ''}`} onClick={() => handlePayTypeChange('bank')}>
                            <Landmark size={14} /> {t("Bank Accounts")}
                         </button>
-                        <button className={`pay-tab ${payType === 'mobile' ? 'active' : ''}`} onClick={() => setPayType('mobile')}>
+                        <button type="button" className={`pay-tab ${payType === 'mobile' ? 'active' : ''}`} onClick={() => handlePayTypeChange('mobile')}>
                            <Radio size={14} /> {t("Mobile Banking")}
                         </button>
                      </div>
@@ -441,7 +484,7 @@ const SubscriptionPage = () => {
                            {receipt ? (
                               <div className="receipt-preview-wrap">
                                  <img src={receipt} alt="Preview" />
-                                 <button className="remove-preview" onClick={() => setReceipt(null)}><X size={14} /></button>
+                                 <button type="button" className="remove-preview" onClick={() => setReceipt(null)}><X size={14} /></button>
                               </div>
                            ) : (
                               <label className="dropzone-label">
@@ -451,16 +494,27 @@ const SubscriptionPage = () => {
                               </label>
                            )}
                         </div>
+                        {receiptError && (
+                           <div style={{ color: '#ef4444', fontSize: '0.8rem', fontWeight: 700, marginTop: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <AlertCircle size={14} /> {t("Please upload a payment receipt screenshot to continue.")}
+                           </div>
+                        )}
                      </div>
+                     {submitError && (
+                        <div style={{ color: '#ef4444', fontSize: '0.82rem', fontWeight: 700, marginTop: 10, padding: '8px 12px', borderRadius: 8, background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.25)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                           <AlertCircle size={14} /> {submitError}
+                        </div>
+                     )}
                   </div>
                   <div className="sap-modal-footer">
-                     <button className="sap-btn-ghost" onClick={() => setShowPayModal(false)}>{t("cancel")}</button>
+                     <button type="button" className="sap-btn-ghost" onClick={() => setShowPayModal(false)} disabled={submitting}>{t("cancel")}</button>
                      <button
+                        type="button"
                         className="sap-btn-primary"
-                        disabled={!receipt || !selectedBankId}
+                        disabled={submitting}
                         onClick={handleSubmitPayment}
                      >
-                        <Send size={16} /> {t("Submit Payment Request")}
+                        <Send size={16} /> {submitting ? t("Submitting...") : t("Submit Payment Request")}
                      </button>
                   </div>
                </div>

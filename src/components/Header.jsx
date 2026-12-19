@@ -1,8 +1,10 @@
 import React from 'react';
-import { Bell, Search, Menu, Globe, X, User, Car, Wrench, Settings as SettingsIcon, Moon, Sun, MessageCircle, AlertTriangle, CreditCard, RefreshCw, Info } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Bell, Search, Menu, Globe, X, User, Car, Wrench, Settings as SettingsIcon, Moon, Sun, MessageCircle, AlertTriangle, CreditCard, RefreshCw, Info, ChevronDown, ChevronUp, ArrowUpRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
+import GarageSwitcher from './GarageSwitcher';
 import './Header.css';
 
 const Header = () => {
@@ -19,7 +21,8 @@ const Header = () => {
   const [expandedNotifId, setExpandedNotifId] = React.useState(null);
 
   const filteredNotifs = (notifications || []).filter(n =>
-    (!n.recipientId || String(n.recipientId) === String(currentUser?.id))
+    (!n.recipientId || String(n.recipientId) === String(currentUser?.id)) &&
+    (!currentUser?.garageId || currentUser?.role?.toLowerCase() === 'coder' || (n.garageId && String(n.garageId) === String(currentUser.garageId)))
   );
   const unreadCount = filteredNotifs.filter(n => !n.read).length;
 
@@ -73,6 +76,52 @@ const Header = () => {
     ].filter(g => g.items.length > 0);
   }, [filteredNotifs, language]);
 
+  const resolveNotifTarget = (notif) => {
+    if (notif?.link) return notif.link;
+    if (notif?.type === 'message') return '/messaging';
+
+    const msg = (notif?.message || '').toLowerCase();
+    const role = (currentUser?.role || '').toLowerCase();
+    const isCustomer = role === 'customer';
+
+    if (notif?.type === 'payment' || msg.includes('payment') || msg.includes('invoice') || msg.includes('bill')) {
+      return '/billing';
+    }
+    if (msg.includes('material') || msg.includes('request')) return '/material-requests';
+    if (msg.includes('stock') || msg.includes('inventory') || msg.includes('part')) return '/inventory';
+    if (msg.includes('repair') || msg.includes('job') || msg.includes('service')) {
+      return isCustomer ? '/my-repairs' : '/repairs';
+    }
+    if (msg.includes('vehicle') || msg.includes('car')) {
+      return isCustomer ? '/my-vehicles' : '/vehicles';
+    }
+    if (msg.includes('appointment') || msg.includes('booking')) return '/appointments';
+    if (msg.includes('salary') || msg.includes('payroll')) return '/salary';
+    if (msg.includes('bonus')) return '/bonus';
+    if (msg.includes('attendance')) return '/attendance';
+    if (msg.includes('support') || msg.includes('ticket')) return '/support';
+    if (msg.includes('tracker') || msg.includes('gps')) return '/tracker';
+    if (msg.includes('customer')) return '/customers';
+    if (msg.includes('staff')) return '/staff';
+    if (msg.includes('subscription')) return '/subscription';
+    return '/dashboard';
+  };
+
+  const handleNotificationClick = (notif) => {
+    markNotifRead(notif.id);
+    if (notif.type === 'message') {
+      const contact = [...(customers || []), ...(staff || [])].find(c =>
+        (notif.message || '').includes(c.name)
+      );
+      if (contact) openChatWith(contact);
+    }
+    const target = resolveNotifTarget(notif);
+    setShowNotifs(false);
+    if (target) {
+      navigate(target);
+    }
+  };
+
   const getNotifDetails = (type) => {
     switch (type) {
       case 'message': return { icon: <MessageCircle size={18} />, color: '#3b82f6', bg: 'rgba(59, 130, 246, 0.12)', title: t("New Message") };
@@ -86,16 +135,24 @@ const Header = () => {
     }
   };
 
-  // Click outside search to close
+  // Click outside search or notification dropdown to close
   React.useEffect(() => {
     const handleClickOutside = (event) => {
       if (!event.target.closest('.search-bar')) {
         setShowSearchResults(false);
       }
+      if (
+        showNotifs &&
+        !event.target.closest('.notification-dropdown') &&
+        !event.target.closest('.notification-btn') &&
+        !event.target.closest('.bottom-nav')
+      ) {
+        setShowNotifs(false);
+      }
     };
     document.addEventListener('click', handleClickOutside);
     return () => document.removeEventListener('click', handleClickOutside);
-  }, []);
+  }, [showNotifs, setShowNotifs]);
 
   const toggleLanguage = () => {
     setLanguage(language === 'am' ? 'en' : 'am');
@@ -170,6 +227,7 @@ const Header = () => {
         </div>
       </div>
       <div className="header-right">
+        <GarageSwitcher />
         {deferredPrompt && (
           <button
             className="btn-primary"
@@ -200,23 +258,36 @@ const Header = () => {
             {unreadCount > 0 && <span className="badge">{unreadCount}</span>}
           </button>
 
-          {showNotifs && (
+          {showNotifs && createPortal(
             <div className="notification-dropdown">
               <div className="notification-header">
                 <h4>{t('notifications')}</h4>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const isSure = window.confirm(t("Are you sure you want to clear all notifications?"));
-                    if (isSure) {
-                      clearNotifications();
+                <div className="notification-header-actions">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const isSure = window.confirm(t("Are you sure you want to clear all notifications?"));
+                      if (isSure) {
+                        clearNotifications();
+                        setShowNotifs(false);
+                      }
+                    }}
+                    className="clear-all-btn"
+                  >
+                    {t("Clear all")}
+                  </button>
+                  <button
+                    type="button"
+                    className="notif-close-btn"
+                    aria-label={t('Close') || 'Close'}
+                    onClick={(e) => {
+                      e.stopPropagation();
                       setShowNotifs(false);
-                    }
-                  }}
-                  className="clear-all-btn"
-                >
-                  {t("Clear all")}
-                </button>
+                    }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
               </div>
               <div className="notification-list">
                 {groupedNotifs.length === 0 ? (
@@ -230,27 +301,19 @@ const Header = () => {
                       <div className="notif-group-header">{group.label}</div>
                       {group.items.map(n => {
                         const details = getNotifDetails(n.type);
+                        const isExpanded = expandedNotifId === n.id;
+                        const targetRoute = resolveNotifTarget(n);
                         return (
                           <div
                             key={n.id}
-                            className={`notification-item ${n.read ? '' : 'unread'} ${expandedNotifId === n.id ? 'expanded' : ''}`}
-                            onClick={(e) => {
-                              // Expand on first click, navigate/action on second or if already expanded
-                              if (expandedNotifId !== n.id) {
-                                e.stopPropagation();
-                                setExpandedNotifId(n.id);
-                                markNotifRead(n.id);
-                                return;
-                              }
-                              
-                              markNotifRead(n.id);
-                              if (n.type === 'message') {
-                                const contact = [...customers, ...staff].find(c => n.message.includes(c.name));
-                                if (contact) openChatWith(contact);
-                              }
-                              if (n.link) {
-                                navigate(n.link);
-                                setShowNotifs(false);
+                            role="button"
+                            tabIndex={0}
+                            className={`notification-item ${n.read ? '' : 'unread'} ${isExpanded ? 'expanded' : ''}`}
+                            onClick={() => handleNotificationClick(n)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleNotificationClick(n);
                               }
                             }}
                           >
@@ -260,11 +323,45 @@ const Header = () => {
                             <div className="notif-content-area">
                               <div className="notif-title-row">
                                 <span className="notif-title">{details.title}</span>
-                                <span className="notif-time">{new Date(n.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                                <div className="notif-meta-actions">
+                                  <span className="notif-time">
+                                    {new Date(n.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                  </span>
+                                  {!n.read && <span className="notif-unread-dot" aria-label="Unread" />}
+                                  <button
+                                    type="button"
+                                    className="notif-expand-btn"
+                                    aria-label={isExpanded ? (t('Collapse') || 'Collapse details') : (t('Expand') || 'Expand details')}
+                                    aria-expanded={isExpanded}
+                                    title={isExpanded ? (t('Collapse') || 'Collapse') : (t('Expand') || 'Expand')}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setExpandedNotifId(isExpanded ? null : n.id);
+                                    }}
+                                  >
+                                    {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                                  </button>
+                                </div>
                               </div>
                               <p className="notif-desc">{n.message}</p>
+                              {isExpanded && (
+                                <div className="notif-expanded-details">
+                                  <span className="notif-full-date">
+                                    {new Date(n.time).toLocaleString([], {
+                                      year: 'numeric',
+                                      month: 'short',
+                                      day: 'numeric',
+                                      hour: '2-digit',
+                                      minute: '2-digit'
+                                    })}
+                                  </span>
+                                  <span className="notif-goto-hint">
+                                    <span>{targetRoute.replace('/', '') || 'dashboard'}</span>
+                                    <ArrowUpRight size={13} />
+                                  </span>
+                                </div>
+                              )}
                             </div>
-                            {!n.read && <div className="notif-unread-dot" />}
                           </div>
                         );
                       })}
@@ -272,7 +369,8 @@ const Header = () => {
                   ))
                 )}
               </div>
-            </div>
+            </div>,
+            document.body
           )}
         </div>
 

@@ -82,7 +82,7 @@ const Bonus = () => {
     return mechanicPaymentDetails.filter(d => String(d.mechanicId) === String(currentUser?.id));
   }, [mechanicPaymentDetails, currentUser?.id]);
 
-  const handleAddAccount = (e) => {
+  const handleAddAccount = async (e) => {
     e.preventDefault();
 
     // Validation
@@ -111,18 +111,23 @@ const Bonus = () => {
       updatedAt: new Date().toISOString()
     };
 
-    if (editingAccount) {
-      updateItem('mechanicPaymentDetails', editingAccount.id, accountData);
-      addNotification('Payment method updated successfully', 'success');
-    } else {
-      accountData.createdAt = new Date().toISOString();
-      addItem('mechanicPaymentDetails', accountData);
-      addNotification('Payment method added successfully', 'success');
-    }
+    try {
+      if (editingAccount) {
+        await updateItem('mechanicPaymentDetails', editingAccount.id, accountData);
+        addNotification('Payment method updated successfully', 'success');
+      } else {
+        accountData.createdAt = new Date().toISOString();
+        const saved = await addItem('mechanicPaymentDetails', accountData);
+        if (!saved) return;
+        addNotification('Payment method added successfully', 'success');
+      }
 
-    setShowAddModal(false);
-    setEditingAccount(null);
-    setNewAccount({ type: 'bank', provider: '', accountName: '', accountNumber: '' });
+      setShowAddModal(false);
+      setEditingAccount(null);
+      setNewAccount({ type: 'bank', provider: '', accountName: '', accountNumber: '' });
+    } catch (err) {
+      addNotification('Failed to save payment method', 'error');
+    }
   };
 
   const handleEditAccount = (acc) => {

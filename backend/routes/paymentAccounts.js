@@ -40,7 +40,7 @@ router.get('/', authenticate, async (req, res) => {
 // POST /api/payment-accounts
 router.post('/', authenticate, async (req, res) => {
   try {
-    if (req.user.role === 'customer' || req.user.role === 'mechanic') {
+    if (req.user.role === 'customer') {
       return res.status(403).json({ error: 'Access denied: Insufficient permissions to create accounts' });
     }
 
@@ -98,7 +98,7 @@ router.post('/', authenticate, async (req, res) => {
 // PUT /api/payment-accounts/:id
 router.put('/:id', authenticate, async (req, res) => {
   try {
-    if (req.user.role === 'customer' || req.user.role === 'mechanic') {
+    if (req.user.role === 'customer') {
       return res.status(403).json({ error: 'Access denied: Insufficient permissions to modify accounts' });
     }
 
@@ -113,6 +113,10 @@ router.put('/:id', authenticate, async (req, res) => {
 
     if (account.garageId !== garageId) {
       return res.status(403).json({ error: 'Access denied: Garage mismatch' });
+    }
+
+    if (['mechanic', 'inventoryManager', 'storekeeper'].includes(req.user.role) && account.managerId !== req.user.id) {
+      return res.status(403).json({ error: 'Access denied: You can only modify your own payment accounts' });
     }
 
     const { provider, accountName, accountNumber, branch, qrCode, status, isDefault } = req.body;
@@ -151,8 +155,8 @@ router.put('/:id', authenticate, async (req, res) => {
 // DELETE /api/payment-accounts/:id
 router.delete('/:id', authenticate, async (req, res) => {
   try {
-    if (req.user.role !== 'admin' && req.user.role !== 'coder') {
-      return res.status(403).json({ error: 'Access denied: Only Admin can delete payment accounts' });
+    if (req.user.role === 'customer') {
+      return res.status(403).json({ error: 'Access denied: Insufficient permissions to delete payment accounts' });
     }
 
     const garageId = req.user.garageId;
@@ -166,6 +170,10 @@ router.delete('/:id', authenticate, async (req, res) => {
 
     if (account.garageId !== garageId) {
       return res.status(403).json({ error: 'Access denied: Garage mismatch' });
+    }
+
+    if (!['admin', 'coder'].includes(req.user.role) && account.managerId !== req.user.id) {
+      return res.status(403).json({ error: 'Access denied: You can only delete your own payment accounts' });
     }
 
     await prisma.paymentAccount.delete({

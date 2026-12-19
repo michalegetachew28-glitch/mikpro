@@ -49,7 +49,11 @@ const MIME_BY_EXT = {
   '.pdf': 'application/pdf',
   '.txt': 'text/plain',
   '.doc': 'application/msword',
-  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xls': 'application/vnd.ms-excel',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.csv': 'text/csv',
+  '.zip': 'application/zip'
 };
 
 function resolveMimeType(rawMime, originalName) {
@@ -94,8 +98,8 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 50 * 1024 * 1024 }, // 50 MB
   fileFilter: (req, file, cb) => {
-    const allowedMime = /^(audio|video|image)\/|pdf|msword|officedocument|text\/plain|octet-stream/i;
-    const allowedExt = /\.(webm|ogg|opus|mp3|wav|m4a|aac|mp4|m4v|mov|avi|mkv|3gp|jpg|jpeg|png|gif|webp|bmp|svg|heic|heif|pdf|doc|docx|txt)$/i;
+    const allowedMime = /^(audio|video|image)\/|pdf|msword|officedocument|ms-excel|text\/(plain|csv)|zip|octet-stream/i;
+    const allowedExt = /\.(webm|ogg|opus|mp3|wav|m4a|aac|mp4|m4v|mov|avi|mkv|3gp|jpg|jpeg|png|gif|webp|bmp|svg|heic|heif|pdf|doc|docx|txt|xls|xlsx|csv|zip)$/i;
     if (allowedMime.test(file.mimetype || '') || allowedExt.test(file.originalname || '')) {
       return cb(null, true);
     }

@@ -19,8 +19,10 @@ router.get('/active', authenticate, async (req, res) => {
       }
     } else if (role === 'mechanic') {
       whereClause.mechanicId = userId;
+      if (req.user.garageId) whereClause.garageId = req.user.garageId;
     } else if (role === 'customer') {
       whereClause.customerId = userId;
+      if (req.user.garageId) whereClause.garageId = req.user.garageId;
     } else {
       return res.status(403).json({ error: 'Access denied: Unknown role' });
     }
@@ -58,8 +60,10 @@ router.get('/history', authenticate, async (req, res) => {
       }
     } else if (role === 'mechanic') {
       whereClause.mechanicId = userId;
+      if (req.user.garageId) whereClause.garageId = req.user.garageId;
     } else if (role === 'customer') {
       whereClause.customerId = userId;
+      if (req.user.garageId) whereClause.garageId = req.user.garageId;
     }
 
     const trackers = await prisma.tracker.findMany({

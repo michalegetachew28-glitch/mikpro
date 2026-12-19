@@ -19,11 +19,25 @@ router.get('/customer', authenticate, async (req, res) => {
       return res.status(403).json({ error: 'Access denied: Customers only' });
     }
 
-    // Find all vehicles owned by this customer
+    // Find all repairs for vehicles owned by this customer in the active garage
+    const customerRecords = await prisma.customer.findMany({
+      where: {
+        garageId: req.user.garageId,
+        OR: [{ userId: req.user.id }, { id: req.user.id }]
+      },
+      select: { id: true }
+    });
+    const customerIds = Array.from(new Set([req.user.id, ...customerRecords.map(c => c.id)]));
+
     const allRepairs = await prisma.repair.findMany({
       where: {
         garageId: req.user.garageId,
-        vehicle: { customerId: req.user.id }
+        vehicle: {
+          OR: [
+            { customerId: { in: customerIds } },
+            { ownerUserId: req.user.id }
+          ]
+        }
       },
       include: {
         vehicle: { include: { customer: true } },
@@ -42,7 +56,7 @@ router.get('/customer', authenticate, async (req, res) => {
     const invoices = await prisma.invoice.findMany({
       where: {
         garageId: req.user.garageId,
-        customerId: req.user.id
+        customerId: { in: customerIds }
       }
     });
     const invoiceRepairIds = new Set(invoices.map(inv => inv.repairId).filter(Boolean));
@@ -109,7 +123,13 @@ router.get('/', authenticate, async (req, res) => {
         { tracker: { mechanicId: req.user.id } }
       ];
     } else if (req.user.role === 'customer') {
-      whereClause.vehicle = { customerId: req.user.id };
+      whereClause.vehicle = {
+        OR: [
+          { customerId: req.user.id },
+          { ownerUserId: req.user.id },
+          { customer: { userId: req.user.id } }
+        ]
+      };
     } else if (req.user.role === 'cashier') {
       whereClause.status = { in: ['completed', 'delivered'] };
     }
@@ -169,7 +189,12 @@ router.get('/:id', authenticate, async (req, res) => {
     if (req.user.role === 'mechanic' && repair.mechanicId !== req.user.id) {
       return res.status(403).json({ error: 'Access denied: You are not the assigned mechanic' });
     }
-    if (req.user.role === 'customer' && repair.vehicle?.customerId !== req.user.id) {
+    if (
+      req.user.role === 'customer' &&
+      repair.vehicle?.customerId !== req.user.id &&
+      repair.vehicle?.ownerUserId !== req.user.id &&
+      repair.vehicle?.customer?.userId !== req.user.id
+    ) {
       return res.status(403).json({ error: 'Access denied: You do not own this vehicle' });
     }
     if (req.user.role === 'cashier' && repair.status !== 'completed' && repair.status !== 'delivered') {

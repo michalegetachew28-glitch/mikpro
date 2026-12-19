@@ -7,7 +7,7 @@ const prisma = require('../db');
 // ──────────────────────────────────────────────────────────────
 //  Auth + Role Middleware
 // ──────────────────────────────────────────────────────────────
-const ALLOWED_ROLES = ['admin', 'manager', 'coder'];
+const ALLOWED_ROLES = ['admin', 'manager', 'coder', 'storekeeper', 'inventoryManager'];
 
 const authenticate = (req, res, next) => {
   const auth = req.headers.authorization;
@@ -24,7 +24,9 @@ const authenticate = (req, res, next) => {
 };
 
 const authorizeRevenue = (req, res, next) => {
-  if (!ALLOWED_ROLES.includes(req.user?.role)) {
+  const role = (req.user?.role || '').toLowerCase();
+  const allowedLower = ALLOWED_ROLES.map(r => r.toLowerCase());
+  if (!allowedLower.includes(role)) {
     return res.status(403).json({ error: 'Access denied. Insufficient permissions.' });
   }
   next();
@@ -76,6 +78,27 @@ function buildDateRange(filter, from, to, exact) {
   return null;
 }
 
+const isSparePartsRole = (role) => ['storekeeper', 'inventorymanager'].includes((role || '').toLowerCase());
+
+const getAdminRevenueAmount = (inv) => {
+  if (!inv) return 0;
+  const type = (inv.invoice_type || '').toLowerCase();
+  if (type === 'spare_part' || type === 'parts') return 0;
+  return Math.max(0, (Number(inv.total) || 0) - (Number(inv.partsCost) || 0));
+};
+
+const getSparePartsRevenueAmount = (inv) => {
+  if (!inv) return 0;
+  const type = (inv.invoice_type || '').toLowerCase();
+  if (type === 'spare_part' || type === 'parts') {
+    return Number(inv.total) || 0;
+  }
+  return Math.max(0, Number(inv.partsCost) || 0);
+};
+
+const getRevenueAmountForRole = (inv, role) =>
+  isSparePartsRole(role) ? getSparePartsRevenueAmount(inv) : getAdminRevenueAmount(inv);
+
 // ──────────────────────────────────────────────────────────────
 //  GET /api/revenue/summary
 // ──────────────────────────────────────────────────────────────
@@ -85,20 +108,25 @@ router.get('/summary', authenticate, authorizeRevenue, async (req, res, next) =>
     if (!garageId) return res.status(400).json({ error: 'No garage associated with account' });
 
     const now = new Date();
+    const userRole = req.user.role;
+    const spareOnly = isSparePartsRole(userRole);
 
-    // Helper to sum totalAmount for paid invoices in a range
+    // Helper to sum role-scoped revenue for paid invoices in a range
     const sumRevenue = async (dateRange) => {
-      const result = await prisma.invoice.aggregate({
+      const rows = await prisma.invoice.findMany({
         where: {
           garageId,
           status: 'paid',
-          date: dateRange
+          ...(dateRange ? { date: dateRange } : {})
         },
-        _sum: { total: true },
-        _count: { id: true }
+        select: { total: true, partsCost: true, invoice_type: true }
       });
-      return result._sum.total || 0;
+      return rows.reduce((sum, inv) => sum + getRevenueAmountForRole(inv, userRole), 0);
     };
+
+    const spareWhere = spareOnly
+      ? { OR: [{ invoice_type: { in: ['spare_part', 'parts'] } }, { partsCost: { gt: 0 } }] }
+      : {};
 
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
@@ -110,12 +138,9 @@ router.get('/summary', authenticate, authorizeRevenue, async (req, res, next) =>
       sumRevenue({ gte: weekStart }),
       sumRevenue({ gte: monthStart }),
       sumRevenue({ gte: yearStart }),
-      prisma.invoice.aggregate({
-        where: { garageId, status: 'paid' },
-        _sum: { total: true }
-      }),
-      prisma.invoice.count({ where: { garageId, status: 'paid' } }),
-      prisma.invoice.count({ where: { garageId, status: { not: 'paid' } } })
+      sumRevenue(null),
+      prisma.invoice.count({ where: { garageId, status: 'paid', ...spareWhere } }),
+      prisma.invoice.count({ where: { garageId, status: { not: 'paid' }, ...spareWhere } })
     ]);
 
     res.json({
@@ -123,7 +148,7 @@ router.get('/summary', authenticate, authorizeRevenue, async (req, res, next) =>
       week: weekRev,
       month: monthRev,
       year: yearRev,
-      total: totalAll._sum.total || 0,
+      total: totalAll,
       paidInvoices: paidCount,
       unpaidInvoices: unpaidCount
     });
@@ -177,12 +202,17 @@ router.get('/list', authenticate, authorizeRevenue, async (req, res, next) => {
     const safeSortBy = allowedSortFields.includes(sortBy) ? sortBy : 'date';
     const safeSortOrder = sortOrder === 'asc' ? 'asc' : 'desc';
 
+    const spareWhere = isSparePartsRole(req.user.role)
+      ? { OR: [{ invoice_type: { in: ['spare_part', 'parts'] } }, { partsCost: { gt: 0 } }] }
+      : {};
+
     const [invoices, total] = await Promise.all([
       prisma.invoice.findMany({
         where: {
           garageId,
           status: 'paid',
           ...(dateRange ? { date: dateRange } : {}),
+          ...spareWhere,
           ...searchConditions
         },
         orderBy: { [safeSortBy]: safeSortOrder },
@@ -196,6 +226,7 @@ router.get('/list', authenticate, authorizeRevenue, async (req, res, next) => {
         garageId,
         status: 'paid',
         ...(dateRange ? { date: dateRange } : {}),
+        ...spareWhere,
         ...searchConditions
       }})
     ]);
@@ -223,7 +254,7 @@ router.get('/list', authenticate, authorizeRevenue, async (req, res, next) => {
             ? `${repairData.vehicle.make || ''} ${repairData.vehicle.model || ''}`.trim()
             : '—'),
           paymentMethod: inv.paymentMethod || 'cash',
-          amount: inv.total,
+          amount: getRevenueAmountForRole(inv, req.user.role),
           status: inv.status,
           paymentDate: inv.verifiedAt || inv.date,
           cashier: req.user.name || 'Staff'
@@ -259,15 +290,16 @@ router.get('/analytics', authenticate, authorizeRevenue, async (req, res, next) 
 
     const paidInvoices = await prisma.invoice.findMany({
       where: { garageId, status: 'paid', date: { gte: yearStart } },
-      select: { total: true, date: true, paymentMethod: true }
+      select: { total: true, partsCost: true, invoice_type: true, date: true, paymentMethod: true }
     });
 
     const allInvoices = await prisma.invoice.findMany({
       where: { garageId, date: { gte: yearStart } },
-      select: { total: true, status: true, date: true }
+      select: { total: true, partsCost: true, invoice_type: true, status: true, date: true }
     });
 
     // Daily revenue — last 30 days
+    const userRole = req.user.role;
     const dailyMap = {};
     const now = new Date();
     for (let i = 29; i >= 0; i--) {
@@ -277,7 +309,7 @@ router.get('/analytics', authenticate, authorizeRevenue, async (req, res, next) 
     }
     paidInvoices.forEach(inv => {
       const key = new Date(inv.date).toISOString().slice(0, 10);
-      if (dailyMap[key] !== undefined) dailyMap[key] += inv.total;
+      if (dailyMap[key] !== undefined) dailyMap[key] += getRevenueAmountForRole(inv, userRole);
     });
 
     // Weekly revenue — last 12 weeks
@@ -292,7 +324,7 @@ router.get('/analytics', authenticate, authorizeRevenue, async (req, res, next) 
       const d = new Date(inv.date);
       const ws = new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay());
       const key = ws.toISOString().slice(0, 10);
-      if (weeklyMap[key] !== undefined) weeklyMap[key] += inv.total;
+      if (weeklyMap[key] !== undefined) weeklyMap[key] += getRevenueAmountForRole(inv, userRole);
     });
 
     // Monthly revenue — last 12 months
@@ -305,7 +337,7 @@ router.get('/analytics', authenticate, authorizeRevenue, async (req, res, next) 
     paidInvoices.forEach(inv => {
       const d = new Date(inv.date);
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      if (monthlyMap[key] !== undefined) monthlyMap[key] += inv.total;
+      if (monthlyMap[key] !== undefined) monthlyMap[key] += getRevenueAmountForRole(inv, userRole);
     });
 
     // Yearly revenue — last 5 years
@@ -316,21 +348,22 @@ router.get('/analytics', authenticate, authorizeRevenue, async (req, res, next) 
     }
     paidInvoices.forEach(inv => {
       const y = new Date(inv.date).getFullYear();
-      if (yearlyMap[y] !== undefined) yearlyMap[y] += inv.total;
+      if (yearlyMap[y] !== undefined) yearlyMap[y] += getRevenueAmountForRole(inv, userRole);
     });
 
     // Paid vs Unpaid totals
-    const paidTotal = allInvoices.filter(i => i.status === 'paid').reduce((s, i) => s + i.total, 0);
-    const unpaidTotal = allInvoices.filter(i => i.status !== 'paid').reduce((s, i) => s + i.total, 0);
+    const paidTotal = allInvoices.filter(i => i.status === 'paid').reduce((s, i) => s + getRevenueAmountForRole(i, userRole), 0);
+    const unpaidTotal = allInvoices.filter(i => i.status !== 'paid').reduce((s, i) => s + getRevenueAmountForRole(i, userRole), 0);
 
     // Payment method distribution from actual paymentMethod field
     const paymentMethods = { cash: 0, bank: 0, mobile: 0 };
     paidInvoices.forEach(inv => {
       const method = (inv.paymentMethod || 'cash').toLowerCase();
+      const amt = getRevenueAmountForRole(inv, userRole);
       if (paymentMethods[method] !== undefined) {
-        paymentMethods[method] += inv.total;
+        paymentMethods[method] += amt;
       } else {
-        paymentMethods['cash'] += inv.total;
+        paymentMethods['cash'] += amt;
       }
     });
 

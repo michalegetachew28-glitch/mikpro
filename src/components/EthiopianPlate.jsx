@@ -110,7 +110,7 @@ export function EthiopianPlate({
           <div className="et-plate__eth-col">
             <span className="et-plate__eth-am">ኢት</span>
             <span className="et-plate__eth-pill">ETH</span>
-            <svg className="et-plate__qr" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <svg className="et-plate__qr" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M3 3h7v7H3V3zm2 2v3h3V5H5zm9-2h7v7h-7V3zm2 2v3h3V5h-3zM3 14h7v7H3v-7zm2 2v3h3v-3H5zm9-2h2v2h-2v-2zm3 0h4v2h-4v-2zm-3 3h2v4h-2v-4zm3 2h2v2h-2v-2zm2-1h2v3h-2v-3zm-5 3h3v2h-3v-2z" />
             </svg>
           </div>

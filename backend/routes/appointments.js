@@ -14,9 +14,10 @@ const ALLOWED_STATUSES = new Set([
   'rejected'
 ]);
 
-async function resolveGarageId(userId) {
+async function resolveGarageId(req) {
+  if (req.garageId) return req.garageId;
   const user = await prisma.user.findUnique({
-    where: { id: userId },
+    where: { id: req.user.id },
     select: { garageId: true, role: true }
   });
   return user?.garageId || null;
@@ -40,14 +41,16 @@ function parseAppointmentDate(rawDate, rawTime) {
 // GET /api/appointments
 router.get('/', authenticate, async (req, res) => {
   try {
-    const garageId = await resolveGarageId(req.user.id);
+    const garageId = await resolveGarageId(req);
     if (!garageId) {
       return res.status(400).json({ error: 'Your account has no linked garage. Please log out and log back in.' });
     }
 
     const where = { garageId };
     if (req.user.role === 'customer') {
-      where.customerId = req.user.id;
+      where.customer = {
+        OR: [{ id: req.user.id }, { userId: req.user.id }]
+      };
     }
 
     const appts = await prisma.appointment.findMany({
@@ -64,7 +67,7 @@ router.get('/', authenticate, async (req, res) => {
 // POST /api/appointments
 router.post('/', authenticate, async (req, res) => {
   try {
-    const garageId = await resolveGarageId(req.user.id);
+    const garageId = await resolveGarageId(req);
     if (!garageId) {
       return res.status(400).json({ error: 'Your account has no linked garage. Please log out and log back in.' });
     }
@@ -76,19 +79,27 @@ router.post('/', authenticate, async (req, res) => {
     }
 
     const vehicle = await prisma.vehicle.findUnique({
-      where: { id: String(vehicleId).trim() }
+      where: { id: String(vehicleId).trim() },
+      include: { customer: true }
     });
     if (!vehicle || vehicle.garageId !== garageId) {
       return res.status(400).json({ error: 'Selected vehicle was not found in this garage.' });
     }
 
     const isCustomer = req.user.role === 'customer';
-    const finalCustomerId = isCustomer
-      ? req.user.id
-      : (customerId && String(customerId).trim()) || vehicle.customerId;
-
-    if (isCustomer && String(vehicle.customerId) !== String(req.user.id)) {
-      return res.status(403).json({ error: 'You can only book appointments for your own registered vehicles.' });
+    let finalCustomerId = (customerId && String(customerId).trim()) || vehicle.customerId;
+    if (isCustomer) {
+      const myCustomer = await prisma.customer.findFirst({
+        where: { garageId, OR: [{ userId: req.user.id }, { id: req.user.id }] }
+      });
+      finalCustomerId = myCustomer?.id || req.user.id;
+      const ownsVehicle =
+        String(vehicle.customerId) === String(finalCustomerId) ||
+        String(vehicle.ownerUserId) === String(req.user.id) ||
+        String(vehicle.customer?.userId) === String(req.user.id);
+      if (!ownsVehicle) {
+        return res.status(403).json({ error: 'You can only book appointments for your own registered vehicles.' });
+      }
     }
 
     const customer = await prisma.customer.findUnique({
@@ -137,7 +148,7 @@ router.post('/', authenticate, async (req, res) => {
 // PUT /api/appointments/:id
 router.put('/:id', authenticate, async (req, res) => {
   try {
-    const garageId = await resolveGarageId(req.user.id);
+    const garageId = await resolveGarageId(req);
     if (!garageId) {
       return res.status(400).json({ error: 'Your account has no linked garage. Please log out and log back in.' });
     }
@@ -218,7 +229,7 @@ router.put('/:id', authenticate, async (req, res) => {
 // DELETE /api/appointments/:id
 router.delete('/:id', authenticate, async (req, res) => {
   try {
-    const garageId = await resolveGarageId(req.user.id);
+    const garageId = await resolveGarageId(req);
     if (!garageId) {
       return res.status(400).json({ error: 'Your account has no linked garage. Please log out and log back in.' });
     }

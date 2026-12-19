@@ -8512,3 +8512,1373 @@ Transaction API error: Transaction not found. Transaction ID is invalid, refers 
     at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
     at async Proxy._transactionWithCallback (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:8000)
     at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\paymentAccounts.js:59:19
+2026-12-01T08:36:07.162Z [GET /repairs] PrismaClientKnownRequestError: 
+Invalid `prisma.repair.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\repairs.js:117:41
+
+  114   whereClause.status = { in: ['completed', 'delivered'] };
+  115 }
+  116 
+→ 117 const repairs = await prisma.repair.findMany(
+Can't reach database server at `aws-0-eu-west-1.pooler.supabase.com:6543`
+
+Please make sure your database server is running at `aws-0-eu-west-1.pooler.supabase.com:6543`.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\repairs.js:117:21
+2026-12-01T08:36:07.196Z [GET /material-requests] PrismaClientKnownRequestError: 
+Invalid `prisma.materialRequest.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\materialRequests.js:17:51
+
+  14   whereClause.mechanicId = req.user.id;
+  15 }
+  16 
+→ 17 const requests = await prisma.materialRequest.findMany(
+Can't reach database server at `aws-0-eu-west-1.pooler.supabase.com:6543`
+
+Please make sure your database server is running at `aws-0-eu-west-1.pooler.supabase.com:6543`.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\materialRequests.js:17:22
+2026-12-01T12:54:59.516Z [GET /repairs] PrismaClientInitializationError: 
+Invalid `prisma.repair.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\repairs.js:117:41
+
+  114   whereClause.status = { in: ['completed', 'delivered'] };
+  115 }
+  116 
+→ 117 const repairs = await prisma.repair.findMany(
+Can't reach database server at `aws-0-eu-west-1.pooler.supabase.com:6543`
+
+Please make sure your database server is running at `aws-0-eu-west-1.pooler.supabase.com:6543`.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7615)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\repairs.js:117:21
+2026-12-01T12:54:59.606Z [GET /inventory] PrismaClientInitializationError: 
+Invalid `prisma.inventory.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\inventory.js:9:42
+
+  6 
+  7 router.get('/', authenticate, async (req, res) => {
+  8   try {
+→ 9     const items = await prisma.inventory.findMany(
+Can't reach database server at `aws-0-eu-west-1.pooler.supabase.com:6543`
+
+Please make sure your database server is running at `aws-0-eu-west-1.pooler.supabase.com:6543`.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7615)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\inventory.js:9:19
+2026-12-01T12:54:59.696Z [GET /staff] PrismaClientInitializationError: 
+Invalid `prisma.user.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\staff.js:24:37
+
+  21 // GET /api/staff - Get all staff for the garage
+  22 router.get('/', authenticate, async (req, res) => {
+  23   try {
+→ 24     const users = await prisma.user.findMany(
+Can't reach database server at `aws-0-eu-west-1.pooler.supabase.com:6543`
+
+Please make sure your database server is running at `aws-0-eu-west-1.pooler.supabase.com:6543`.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7615)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\staff.js:24:19
+2026-12-01T12:54:59.757Z [GET /appointments] PrismaClientInitializationError: 
+Invalid `prisma.appointment.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\appointments.js:9:44
+
+  6 
+  7 router.get('/', authenticate, async (req, res) => {
+  8   try {
+→ 9     const appts = await prisma.appointment.findMany(
+Can't reach database server at `aws-0-eu-west-1.pooler.supabase.com:6543`
+
+Please make sure your database server is running at `aws-0-eu-west-1.pooler.supabase.com:6543`.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7615)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\appointments.js:9:19
+2026-12-01T12:54:59.832Z [GET /settings] PrismaClientInitializationError: 
+Invalid `prisma.platformSettings.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\settings.js:23:50
+
+  20 // GET /api/settings
+  21 router.get('/', async (req, res) => {
+  22   try {
+→ 23     let settings = await prisma.platformSettings.findUnique(
+Can't reach database server at `aws-0-eu-west-1.pooler.supabase.com:6543`
+
+Please make sure your database server is running at `aws-0-eu-west-1.pooler.supabase.com:6543`.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7615)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\settings.js:23:20
+2026-12-01T12:54:59.886Z [GET /vehicles] PrismaClientInitializationError: 
+Invalid `prisma.user.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\vehicles.js:15:34
+
+  12  * JWT tokens can be stale (issued before garage was linked).
+  13  */
+  14 async function resolveGarageId(userId) {
+→ 15   const user = await prisma.user.findUnique(
+Can't reach database server at `aws-0-eu-west-1.pooler.supabase.com:6543`
+
+Please make sure your database server is running at `aws-0-eu-west-1.pooler.supabase.com:6543`.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7615)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async resolveGarageId (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\vehicles.js:15:16)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\vehicles.js:121:22
+2026-12-01T12:54:59.944Z [GET /customers] PrismaClientInitializationError: 
+Invalid `prisma.user.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\customers.js:15:34
+
+  12  * Always resolve garageId from the DB — never trust a stale JWT.
+  13  */
+  14 async function resolveGarageId(userId) {
+→ 15   const user = await prisma.user.findUnique(
+Can't reach database server at `aws-0-eu-west-1.pooler.supabase.com:6543`
+
+Please make sure your database server is running at `aws-0-eu-west-1.pooler.supabase.com:6543`.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7615)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async resolveGarageId (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\customers.js:15:16)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\customers.js:27:22
+2026-12-01T12:55:00.953Z [GET /repairs] PrismaClientInitializationError: 
+Invalid `prisma.repair.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\repairs.js:117:41
+
+  114   whereClause.status = { in: ['completed', 'delivered'] };
+  115 }
+  116 
+→ 117 const repairs = await prisma.repair.findMany(
+Can't reach database server at `aws-0-eu-west-1.pooler.supabase.com:6543`
+
+Please make sure your database server is running at `aws-0-eu-west-1.pooler.supabase.com:6543`.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7615)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\repairs.js:117:21
+2026-12-01T12:55:00.976Z [GET /material-requests] PrismaClientInitializationError: 
+Invalid `prisma.materialRequest.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\materialRequests.js:17:51
+
+  14   whereClause.mechanicId = req.user.id;
+  15 }
+  16 
+→ 17 const requests = await prisma.materialRequest.findMany(
+Can't reach database server at `aws-0-eu-west-1.pooler.supabase.com:6543`
+
+Please make sure your database server is running at `aws-0-eu-west-1.pooler.supabase.com:6543`.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7615)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\materialRequests.js:17:22
+2026-12-01T14:58:31.324Z [POST /auth/register] PrismaClientKnownRequestError: 
+Invalid `tx.user.create()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:106:31
+
+  103 
+  104 const user = await prisma.$transaction(async (tx) => {
+  105   // 1. Create User
+→ 106   const u = await tx.user.create(
+Transaction API error: Transaction already closed: A query cannot be executed on an expired transaction. The timeout for this transaction was 5000 ms, however 7394 ms passed since the start of the transaction. Consider increasing the interactive transaction timeout or doing less work in the transaction.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:106:17
+    at async Proxy._transactionWithCallback (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:8000)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:104:18
+2026-12-01T19:41:52.265Z [GET /repairs] PrismaClientKnownRequestError: 
+Invalid `prisma.repair.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\repairs.js:117:41
+
+  114   whereClause.status = { in: ['completed', 'delivered'] };
+  115 }
+  116 
+→ 117 const repairs = await prisma.repair.findMany(
+Server has closed the connection.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\repairs.js:117:21
+2026-12-08T12:18:57.580Z [POST /vehicles] PrismaClientKnownRequestError: 
+Invalid `tx.vehicle.create()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\vehicles.js:187:25
+
+  184 
+  185 // 7. Create vehicle inside a transaction
+  186 const vehicle = await prisma.$transaction(async (tx) => {
+→ 187   return tx.vehicle.create(
+Transaction API error: Transaction already closed: A query cannot be executed on an expired transaction. The timeout for this transaction was 5000 ms, however 6192 ms passed since the start of the transaction. Consider increasing the interactive transaction timeout or doing less work in the transaction.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async Proxy._transactionWithCallback (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:8000)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\vehicles.js:186:21
+2026-12-08T18:19:37.464Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:36
+
+  246 }
+  247 // ──────────────────────────────────────────────────────────────────────────
+  248 
+→ 249 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:18
+2026-12-08T18:19:42.426Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:36
+
+  246 }
+  247 // ──────────────────────────────────────────────────────────────────────────
+  248 
+→ 249 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:18
+2026-12-08T18:19:44.813Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:36
+
+  246 }
+  247 // ──────────────────────────────────────────────────────────────────────────
+  248 
+→ 249 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:18
+2026-12-08T18:19:46.515Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:36
+
+  246 }
+  247 // ──────────────────────────────────────────────────────────────────────────
+  248 
+→ 249 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:18
+2026-12-08T18:19:48.490Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:36
+
+  246 }
+  247 // ──────────────────────────────────────────────────────────────────────────
+  248 
+→ 249 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:18
+2026-12-08T18:19:57.940Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:36
+
+  246 }
+  247 // ──────────────────────────────────────────────────────────────────────────
+  248 
+→ 249 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:18
+2026-12-08T18:20:10.999Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:36
+
+  246 }
+  247 // ──────────────────────────────────────────────────────────────────────────
+  248 
+→ 249 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:18
+2026-12-08T18:20:13.713Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:36
+
+  246 }
+  247 // ──────────────────────────────────────────────────────────────────────────
+  248 
+→ 249 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:18
+2026-12-08T18:26:36.964Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:36
+
+  246 }
+  247 // ──────────────────────────────────────────────────────────────────────────
+  248 
+→ 249 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:18
+2026-12-08T18:28:11.447Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:36
+
+  246 }
+  247 // ──────────────────────────────────────────────────────────────────────────
+  248 
+→ 249 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:249:18
+2026-12-08T19:03:42.158Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-08T19:03:55.511Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-08T19:04:02.452Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-08T19:04:16.220Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-08T19:04:21.930Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-08T19:04:53.697Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-08T19:04:59.444Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-08T19:05:10.009Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-08T19:08:59.248Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-08T19:09:07.227Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-08T19:34:01.910Z [GET /material-requests] PrismaClientKnownRequestError: 
+Invalid `prisma.materialRequest.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\materialRequests.js:17:51
+
+  14   whereClause.mechanicId = req.user.id;
+  15 }
+  16 
+→ 17 const requests = await prisma.materialRequest.findMany(
+Server has closed the connection.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\materialRequests.js:17:22
+2026-12-08T19:34:04.124Z [GET /repairs] PrismaClientKnownRequestError: 
+Invalid `prisma.invoice.findMany()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\repairs.js:149:43
+
+  146   orderBy: { entryDate: 'desc' }
+  147 });
+  148 
+→ 149 const invoices = await prisma.invoice.findMany(
+Server has closed the connection.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\repairs.js:149:22
+2026-12-09T18:56:56.038Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-09T18:57:00.818Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-09T18:57:03.867Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-09T19:02:51.846Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-09T19:02:56.751Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-09T19:03:20.495Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-09T19:03:24.691Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-09T19:04:08.006Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-09T19:04:16.611Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-09T19:05:02.106Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-09T19:05:53.404Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-09T19:05:56.435Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-09T19:06:06.352Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-09T19:09:45.109Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-09T19:09:57.454Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-11T17:44:53.942Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-11T17:44:59.534Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-11T17:45:00.916Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-11T17:45:51.378Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-11T17:45:53.594Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-11T17:45:56.649Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-11T17:54:17.500Z [POST /auth/register] PrismaClientKnownRequestError: 
+Invalid `prisma.garage.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:288:50
+
+  285 if (!garageId) {
+  286   return res.status(400).json({ error: 'Selected garage is required for standard users' });
+  287 }
+→ 288 const selectedGarage = await prisma.garage.findUnique(
+The column `Garage.ownerUserId` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:288:30
+2026-12-11T17:54:32.615Z [POST /auth/register] PrismaClientKnownRequestError: 
+Invalid `prisma.garage.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:288:50
+
+  285 if (!garageId) {
+  286   return res.status(400).json({ error: 'Selected garage is required for standard users' });
+  287 }
+→ 288 const selectedGarage = await prisma.garage.findUnique(
+The column `Garage.ownerUserId` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:288:30
+2026-12-11T17:54:41.515Z [POST /auth/register] PrismaClientKnownRequestError: 
+Invalid `prisma.garage.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:288:50
+
+  285 if (!garageId) {
+  286   return res.status(400).json({ error: 'Selected garage is required for standard users' });
+  287 }
+→ 288 const selectedGarage = await prisma.garage.findUnique(
+The column `Garage.ownerUserId` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:288:30
+2026-12-11T17:54:45.913Z [POST /auth/register] PrismaClientKnownRequestError: 
+Invalid `prisma.garage.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:288:50
+
+  285 if (!garageId) {
+  286   return res.status(400).json({ error: 'Selected garage is required for standard users' });
+  287 }
+→ 288 const selectedGarage = await prisma.garage.findUnique(
+The column `Garage.ownerUserId` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:288:30
+2026-12-11T18:00:07.779Z [POST /auth/register] PrismaClientKnownRequestError: 
+Invalid `prisma.garage.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:288:50
+
+  285 if (!garageId) {
+  286   return res.status(400).json({ error: 'Selected garage is required for standard users' });
+  287 }
+→ 288 const selectedGarage = await prisma.garage.findUnique(
+The column `Garage.ownerUserId` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:288:30
+2026-12-11T18:01:37.759Z [POST /auth/register] PrismaClientKnownRequestError: 
+Invalid `prisma.garage.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:288:50
+
+  285 if (!garageId) {
+  286   return res.status(400).json({ error: 'Selected garage is required for standard users' });
+  287 }
+→ 288 const selectedGarage = await prisma.garage.findUnique(
+The column `Garage.ownerUserId` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:288:30
+2026-12-11T18:01:47.723Z [POST /auth/register] PrismaClientKnownRequestError: 
+Invalid `prisma.garage.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:288:50
+
+  285 if (!garageId) {
+  286   return res.status(400).json({ error: 'Selected garage is required for standard users' });
+  287 }
+→ 288 const selectedGarage = await prisma.garage.findUnique(
+The column `Garage.ownerUserId` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:288:30
+2026-12-11T18:04:14.569Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-11T18:04:19.732Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-11T18:04:27.796Z [POST /auth/login] PrismaClientKnownRequestError: 
+Invalid `prisma.user.findFirst()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:36
+
+  426 }
+  427 // ──────────────────────────────────────────────────────────────────────────
+  428 
+→ 429 const user = await prisma.user.findFirst(
+The table `public.GarageMembership` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:429:18
+2026-12-18T20:01:14.222Z [POST /auth/register] PrismaClientKnownRequestError: 
+Invalid `prisma.garage.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:288:50
+
+  285 if (!garageId) {
+  286   return res.status(400).json({ error: 'Selected garage is required for standard users' });
+  287 }
+→ 288 const selectedGarage = await prisma.garage.findUnique(
+The column `Garage.ownerUserId` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:288:30
+2026-12-18T20:14:23.128Z [POST /auth/register] PrismaClientKnownRequestError: 
+Invalid `prisma.garage.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:138:50
+
+  135 if (!garageId) {
+  136   return res.status(400).json({ error: 'Selected garage is required for standard users' });
+  137 }
+→ 138 const selectedGarage = await prisma.garage.findUnique(
+The column `Garage.ownerUserId` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:138:30
+2026-12-18T20:14:26.963Z [POST /auth/register] PrismaClientKnownRequestError: 
+Invalid `prisma.garage.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:138:50
+
+  135 if (!garageId) {
+  136   return res.status(400).json({ error: 'Selected garage is required for standard users' });
+  137 }
+→ 138 const selectedGarage = await prisma.garage.findUnique(
+The column `Garage.ownerUserId` does not exist in the current database.
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7315)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\auth.js:138:30
+2026-12-18T21:27:46.890Z [POST /staff] PrismaClientUnknownRequestError: 
+Invalid `tx.staff.upsert()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\staff.js:253:36
+
+  250   }
+  251 });
+  252 
+→ 253 const staff = await tx.staff.upsert(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(PostgresError { code: "42P10", message: "there is no unique or exclusion constraint matching the ON CONFLICT specification", severity: "ERROR", detail: None, column: None, hint: None }), transient: false })
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7505)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\staff.js:253:21
+    at async Proxy._transactionWithCallback (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:8000)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\staff.js:212:20
+2026-12-18T21:28:28.637Z [POST /staff] PrismaClientUnknownRequestError: 
+Invalid `tx.staff.upsert()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\staff.js:253:36
+
+  250   }
+  251 });
+  252 
+→ 253 const staff = await tx.staff.upsert(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(PostgresError { code: "42P10", message: "there is no unique or exclusion constraint matching the ON CONFLICT specification", severity: "ERROR", detail: None, column: None, hint: None }), transient: false })
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7505)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\staff.js:253:21
+    at async Proxy._transactionWithCallback (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:8000)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\staff.js:212:20
+2026-12-18T21:29:05.645Z [POST /staff] PrismaClientUnknownRequestError: 
+Invalid `tx.staff.upsert()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\staff.js:253:36
+
+  250   }
+  251 });
+  252 
+→ 253 const staff = await tx.staff.upsert(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(PostgresError { code: "42P10", message: "there is no unique or exclusion constraint matching the ON CONFLICT specification", severity: "ERROR", detail: None, column: None, hint: None }), transient: false })
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:7505)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\staff.js:253:21
+    at async Proxy._transactionWithCallback (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:8000)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\staff.js:212:20
+2026-12-18T21:32:05.261Z [GET /attendances/today-status] PrismaClientValidationError: 
+Invalid `prisma.employee.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:467:51
+
+  464 const count = await prisma.employee.count({ where: { garageId: gId } });
+  465 const suffix = gId.slice(-4).toUpperCase();
+  466 let employeeNumber = `EMP-${suffix}-${String(count + 1).padStart(4, '0')}`;
+→ 467 const existingNum = await prisma.employee.findUnique({
+        where: {
+          employeeNumber: "EMP-BC4P-0004",
+      ?   id?: String,
+      ?   garageId_employeeNumber?: EmployeeGarageIdEmployeeNumberCompoundUniqueInput,
+      ?   garageId_userId?: EmployeeGarageIdUserIdCompoundUniqueInput,
+      ?   AND?: EmployeeWhereInput | EmployeeWhereInput[],
+      ?   OR?: EmployeeWhereInput[],
+      ?   NOT?: EmployeeWhereInput | EmployeeWhereInput[],
+      ?   garageId?: StringFilter | String,
+      ?   fullName?: StringFilter | String,
+      ?   phone?: StringFilter | String,
+      ?   email?: StringNullableFilter | String | Null,
+      ?   roleId?: StringNullableFilter | String | Null,
+      ?   department?: StringNullableFilter | String | Null,
+      ?   hireDate?: DateTimeFilter | DateTime,
+      ?   employmentType?: StringNullableFilter | String | Null,
+      ?   status?: StringFilter | String,
+      ?   bankName?: StringNullableFilter | String | Null,
+      ?   bankAccount?: StringNullableFilter | String | Null,
+      ?   mobileBank?: StringNullableFilter | String | Null,
+      ?   mobileAccount?: StringNullableFilter | String | Null,
+      ?   userId?: StringNullableFilter | String | Null,
+      ?   isDeleted?: BoolFilter | Boolean,
+      ?   deletedAt?: DateTimeNullableFilter | DateTime | Null,
+      ?   createdAt?: DateTimeFilter | DateTime,
+      ?   updatedAt?: DateTimeFilter | DateTime,
+      ?   garage?: GarageRelationFilter | GarageWhereInput,
+      ?   user?: UserNullableRelationFilter | UserWhereInput | Null,
+      ?   salaryStructures?: SalaryStructureListRelationFilter,
+      ?   attendances?: AttendanceListRelationFilter,
+      ?   faceEnrollment?: FaceEnrollmentNullableRelationFilter | FaceEnrollmentWhereInput | Null,
+      ?   leaveRequests?: LeaveRequestListRelationFilter,
+      ?   salaryCalculations?: SalaryCalculationListRelationFilter,
+      ?   salaryPayments?: SalaryPaymentListRelationFilter
+        }
+      })
+
+Argument `where` of type EmployeeWhereUniqueInput needs at least one of `id`, `garageId_employeeNumber` or `garageId_userId` arguments. Available options are marked with ?.
+    at wn (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:29:1363)
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6958)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:467:29
+2026-12-18T21:32:09.852Z [GET /attendances/today-status] PrismaClientValidationError: 
+Invalid `prisma.employee.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:467:51
+
+  464 const count = await prisma.employee.count({ where: { garageId: gId } });
+  465 const suffix = gId.slice(-4).toUpperCase();
+  466 let employeeNumber = `EMP-${suffix}-${String(count + 1).padStart(4, '0')}`;
+→ 467 const existingNum = await prisma.employee.findUnique({
+        where: {
+          employeeNumber: "EMP-BC4P-0004",
+      ?   id?: String,
+      ?   garageId_employeeNumber?: EmployeeGarageIdEmployeeNumberCompoundUniqueInput,
+      ?   garageId_userId?: EmployeeGarageIdUserIdCompoundUniqueInput,
+      ?   AND?: EmployeeWhereInput | EmployeeWhereInput[],
+      ?   OR?: EmployeeWhereInput[],
+      ?   NOT?: EmployeeWhereInput | EmployeeWhereInput[],
+      ?   garageId?: StringFilter | String,
+      ?   fullName?: StringFilter | String,
+      ?   phone?: StringFilter | String,
+      ?   email?: StringNullableFilter | String | Null,
+      ?   roleId?: StringNullableFilter | String | Null,
+      ?   department?: StringNullableFilter | String | Null,
+      ?   hireDate?: DateTimeFilter | DateTime,
+      ?   employmentType?: StringNullableFilter | String | Null,
+      ?   status?: StringFilter | String,
+      ?   bankName?: StringNullableFilter | String | Null,
+      ?   bankAccount?: StringNullableFilter | String | Null,
+      ?   mobileBank?: StringNullableFilter | String | Null,
+      ?   mobileAccount?: StringNullableFilter | String | Null,
+      ?   userId?: StringNullableFilter | String | Null,
+      ?   isDeleted?: BoolFilter | Boolean,
+      ?   deletedAt?: DateTimeNullableFilter | DateTime | Null,
+      ?   createdAt?: DateTimeFilter | DateTime,
+      ?   updatedAt?: DateTimeFilter | DateTime,
+      ?   garage?: GarageRelationFilter | GarageWhereInput,
+      ?   user?: UserNullableRelationFilter | UserWhereInput | Null,
+      ?   salaryStructures?: SalaryStructureListRelationFilter,
+      ?   attendances?: AttendanceListRelationFilter,
+      ?   faceEnrollment?: FaceEnrollmentNullableRelationFilter | FaceEnrollmentWhereInput | Null,
+      ?   leaveRequests?: LeaveRequestListRelationFilter,
+      ?   salaryCalculations?: SalaryCalculationListRelationFilter,
+      ?   salaryPayments?: SalaryPaymentListRelationFilter
+        }
+      })
+
+Argument `where` of type EmployeeWhereUniqueInput needs at least one of `id`, `garageId_employeeNumber` or `garageId_userId` arguments. Available options are marked with ?.
+    at wn (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:29:1363)
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6958)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:467:29
+2026-12-18T21:35:35.282Z [GET /attendances/today-status] PrismaClientValidationError: 
+Invalid `prisma.employee.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:467:51
+
+  464 const count = await prisma.employee.count({ where: { garageId: gId } });
+  465 const suffix = gId.slice(-4).toUpperCase();
+  466 let employeeNumber = `EMP-${suffix}-${String(count + 1).padStart(4, '0')}`;
+→ 467 const existingNum = await prisma.employee.findUnique({
+        where: {
+          employeeNumber: "EMP-BC4P-0004",
+      ?   id?: String,
+      ?   garageId_employeeNumber?: EmployeeGarageIdEmployeeNumberCompoundUniqueInput,
+      ?   garageId_userId?: EmployeeGarageIdUserIdCompoundUniqueInput,
+      ?   AND?: EmployeeWhereInput | EmployeeWhereInput[],
+      ?   OR?: EmployeeWhereInput[],
+      ?   NOT?: EmployeeWhereInput | EmployeeWhereInput[],
+      ?   garageId?: StringFilter | String,
+      ?   fullName?: StringFilter | String,
+      ?   phone?: StringFilter | String,
+      ?   email?: StringNullableFilter | String | Null,
+      ?   roleId?: StringNullableFilter | String | Null,
+      ?   department?: StringNullableFilter | String | Null,
+      ?   hireDate?: DateTimeFilter | DateTime,
+      ?   employmentType?: StringNullableFilter | String | Null,
+      ?   status?: StringFilter | String,
+      ?   bankName?: StringNullableFilter | String | Null,
+      ?   bankAccount?: StringNullableFilter | String | Null,
+      ?   mobileBank?: StringNullableFilter | String | Null,
+      ?   mobileAccount?: StringNullableFilter | String | Null,
+      ?   userId?: StringNullableFilter | String | Null,
+      ?   isDeleted?: BoolFilter | Boolean,
+      ?   deletedAt?: DateTimeNullableFilter | DateTime | Null,
+      ?   createdAt?: DateTimeFilter | DateTime,
+      ?   updatedAt?: DateTimeFilter | DateTime,
+      ?   garage?: GarageRelationFilter | GarageWhereInput,
+      ?   user?: UserNullableRelationFilter | UserWhereInput | Null,
+      ?   salaryStructures?: SalaryStructureListRelationFilter,
+      ?   attendances?: AttendanceListRelationFilter,
+      ?   faceEnrollment?: FaceEnrollmentNullableRelationFilter | FaceEnrollmentWhereInput | Null,
+      ?   leaveRequests?: LeaveRequestListRelationFilter,
+      ?   salaryCalculations?: SalaryCalculationListRelationFilter,
+      ?   salaryPayments?: SalaryPaymentListRelationFilter
+        }
+      })
+
+Argument `where` of type EmployeeWhereUniqueInput needs at least one of `id`, `garageId_employeeNumber` or `garageId_userId` arguments. Available options are marked with ?.
+    at wn (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:29:1363)
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6958)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:467:29
+2026-12-18T21:35:42.692Z [GET /attendances/today-status] PrismaClientValidationError: 
+Invalid `prisma.employee.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:467:51
+
+  464 const count = await prisma.employee.count({ where: { garageId: gId } });
+  465 const suffix = gId.slice(-4).toUpperCase();
+  466 let employeeNumber = `EMP-${suffix}-${String(count + 1).padStart(4, '0')}`;
+→ 467 const existingNum = await prisma.employee.findUnique({
+        where: {
+          employeeNumber: "EMP-BC4P-0004",
+      ?   id?: String,
+      ?   garageId_employeeNumber?: EmployeeGarageIdEmployeeNumberCompoundUniqueInput,
+      ?   garageId_userId?: EmployeeGarageIdUserIdCompoundUniqueInput,
+      ?   AND?: EmployeeWhereInput | EmployeeWhereInput[],
+      ?   OR?: EmployeeWhereInput[],
+      ?   NOT?: EmployeeWhereInput | EmployeeWhereInput[],
+      ?   garageId?: StringFilter | String,
+      ?   fullName?: StringFilter | String,
+      ?   phone?: StringFilter | String,
+      ?   email?: StringNullableFilter | String | Null,
+      ?   roleId?: StringNullableFilter | String | Null,
+      ?   department?: StringNullableFilter | String | Null,
+      ?   hireDate?: DateTimeFilter | DateTime,
+      ?   employmentType?: StringNullableFilter | String | Null,
+      ?   status?: StringFilter | String,
+      ?   bankName?: StringNullableFilter | String | Null,
+      ?   bankAccount?: StringNullableFilter | String | Null,
+      ?   mobileBank?: StringNullableFilter | String | Null,
+      ?   mobileAccount?: StringNullableFilter | String | Null,
+      ?   userId?: StringNullableFilter | String | Null,
+      ?   isDeleted?: BoolFilter | Boolean,
+      ?   deletedAt?: DateTimeNullableFilter | DateTime | Null,
+      ?   createdAt?: DateTimeFilter | DateTime,
+      ?   updatedAt?: DateTimeFilter | DateTime,
+      ?   garage?: GarageRelationFilter | GarageWhereInput,
+      ?   user?: UserNullableRelationFilter | UserWhereInput | Null,
+      ?   salaryStructures?: SalaryStructureListRelationFilter,
+      ?   attendances?: AttendanceListRelationFilter,
+      ?   faceEnrollment?: FaceEnrollmentNullableRelationFilter | FaceEnrollmentWhereInput | Null,
+      ?   leaveRequests?: LeaveRequestListRelationFilter,
+      ?   salaryCalculations?: SalaryCalculationListRelationFilter,
+      ?   salaryPayments?: SalaryPaymentListRelationFilter
+        }
+      })
+
+Argument `where` of type EmployeeWhereUniqueInput needs at least one of `id`, `garageId_employeeNumber` or `garageId_userId` arguments. Available options are marked with ?.
+    at wn (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:29:1363)
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6958)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:467:29
+2026-12-18T21:35:48.283Z [GET /attendances/today-status] PrismaClientValidationError: 
+Invalid `prisma.employee.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:467:51
+
+  464 const count = await prisma.employee.count({ where: { garageId: gId } });
+  465 const suffix = gId.slice(-4).toUpperCase();
+  466 let employeeNumber = `EMP-${suffix}-${String(count + 1).padStart(4, '0')}`;
+→ 467 const existingNum = await prisma.employee.findUnique({
+        where: {
+          employeeNumber: "EMP-BC4P-0004",
+      ?   id?: String,
+      ?   garageId_employeeNumber?: EmployeeGarageIdEmployeeNumberCompoundUniqueInput,
+      ?   garageId_userId?: EmployeeGarageIdUserIdCompoundUniqueInput,
+      ?   AND?: EmployeeWhereInput | EmployeeWhereInput[],
+      ?   OR?: EmployeeWhereInput[],
+      ?   NOT?: EmployeeWhereInput | EmployeeWhereInput[],
+      ?   garageId?: StringFilter | String,
+      ?   fullName?: StringFilter | String,
+      ?   phone?: StringFilter | String,
+      ?   email?: StringNullableFilter | String | Null,
+      ?   roleId?: StringNullableFilter | String | Null,
+      ?   department?: StringNullableFilter | String | Null,
+      ?   hireDate?: DateTimeFilter | DateTime,
+      ?   employmentType?: StringNullableFilter | String | Null,
+      ?   status?: StringFilter | String,
+      ?   bankName?: StringNullableFilter | String | Null,
+      ?   bankAccount?: StringNullableFilter | String | Null,
+      ?   mobileBank?: StringNullableFilter | String | Null,
+      ?   mobileAccount?: StringNullableFilter | String | Null,
+      ?   userId?: StringNullableFilter | String | Null,
+      ?   isDeleted?: BoolFilter | Boolean,
+      ?   deletedAt?: DateTimeNullableFilter | DateTime | Null,
+      ?   createdAt?: DateTimeFilter | DateTime,
+      ?   updatedAt?: DateTimeFilter | DateTime,
+      ?   garage?: GarageRelationFilter | GarageWhereInput,
+      ?   user?: UserNullableRelationFilter | UserWhereInput | Null,
+      ?   salaryStructures?: SalaryStructureListRelationFilter,
+      ?   attendances?: AttendanceListRelationFilter,
+      ?   faceEnrollment?: FaceEnrollmentNullableRelationFilter | FaceEnrollmentWhereInput | Null,
+      ?   leaveRequests?: LeaveRequestListRelationFilter,
+      ?   salaryCalculations?: SalaryCalculationListRelationFilter,
+      ?   salaryPayments?: SalaryPaymentListRelationFilter
+        }
+      })
+
+Argument `where` of type EmployeeWhereUniqueInput needs at least one of `id`, `garageId_employeeNumber` or `garageId_userId` arguments. Available options are marked with ?.
+    at wn (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:29:1363)
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6958)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:467:29
+2026-12-18T21:35:53.840Z [GET /attendances/today-status] PrismaClientValidationError: 
+Invalid `prisma.employee.findUnique()` invocation in
+C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:467:51
+
+  464 const count = await prisma.employee.count({ where: { garageId: gId } });
+  465 const suffix = gId.slice(-4).toUpperCase();
+  466 let employeeNumber = `EMP-${suffix}-${String(count + 1).padStart(4, '0')}`;
+→ 467 const existingNum = await prisma.employee.findUnique({
+        where: {
+          employeeNumber: "EMP-BC4P-0004",
+      ?   id?: String,
+      ?   garageId_employeeNumber?: EmployeeGarageIdEmployeeNumberCompoundUniqueInput,
+      ?   garageId_userId?: EmployeeGarageIdUserIdCompoundUniqueInput,
+      ?   AND?: EmployeeWhereInput | EmployeeWhereInput[],
+      ?   OR?: EmployeeWhereInput[],
+      ?   NOT?: EmployeeWhereInput | EmployeeWhereInput[],
+      ?   garageId?: StringFilter | String,
+      ?   fullName?: StringFilter | String,
+      ?   phone?: StringFilter | String,
+      ?   email?: StringNullableFilter | String | Null,
+      ?   roleId?: StringNullableFilter | String | Null,
+      ?   department?: StringNullableFilter | String | Null,
+      ?   hireDate?: DateTimeFilter | DateTime,
+      ?   employmentType?: StringNullableFilter | String | Null,
+      ?   status?: StringFilter | String,
+      ?   bankName?: StringNullableFilter | String | Null,
+      ?   bankAccount?: StringNullableFilter | String | Null,
+      ?   mobileBank?: StringNullableFilter | String | Null,
+      ?   mobileAccount?: StringNullableFilter | String | Null,
+      ?   userId?: StringNullableFilter | String | Null,
+      ?   isDeleted?: BoolFilter | Boolean,
+      ?   deletedAt?: DateTimeNullableFilter | DateTime | Null,
+      ?   createdAt?: DateTimeFilter | DateTime,
+      ?   updatedAt?: DateTimeFilter | DateTime,
+      ?   garage?: GarageRelationFilter | GarageWhereInput,
+      ?   user?: UserNullableRelationFilter | UserWhereInput | Null,
+      ?   salaryStructures?: SalaryStructureListRelationFilter,
+      ?   attendances?: AttendanceListRelationFilter,
+      ?   faceEnrollment?: FaceEnrollmentNullableRelationFilter | FaceEnrollmentWhereInput | Null,
+      ?   leaveRequests?: LeaveRequestListRelationFilter,
+      ?   salaryCalculations?: SalaryCalculationListRelationFilter,
+      ?   salaryPayments?: SalaryPaymentListRelationFilter
+        }
+      })
+
+Argument `where` of type EmployeeWhereUniqueInput needs at least one of `id`, `garageId_employeeNumber` or `garageId_userId` arguments. Available options are marked with ?.
+    at wn (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:29:1363)
+    at $n.handleRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6958)
+    at $n.handleAndLogRequestError (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6623)
+    at $n.request (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:121:6307)
+    at async l (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:130:9633)
+    at async C:\Users\hp\OneDrive\Desktop\GARAGE\backend\routes\attendances.js:467:29

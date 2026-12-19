@@ -11,9 +11,10 @@ const prisma = require('../db');
  * Always resolve garageId from the DB.
  * JWT tokens can be stale (issued before garage was linked).
  */
-async function resolveGarageId(userId) {
+async function resolveGarageId(req) {
+  if (req.garageId) return req.garageId;
   const user = await prisma.user.findUnique({
-    where: { id: userId },
+    where: { id: req.user.id },
     select: { garageId: true, garageName: true }
   });
   return user?.garageId || null;
@@ -154,11 +155,20 @@ function processPlateData(body) {
 // GET /api/vehicles
 router.get('/', authenticate, async (req, res) => {
   try {
-    const garageId = await resolveGarageId(req.user.id);
+    const garageId = await resolveGarageId(req);
     if (!garageId) return res.status(400).json({ error: 'Your account has no linked garage. Please log out and log back in.' });
 
+    const where = { garageId };
+    if (req.user.role === 'customer') {
+      where.OR = [
+        { ownerUserId: req.user.id },
+        { customerId: req.user.id },
+        { customer: { userId: req.user.id } }
+      ];
+    }
+
     const vehicles = await prisma.vehicle.findMany({
-      where: { garageId },
+      where,
       include: { customer: true }
     });
     res.json(vehicles);
@@ -171,8 +181,8 @@ router.get('/', authenticate, async (req, res) => {
 router.post('/', authenticate, async (req, res) => {
   console.log(`[POST /vehicles] User: ${req.user.id} | role: ${req.user.role}`);
   try {
-    // 1. Resolve garageId from DB (never trust JWT alone)
-    const garageId = await resolveGarageId(req.user.id);
+    // 1. Resolve garageId from verified context
+    const garageId = await resolveGarageId(req);
     console.log(`[POST /vehicles] Resolved garageId: ${garageId}`);
 
     if (!garageId) {
@@ -182,7 +192,13 @@ router.post('/', authenticate, async (req, res) => {
     }
 
     // 2. Validate required fields and plate details before DB queries
-    const { customerId, make, model, year, vin, color, type } = req.body;
+    let { customerId, make, model, year, vin, color, type } = req.body;
+    if (!customerId && req.user.role === 'customer') {
+      const myCustomer = await prisma.customer.findFirst({
+        where: { garageId, OR: [{ userId: req.user.id }, { id: req.user.id }] }
+      });
+      if (myCustomer) customerId = myCustomer.id;
+    }
     if (!customerId) return res.status(400).json({ error: 'customerId is required.' });
     if (!model)      return res.status(400).json({ error: 'Vehicle model is required.' });
 
@@ -194,11 +210,17 @@ router.post('/', authenticate, async (req, res) => {
     }
     console.log(`[POST /vehicles] Plate: ${plateDetails.plateNumber}`);
 
-    // 3. Verify garage, customer, and duplicate plate in parallel
-    const [garage, customer, duplicate] = await Promise.all([
+    // 3. Verify garage, customer, and plate ownership in parallel
+    const [garage, customer, sameGarageDup, otherGarageVehicles] = await Promise.all([
       verifyGarage(garageId),
       prisma.customer.findUnique({ where: { id: customerId } }),
-      prisma.vehicle.findUnique({ where: { plateNumber: plateDetails.plateNumber } })
+      prisma.vehicle.findUnique({
+        where: { garageId_plateNumber: { garageId, plateNumber: plateDetails.plateNumber } }
+      }),
+      prisma.vehicle.findMany({
+        where: { plateNumber: plateDetails.plateNumber, garageId: { not: garageId } },
+        include: { customer: true }
+      })
     ]);
 
     if (!garage) {
@@ -210,15 +232,36 @@ router.post('/', authenticate, async (req, res) => {
     if (customer.garageId !== garageId) {
       return res.status(403).json({ error: 'Customer does not belong to your garage.' });
     }
-    if (duplicate) {
-      return res.status(400).json({ error: `Plate number "${plateDetails.plateNumber}" already exists.` });
+    if (sameGarageDup) {
+      return res.status(400).json({ error: `Plate number "${plateDetails.plateNumber}" already exists in this garage.` });
     }
 
-    // 3. Create vehicle directly (single atomic statement; avoids 5s interactive $transaction timeout)
+    // 4. Verified ownership check when the same plate is already registered at another garage
+    let verifiedOwnerUserId = customer.userId || (req.user.role === 'customer' ? req.user.id : null);
+    if (otherGarageVehicles.length > 0) {
+      const ownershipMatched = otherGarageVehicles.some(ov => {
+        const ovOwnerUserId = ov.ownerUserId || ov.customer?.userId;
+        if (verifiedOwnerUserId && ovOwnerUserId && verifiedOwnerUserId === ovOwnerUserId) return true;
+        if (customer.phone && ov.customer?.phone && customer.phone === ov.customer.phone) return true;
+        return false;
+      });
+      if (!ownershipMatched) {
+        return res.status(403).json({
+          error: `Ownership verification failed: plate "${plateDetails.plateNumber}" is registered to a different owner.`
+        });
+      }
+      if (!verifiedOwnerUserId) {
+        verifiedOwnerUserId = otherGarageVehicles.find(ov => ov.ownerUserId || ov.customer?.userId)?.ownerUserId || null;
+      }
+    }
+
+    // 5. Create garage-specific vehicle record (independent per garage)
     const vehicle = await prisma.vehicle.create({
       data: {
         garageId,
         customerId,
+        ownerUserId: verifiedOwnerUserId,
+        verifiedOwnership: Boolean(verifiedOwnerUserId || otherGarageVehicles.length > 0),
         make:  make  || '',
         model,
         year:  year  ? String(year) : null,
@@ -248,7 +291,7 @@ router.post('/', authenticate, async (req, res) => {
 router.put('/:id', authenticate, async (req, res) => {
   console.log(`[PUT /vehicles/${req.params.id}] User: ${req.user.id}`);
   try {
-    const garageId = await resolveGarageId(req.user.id);
+    const garageId = await resolveGarageId(req);
     if (!garageId) return res.status(400).json({ error: 'No garage linked. Please log out and log back in.' });
 
     const { id } = req.params;
@@ -267,10 +310,12 @@ router.put('/:id', authenticate, async (req, res) => {
       return res.status(400).json({ error: validationErr.message });
     }
 
-    // Duplicate plate check (exclude current vehicle)
-    const dup = await prisma.vehicle.findUnique({ where: { plateNumber: plateDetails.plateNumber } });
+    // Duplicate plate check within THIS garage (exclude current vehicle)
+    const dup = await prisma.vehicle.findUnique({
+      where: { garageId_plateNumber: { garageId, plateNumber: plateDetails.plateNumber } }
+    });
     if (dup && dup.id !== id) {
-      return res.status(400).json({ error: `Plate "${plateDetails.plateNumber}" already exists.` });
+      return res.status(400).json({ error: `Plate "${plateDetails.plateNumber}" already exists in this garage.` });
     }
 
     const vehicle = await prisma.vehicle.update({
@@ -297,7 +342,7 @@ router.put('/:id', authenticate, async (req, res) => {
 // DELETE /api/vehicles/:id
 router.delete('/:id', authenticate, async (req, res) => {
   try {
-    const garageId = await resolveGarageId(req.user.id);
+    const garageId = await resolveGarageId(req);
     const vehicle = await prisma.vehicle.findUnique({ where: { id: req.params.id } });
     if (!vehicle) return res.status(404).json({ error: 'Vehicle not found.' });
     if (vehicle.garageId !== garageId) return res.status(403).json({ error: 'Unauthorized.' });

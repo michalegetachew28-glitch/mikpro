@@ -148,7 +148,7 @@ const MapTracker = () => {
         if (!cancelled) setIsLoadingTrackers(false);
       });
     return () => { cancelled = true; };
-  }, [currentUser?.id, setActiveTrackers]);
+  }, [currentUser?.id, currentUser?.garageId, setActiveTrackers]);
 
   // Allow map click to refine location
   const handleLocationSelect = useCallback((coords) => {
@@ -231,6 +231,10 @@ const MapTracker = () => {
     return (activeTrackers || []).filter(t => {
       const role = currentUser?.role?.toLowerCase();
 
+      if (role !== 'coder' && currentUser?.garageId && t.garageId && String(t.garageId) !== String(currentUser.garageId)) {
+        return false;
+      }
+
       // Allow ALL garage staff roles to see the active jobs list
       const isStaff = ['admin', 'manager', 'coder', 'receptionist', 'cashier', 'storekeeper', 'inventorymanager'].includes(role);
 
@@ -238,10 +242,9 @@ const MapTracker = () => {
         : (role === 'mechanic') ? String(t.mechanicId) === String(currentUser?.id)
           : String(t.customerId) === String(currentUser?.id);
 
-      console.log(`[DEBUG Live Tracking] Evaluated tracker ${t.id} for role ${role}. Visible: ${isVisible}, Customer: ${t.customerId}, Owner: ${t.ownerId}`);
       return isVisible;
     });
-  }, [activeTrackers, currentUser?.role, currentUser?.id]);
+  }, [activeTrackers, currentUser?.role, currentUser?.id, currentUser?.garageId]);
 
   const selectedTracker = useMemo(() => {
     return myTrackers.find(t => t.id === selectedTrackerId) || myTrackers[0];

@@ -6,57 +6,75 @@ const prisma = require('../db');
 
 /**
  * GET /api/users/garage-contacts
- * Returns all active users (staff + customers) for the same garage.
- * Used by the messaging system to populate the contact list cross-device.
- * Safe: returns no passwords, only public profile fields.
+ * Returns all active users (staff + customers) for the active garage via GarageMembership.
  */
 router.get('/garage-contacts', authenticate, async (req, res) => {
   try {
     const isCoder = req.user.role === 'coder';
-    let whereClause;
 
     if (isCoder) {
-      whereClause = {
-        status: { notIn: ['deleted', 'suspended'] },
-        id: { not: req.user.id }
-      };
-    } else {
-      const currentUser = await prisma.user.findUnique({
-        where: { id: String(req.user.id) },
-        select: { id: true, garageId: true, ownerId: true }
+      const users = await prisma.user.findMany({
+        where: {
+          status: { notIn: ['deleted', 'suspended'] },
+          id: { not: req.user.id }
+        },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          phone: true,
+          role: true,
+          status: true,
+          address: true,
+          garageId: true,
+          ownerId: true
+        }
       });
-
-      const scopeFilters = [];
-      if (currentUser?.garageId) scopeFilters.push({ garageId: currentUser.garageId });
-      if (currentUser?.ownerId) {
-        scopeFilters.push({ ownerId: currentUser.ownerId });
-        scopeFilters.push({ id: currentUser.ownerId });
-      }
-
-      whereClause = {
-        ...(scopeFilters.length > 0 ? { OR: scopeFilters } : { garageId: req.user.garageId }),
-        status: { notIn: ['deleted', 'suspended'] },
-        id: { not: req.user.id },
-        role: { not: 'coder' }
-      };
+      return res.json(users);
     }
 
-    const users = await prisma.user.findMany({
-      where: whereClause,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        phone: true,
-        role: true,
-        status: true,
-        address: true,
-        garageId: true,
-        ownerId: true
+    const garageId = req.garageId || req.user.garageId;
+    if (!garageId) {
+      return res.json([]);
+    }
+
+    const memberships = await prisma.garageMembership.findMany({
+      where: {
+        garageId,
+        status: 'active',
+        userId: { not: req.user.id },
+        user: {
+          status: { notIn: ['deleted', 'suspended'] },
+          role: { not: 'coder' }
+        }
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+            address: true,
+            ownerId: true
+          }
+        }
       }
     });
 
-    res.json(users);
+    const contacts = memberships.map(m => ({
+      id: m.user.id,
+      name: m.user.name,
+      email: m.user.email,
+      phone: m.user.phone,
+      role: m.role,
+      status: m.status,
+      address: m.user.address,
+      garageId: m.garageId,
+      ownerId: m.user.ownerId
+    }));
+
+    res.json(contacts);
   } catch (err) {
     handleRouteError(err, 'GET /users/garage-contacts', res);
   }

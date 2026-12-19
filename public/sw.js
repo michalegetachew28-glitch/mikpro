@@ -2,7 +2,7 @@
    GarageSys Service Worker  –  v5 (Offline-First, Auto-Versioned)
    ===================================================================== */
 
-const CACHE_VERSION = 'v5';
+const CACHE_VERSION = 'v6';
 const SHELL_CACHE   = `garage-shell-${CACHE_VERSION}`;
 const DATA_CACHE    = `garage-data-${CACHE_VERSION}`;
 const OFFLINE_URL   = '/index.html';
@@ -232,3 +232,26 @@ async function notifyClientsToSync() {
   const clients = await self.clients.matchAll({ type: 'window' });
   clients.forEach(client => client.postMessage({ type: 'DRAIN_OFFLINE_QUEUE' }));
 }
+
+/* ══════════════════════════════════════════════════════════════════════
+   NOTIFICATION CLICK  –  focus or open target route
+   ══════════════════════════════════════════════════════════════════════ */
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/support';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
+          client.focus();
+          client.postMessage({ type: 'NAVIGATE_TO', url: targetUrl });
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+    })
+  );
+});

@@ -1,9 +1,10 @@
 import React, { useState, useMemo } from 'react';
 import {
   Search, X, Wrench, Car, Users, Clock, CheckCircle2,
-  Package, Receipt, CalendarClock, Navigation, MessageSquare,
+  Package, Receipt, CalendarClock, Navigation,
   ClipboardList, Sparkles, ArrowUpRight, Filter
 } from 'lucide-react';
+import { isCustomerVehicle } from '../utils/customerScope';
 
 /**
  * Interactive Quick-Search & Role Quick-Action Dock shown on the Dashboard for all roles.
@@ -23,42 +24,36 @@ export const InteractiveCommandDock = ({ role, navigate, context, user }) => {
         { label: t('Add Vehicle') || 'Add Vehicle', icon: <Car size={16} />, path: '/vehicles', color: '#4cc9f0' },
         { label: t('Take Attendance') || 'Attendance', icon: <ClipboardList size={16} />, path: '/attendance', color: '#4361ee' },
         { label: t('Live Map') || 'Live Map', icon: <Navigation size={16} />, path: '/tracker', color: '#38bdf8' },
-        { label: t('Messages') || 'Messages', icon: <MessageSquare size={16} />, path: '/messages', color: '#4cc9f0' },
       ],
       manager: [
         { label: t('newRepairOrder') || 'New Repair', icon: <Wrench size={16} />, path: '/repairs', color: '#4361ee' },
         { label: t('appointments') || 'Appointments', icon: <CalendarClock size={16} />, path: '/appointments', color: '#38bdf8' },
         { label: t('Live Map') || 'Live Map', icon: <Navigation size={16} />, path: '/tracker', color: '#4cc9f0' },
-        { label: t('Messages') || 'Messages', icon: <MessageSquare size={16} />, path: '/messages', color: '#4361ee' },
       ],
       mechanic: [
         { label: t('Assigned Jobs') || 'My Jobs', icon: <Wrench size={16} />, path: '/repairs', color: '#4361ee' },
         { label: t('Part Requests') || 'Part Requests', icon: <Package size={16} />, path: '/material-requests', color: '#38bdf8' },
         { label: t('Live Map') || 'Live Map', icon: <Navigation size={16} />, path: '/tracker', color: '#4cc9f0' },
-        { label: t('Messages') || 'Messages', icon: <MessageSquare size={16} />, path: '/messages', color: '#4361ee' },
       ],
       customer: [
+        { label: t('My Vehicles') || 'My Vehicles', icon: <Car size={16} />, path: '/my-vehicles', color: '#10b981' },
         { label: t('Active Repairs') || 'My Repairs', icon: <Wrench size={16} />, path: '/my-repairs', color: '#4361ee' },
         { label: t('My Bills') || 'My Bills', icon: <Receipt size={16} />, path: '/billing', color: '#38bdf8' },
         { label: t('appointments') || 'Appointments', icon: <CalendarClock size={16} />, path: '/appointments', color: '#4cc9f0' },
         { label: t('Live Tracking') || 'Live Map', icon: <Navigation size={16} />, path: '/tracker', color: '#4361ee' },
-        { label: t('Messages') || 'Messages', icon: <MessageSquare size={16} />, path: '/messages', color: '#38bdf8' },
       ],
       receptionist: [
         { label: t('appointments') || 'Appointments', icon: <CalendarClock size={16} />, path: '/appointments', color: '#4361ee' },
         { label: t('Add New Customer') || 'Customers', icon: <Users size={16} />, path: '/customers', color: '#38bdf8' },
         { label: t('Add Vehicle') || 'Vehicles', icon: <Car size={16} />, path: '/vehicles', color: '#4cc9f0' },
-        { label: t('Messages') || 'Messages', icon: <MessageSquare size={16} />, path: '/messages', color: '#4361ee' },
       ],
       cashier: [
         { label: t('Billing') || 'Billing', icon: <Receipt size={16} />, path: '/billing', color: '#4361ee' },
         { label: t('Revenue') || 'Revenue', icon: <Sparkles size={16} />, path: '/revenue', color: '#38bdf8' },
-        { label: t('Messages') || 'Messages', icon: <MessageSquare size={16} />, path: '/messages', color: '#4cc9f0' },
       ],
       storekeeper: [
         { label: t('Inventory') || 'Inventory', icon: <Package size={16} />, path: '/inventory', color: '#4361ee' },
         { label: t('Part Requests') || 'Requests', icon: <ClipboardList size={16} />, path: '/material-requests', color: '#38bdf8' },
-        { label: t('Messages') || 'Messages', icon: <MessageSquare size={16} />, path: '/messages', color: '#4cc9f0' },
       ],
     };
     if (normalizedRole === 'inventorymanager') return map.storekeeper;
@@ -75,7 +70,7 @@ export const InteractiveCommandDock = ({ role, navigate, context, user }) => {
 
     // Vehicles
     const visibleVehicles = isCustomer
-      ? vehicles.filter(v => String(v.customerId) === String(user?.id))
+      ? vehicles.filter(v => isCustomerVehicle(v, user?.id))
       : vehicles;
     visibleVehicles.forEach(v => {
       const label = `${v.year || ''} ${v.make || ''} ${v.model || ''}`.trim();
@@ -85,7 +80,7 @@ export const InteractiveCommandDock = ({ role, navigate, context, user }) => {
           type: t('vehicle') || 'Vehicle',
           title: label || 'Vehicle',
           sub: v.plate || '',
-          path: isCustomer ? '/my-repairs' : '/vehicles',
+          path: isCustomer ? '/my-vehicles' : '/vehicles',
           icon: <Car size={15} />,
         });
       }

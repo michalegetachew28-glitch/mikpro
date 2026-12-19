@@ -1,0 +1,9 @@
+PrismaClientInitializationError: error: Environment variable not found: DATABASE_URL.
+  -->  schema.prisma:10
+   | 
+ 9 |   provider  = "postgresql"
+10 |   url       = env("DATABASE_URL")
+   | 
+
+Validation Error Count: 1
+    at t (C:\Users\hp\OneDrive\Desktop\GARAGE\backend\node_modules\@prisma\client\runtime\library.js:112:2488)

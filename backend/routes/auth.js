@@ -29,10 +29,205 @@ router.post('/register', async (req, res) => {
     const finalEmail = email ? email.trim() : `user_${phone}@temp.com`;
 
     const existing = await prisma.user.findFirst({
-      where: { OR: [{ email: finalEmail }, { phone }] }
+      where: {
+        OR: [
+          ...(email && email.trim() ? [{ email: email.trim() }] : []),
+          { email: finalEmail },
+          { phone }
+        ]
+      }
     });
+
+    const userInclude = {
+      garage: {
+        select: { id: true, displayId: true, name: true, address: true, phone: true, logoUrl: true, status: true }
+      },
+      garageMemberships: {
+        where: { status: { in: ['active', 'pending', 'invited'] } },
+        include: {
+          garage: {
+            select: { id: true, displayId: true, name: true, address: true, phone: true, logoUrl: true, status: true }
+          }
+        },
+        orderBy: { joinedAt: 'asc' }
+      }
+    };
+
+    // ── Multi-Garage Linking: Existing User joining or registering another garage ──
     if (existing) {
-      return res.status(409).json({ error: 'User with this email or phone already exists' });
+      if (existing.status === 'suspended') {
+        return res.status(403).json({ error: 'Account suspended. Please contact your administrator.', suspended: true });
+      }
+      const passwordMatches = await bcrypt.compare(password, existing.password);
+      if (!passwordMatches) {
+        return res.status(409).json({
+          error: 'An account with this email or phone already exists. Please sign in or enter your existing password to link this garage.'
+        });
+      }
+
+      const requestedRole = role || 'admin';
+
+      if (requestedRole === 'admin') {
+        const linkedUser = await prisma.$transaction(async (tx) => {
+          let settings = await tx.platformSettings.findUnique({ where: { id: 'singleton' } });
+          if (!settings) {
+            settings = await tx.platformSettings.create({
+              data: { id: 'singleton', plans: [], paymentMethods: [], taxRate: 15.0, platformFees: 0.0, trialDays: 7, garageIdCounter: 0 }
+            });
+          }
+          settings = await tx.platformSettings.update({
+            where: { id: 'singleton' },
+            data: { garageIdCounter: { increment: 1 } }
+          });
+          const countStr = settings.garageIdCounter.toString().padStart(7, '0');
+          const customGarageId = `12-${countStr.slice(0, 4)}-${countStr.slice(4)}`;
+
+          const newGarage = await tx.garage.create({
+            data: {
+              displayId: customGarageId,
+              ownerId: existing.email,
+              ownerUserId: existing.id,
+              name: garageName || `${existing.name}'s Garage`,
+              address: address ? String(address).trim() : '',
+              ownerName: existing.name,
+              email: existing.email,
+              phone: existing.phone,
+              status: 'active'
+            }
+          });
+
+          await tx.garageMembership.create({
+            data: {
+              userId: existing.id,
+              garageId: newGarage.id,
+              role: 'admin',
+              permissions: ['all'],
+              status: 'active'
+            }
+          });
+
+          return tx.user.update({
+            where: { id: existing.id },
+            data: {
+              garageId: newGarage.id,
+              garageName: newGarage.name,
+              role: 'admin',
+              permissions: ['all'],
+              ownerId: newGarage.ownerId
+            },
+            include: userInclude
+          });
+        }, { maxWait: 15000, timeout: 30000 });
+
+        const token = jwt.sign(
+          { id: linkedUser.id, role: linkedUser.role, garageId: linkedUser.garageId },
+          process.env.JWT_SECRET,
+          { expiresIn: '7d' }
+        );
+        const { password: _, garageMemberships, ...rest } = linkedUser;
+        return res.status(201).json({
+          user: { ...rest, memberships: garageMemberships || [] },
+          token
+        });
+      }
+
+      // Customer or Employee linking to an existing garage
+      if (!garageId) {
+        return res.status(400).json({ error: 'Selected garage is required for standard users' });
+      }
+      const selectedGarage = await prisma.garage.findUnique({ where: { id: garageId } });
+      if (!selectedGarage) {
+        return res.status(404).json({ error: 'Selected garage does not exist' });
+      }
+      if (selectedGarage.status !== 'active') {
+        return res.status(400).json({ error: 'Selected garage is currently inactive' });
+      }
+
+      const existingMembership = await prisma.garageMembership.findUnique({
+        where: { userId_garageId: { userId: existing.id, garageId: selectedGarage.id } }
+      });
+      if (existingMembership && existingMembership.status === 'active') {
+        return res.status(409).json({ error: `You are already registered with ${selectedGarage.name}. Please sign in.` });
+      }
+
+      const isCustomer = requestedRole === 'customer';
+      const perms = isCustomer ? ['my_data_view'] : [];
+      const membershipStatus = isCustomer ? 'active' : 'pending';
+
+      const linkedUser = await prisma.$transaction(async (tx) => {
+        await tx.garageMembership.upsert({
+          where: { userId_garageId: { userId: existing.id, garageId: selectedGarage.id } },
+          update: {
+            role: requestedRole,
+            permissions: perms,
+            status: membershipStatus,
+            leftAt: null,
+            removedAt: null,
+            removedBy: null
+          },
+          create: {
+            userId: existing.id,
+            garageId: selectedGarage.id,
+            role: requestedRole,
+            permissions: perms,
+            status: membershipStatus
+          }
+        });
+
+        if (isCustomer) {
+          const existingCust = await tx.customer.findFirst({
+            where: {
+              garageId: selectedGarage.id,
+              OR: [{ userId: existing.id }, { phone: existing.phone }]
+            }
+          });
+          if (existingCust) {
+            if (!existingCust.userId) {
+              await tx.customer.update({ where: { id: existingCust.id }, data: { userId: existing.id } });
+            }
+          } else {
+            await tx.customer.create({
+              data: {
+                garageId: selectedGarage.id,
+                userId: existing.id,
+                name: name || existing.name,
+                phone: existing.phone,
+                email: existing.email,
+                address: address || existing.address || ''
+              }
+            });
+          }
+
+          return tx.user.update({
+            where: { id: existing.id },
+            data: {
+              garageId: selectedGarage.id,
+              garageName: selectedGarage.name,
+              role: 'customer',
+              permissions: perms,
+              ownerId: selectedGarage.ownerId
+            },
+            include: userInclude
+          });
+        }
+
+        return tx.user.findUnique({
+          where: { id: existing.id },
+          include: userInclude
+        });
+      }, { maxWait: 15000, timeout: 30000 });
+
+      const token = jwt.sign(
+        { id: linkedUser.id, role: linkedUser.role, garageId: linkedUser.garageId },
+        process.env.JWT_SECRET,
+        { expiresIn: '7d' }
+      );
+      const { password: _, garageMemberships, ...rest } = linkedUser;
+      return res.status(201).json({
+        user: { ...rest, memberships: garageMemberships || [] },
+        token,
+        pending: !isCustomer
+      });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
@@ -118,34 +313,54 @@ router.post('/register', async (req, res) => {
       permissions: (role === 'admin' || !role) ? ['all'] : (role === 'customer' ? ['my_data_view'] : [])
     };
 
-    const userInclude = {
-      garage: {
-        select: { displayId: true }
-      }
-    };
+    const effectiveRole = role || 'admin';
+    const effectivePermissions = effectiveRole === 'admin'
+      ? ['all']
+      : (effectiveRole === 'customer' ? ['my_data_view'] : []);
 
-    const user = role === 'customer'
-      ? await prisma.$transaction(async (tx) => {
-          const u = await tx.user.create({
-            data: userData,
-            include: userInclude
-          });
-          await tx.customer.create({
-            data: {
-              id: u.id,
-              garageId: finalGarageId,
-              name,
-              phone,
-              email: finalEmail,
-              address: address || ''
-            }
-          });
-          return u;
-        }, { maxWait: 15000, timeout: 30000 })
-      : await prisma.user.create({
-          data: userData,
-          include: userInclude
+    const user = await prisma.$transaction(async (tx) => {
+      const u = await tx.user.create({
+        data: userData
+      });
+
+      if (effectiveRole === 'admin' && finalGarageId) {
+        await tx.garage.update({
+          where: { id: finalGarageId },
+          data: { ownerUserId: u.id }
         });
+      }
+
+      if (finalGarageId) {
+        await tx.garageMembership.create({
+          data: {
+            userId: u.id,
+            garageId: finalGarageId,
+            role: effectiveRole,
+            permissions: effectivePermissions,
+            status: 'active'
+          }
+        });
+      }
+
+      if (effectiveRole === 'customer' && finalGarageId) {
+        await tx.customer.create({
+          data: {
+            id: u.id,
+            userId: u.id,
+            garageId: finalGarageId,
+            name,
+            phone,
+            email: finalEmail,
+            address: address || ''
+          }
+        });
+      }
+
+      return tx.user.findUnique({
+        where: { id: u.id },
+        include: userInclude
+      });
+    }, { maxWait: 15000, timeout: 30000 });
 
     const token = jwt.sign(
       { id: user.id, role: user.role, garageId: user.garageId },
@@ -153,8 +368,11 @@ router.post('/register', async (req, res) => {
       { expiresIn: '7d' }
     );
 
-    const { password: _, ...userWithoutPassword } = user;
-    res.status(201).json({ user: userWithoutPassword, token });
+    const { password: _, garageMemberships, ...rest } = user;
+    res.status(201).json({
+      user: { ...rest, memberships: garageMemberships || [] },
+      token
+    });
 
   } catch (err) {
     // Prisma unique constraint violation (e.g. duplicate email or phone)
@@ -212,7 +430,16 @@ router.post('/login', async (req, res) => {
       where: { OR: [{ email: emailOrPhone }, { phone: emailOrPhone }] },
       include: {
         garage: {
-          select: { displayId: true }
+          select: { id: true, displayId: true, name: true, address: true, phone: true, logoUrl: true, status: true }
+        },
+        garageMemberships: {
+          where: { status: { in: ['active', 'pending', 'invited'] } },
+          include: {
+            garage: {
+              select: { id: true, ownerId: true, displayId: true, name: true, address: true, phone: true, logoUrl: true, status: true }
+            }
+          },
+          orderBy: { joinedAt: 'asc' }
         }
       }
     });
@@ -230,14 +457,58 @@ router.post('/login', async (req, res) => {
     const valid = await bcrypt.compare(password, user.password);
     if (!valid) return res.status(401).json({ error: 'Invalid credentials' });
 
+    // Ensure backward-compatible GarageMembership exists if user has legacy garageId
+    let memberships = user.garageMemberships || [];
+    if (user.garageId && memberships.length === 0) {
+      const created = await prisma.garageMembership.upsert({
+        where: { userId_garageId: { userId: user.id, garageId: user.garageId } },
+        update: {},
+        create: {
+          userId: user.id,
+          garageId: user.garageId,
+          role: user.role || 'customer',
+          permissions: user.permissions || [],
+          status: 'active'
+        },
+        include: {
+          garage: {
+            select: { id: true, displayId: true, name: true, address: true, phone: true, logoUrl: true, status: true }
+          }
+        }
+      });
+      memberships = [created];
+    }
+
+    const activeMemberships = memberships.filter(m => m.status === 'active');
+    const currentMembership =
+      activeMemberships.find(m => m.garageId === user.garageId) ||
+      activeMemberships[0] ||
+      null;
+
+    const activeGarageId = currentMembership?.garageId || null;
+    const activeRole = currentMembership?.role || user.role;
+    const activePermissions = currentMembership?.permissions || user.permissions;
+    const activeGarageName = currentMembership?.garage?.name || user.garageName;
+
     const token = jwt.sign(
-      { id: user.id, role: user.role, garageId: user.garageId },
+      { id: user.id, role: activeRole, garageId: activeGarageId },
       process.env.JWT_SECRET,
       { expiresIn: '7d' }
     );
 
-    const { password: _, ...userWithoutPassword } = user;
-    res.json({ user: userWithoutPassword, token });
+    const { password: _, garageMemberships: _gm, ...rest } = user;
+    res.json({
+      user: {
+        ...rest,
+        garageId: activeGarageId,
+        role: activeRole,
+        permissions: activePermissions,
+        garageName: activeGarageName,
+        garage: currentMembership?.garage || user.garage,
+        memberships
+      },
+      token
+    });
 
   } catch (err) {
     handleRouteError(err, 'POST /auth/login', res);
@@ -254,7 +525,16 @@ router.get('/me', require('../middleware/auth').authenticate, async (req, res) =
         role: true, status: true, garageName: true,
         address: true, expiryDate: true, garageId: true,
         ownerId: true, permissions: true, createdAt: true,
-        garage: { select: { displayId: true } }
+        garage: { select: { id: true, displayId: true, name: true, address: true, phone: true, logoUrl: true, status: true } },
+        garageMemberships: {
+          where: { status: { in: ['active', 'pending', 'invited'] } },
+          include: {
+            garage: {
+              select: { id: true, ownerId: true, displayId: true, name: true, address: true, phone: true, logoUrl: true, status: true }
+            }
+          },
+          orderBy: { joinedAt: 'asc' }
+        }
       }
     });
     if (!user) return res.status(404).json({ error: 'User not found' });
@@ -262,17 +542,33 @@ router.get('/me', require('../middleware/auth').authenticate, async (req, res) =
     if (user.status === 'suspended') {
       return res.status(403).json({ error: 'Account suspended.', suspended: true });
     }
-    res.json(user);
+
+    const activeMembership = req.membership || user.garageMemberships?.find(m => m.status === 'active' && m.garageId === req.garageId) || null;
+    const { garageMemberships, ...rest } = user;
+    res.json({
+      ...rest,
+      garageId: activeMembership ? activeMembership.garageId : (req.garageId ?? user.garageId),
+      role: activeMembership ? activeMembership.role : user.role,
+      permissions: activeMembership ? activeMembership.permissions : user.permissions,
+      garageName: activeMembership?.garage?.name || user.garageName,
+      ownerId: activeMembership?.garage?.ownerId || user.ownerId,
+      garage: activeMembership?.garage || user.garage,
+      memberships: garageMemberships || []
+    });
   } catch (err) {
     handleRouteError(err, 'GET /auth/me', res);
   }
 });
 
-// GET /api/auth/garages - Public: list all active garages for registration
+// GET /api/auth/garages - Public: list only officially registered active garages
 router.get('/garages', async (req, res) => {
   try {
     const garages = await prisma.garage.findMany({
-      where: { status: 'active' },
+      where: {
+        status: 'active',
+        displayId: { not: null },
+        name: { not: '' }
+      },
       select: {
         id: true,
         displayId: true,

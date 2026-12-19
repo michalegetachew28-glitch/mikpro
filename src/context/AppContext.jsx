@@ -117,6 +117,7 @@ export const AppProvider = ({ children }) => {
   const [salaryPayments, setSalaryPayments] = useState([]);
   const [salaries, setSalaries] = useState([]);
   const [internalMessages, setInternalMessages] = useState([]);
+  const [supportUnreadCount, setSupportUnreadCount] = useState(0);
   const [activeChatContact, setActiveChatContact] = useState(null);
   const [callState, setCallState] = useState('idle'); // idle, calling, incoming, connected
   const [activeCall, setActiveCall] = useState(null); // { contact, startTime, isOutgoing, id, type }
@@ -141,6 +142,50 @@ export const AppProvider = ({ children }) => {
   const [callHistory, setCallHistory] = useState([]);
   // All active users in this garage fetched from backend (cross-device user visibility fix)
   const [garageUsers, setGarageUsers] = useState([]);
+
+  const refreshSupportUnreadCount = useCallback(async () => {
+    if (!currentUser) {
+      setSupportUnreadCount(0);
+      return;
+    }
+    const role = String(currentUser.role || '').toLowerCase();
+    const isEligible = currentUser.id === 'devroot' || ['coder', 'superadmin', 'admin', 'manager', 'mechanic', 'receptionist', 'cashier', 'storekeeper', 'inventorymanager'].includes(role);
+    if (!isEligible) return;
+    try {
+      const res = await api.getSupportUnreadCount();
+      if (typeof res?.unreadCount === 'number') {
+        setSupportUnreadCount(res.unreadCount);
+      }
+    } catch {
+      // ignore if offline
+    }
+  }, [currentUser]);
+
+  const requestSupportNotificationPermission = useCallback(async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    if (Notification.permission === 'granted') return 'granted';
+    if (Notification.permission === 'denied') return 'denied';
+    try {
+      return await Notification.requestPermission();
+    } catch {
+      return 'default';
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshSupportUnreadCount();
+  }, [refreshSupportUnreadCount]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event) => {
+      if (event.data?.type === 'NAVIGATE_TO' && event.data?.url) {
+        window.location.href = event.data.url;
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, []);
 
   const setInvoices = useCallback(async (valOrFunc) => {
     let next;
@@ -180,15 +225,21 @@ export const AppProvider = ({ children }) => {
           }
           if (updated.hasProof && (!orig.hasProof || JSON.stringify(updated.proofDetails) !== JSON.stringify(orig.proofDetails))) {
             try {
-              await api.submitInvoiceProof(updated.id, updated.proofDetails);
+              const savedProof = await api.submitInvoiceProof(updated.id, updated.proofDetails);
+              if (savedProof && savedProof.id) {
+                _setInvoices(curr => curr.map(inv => String(inv.id) === String(savedProof.id) ? { ...inv, ...savedProof } : inv));
+              }
             } catch (err) {
               console.error("Proof upload failed:", err);
+              _setInvoices(invoices);
+              throw err;
             }
           }
         }
       }
     } catch (err) {
       console.error("Invoice sync error", err);
+      throw err;
     }
   }, [invoices, currentUser, isInitialLoadComplete]);
 
@@ -323,11 +374,12 @@ export const AppProvider = ({ children }) => {
 
 
 
-  // Memoized prefix to ensure stability
+  // Memoized prefix to ensure stability (scoped by garageId so multi-garage switching never leaks cache)
   const userPrefix = useMemo(() => {
-    if (!currentUser || !currentUser.ownerId) return 'garage_guest_';
-    return `garage_${currentUser.ownerId}_`;
-  }, [currentUser?.ownerId]);
+    const scopeId = currentUser?.garageId || currentUser?.ownerId;
+    if (!currentUser || !scopeId) return 'garage_guest_';
+    return `garage_${scopeId}_`;
+  }, [currentUser?.garageId, currentUser?.ownerId]);
 
   // Debug logging system
   const logDataOp = useCallback((op, key, details) => {
@@ -340,7 +392,7 @@ export const AppProvider = ({ children }) => {
       details
     };
     localStorage.setItem('garage_debug_logs', JSON.stringify([newLog, ...logs].slice(0, 50)));
-  }, [currentUser?.id]);
+  }, [currentUser?.id, currentUser?.garageId]);
 
   const safeSave = (key, data, force = false) => {
     if (!currentUser || !isInitialLoadComplete) return;
@@ -499,7 +551,11 @@ export const AppProvider = ({ children }) => {
     setInventory(ensureEntityArray(loadedInventory, 'inventory'));
     setStaff(ensureEntityArray(loadedStaff, 'staff'));
     setAppointments(ensureEntityArray(loadedAppointments, 'appointments'));
-    setNotifications(ensureEntityArray(loadedNotifications, 'notifications'));
+    setNotifications(
+      ensureEntityArray(loadedNotifications, 'notifications').filter(n =>
+        !currentUser?.garageId || currentUser?.role?.toLowerCase() === 'coder' || (n.garageId && String(n.garageId) === String(currentUser.garageId))
+      )
+    );
     // Load messages scoped to the current user (prevent cross-account leakage on shared browser)
     const rawMsgs = ensureEntityArray(loadedMessages, 'messages').filter(m =>
       String(m.senderId) === String(currentUser.id) ||
@@ -565,30 +621,40 @@ export const AppProvider = ({ children }) => {
     // --- Firebase Real-time Messaging ---
     let unsubscribeMessages = null;
     if (currentUser && db) {
-      console.log(`${DIAG} Initializing Firestore listeners...`);
-      const q = query(
-        collection(db, "internalMessages"),
-        where("participants", "array-contains", currentUser.id),
-        orderBy("time", "asc")
-      );
+      try {
+        console.log(`${DIAG} Initializing Firestore listeners...`);
+        const q = query(
+          collection(db, "internalMessages"),
+          where("participants", "array-contains", currentUser.id),
+          orderBy("time", "asc")
+        );
 
-      unsubscribeMessages = onSnapshot(q, (snapshot) => {
-        const msgs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        setInternalMessages(msgs);
-        console.log(`${DIAG} Firestore: Received ${msgs.length} messages`);
-      });
+        unsubscribeMessages = onSnapshot(q, (snapshot) => {
+          const msgs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+          setInternalMessages(msgs);
+          console.log(`${DIAG} Firestore: Received ${msgs.length} messages`);
+        }, (err) => {
+          console.warn(`${DIAG} Firestore listener error:`, err?.message || err);
+        });
+      } catch (err) {
+        console.warn(`${DIAG} Firestore init skipped:`, err?.message || err);
+      }
 
-      // Presence Logic (RTDB)
-      const presenceRef = ref(rtdb, `presence/${currentUser.id}`);
-      set(presenceRef, { online: true, lastSeen: rtdbServerTimestamp(), name: currentUser.name });
-      onDisconnect(presenceRef).set({ online: false, lastSeen: rtdbServerTimestamp(), name: currentUser.name });
+      try {
+        // Presence Logic (RTDB)
+        const presenceRef = ref(rtdb, `presence/${currentUser.id}`);
+        set(presenceRef, { online: true, lastSeen: rtdbServerTimestamp(), name: currentUser.name });
+        onDisconnect(presenceRef).set({ online: false, lastSeen: rtdbServerTimestamp(), name: currentUser.name });
 
-      // Listen for other users' presence
-      const allPresenceRef = ref(rtdb, 'presence');
-      onValue(allPresenceRef, (snapshot) => {
-        const data = snapshot.val() || {};
-        setUserPresence(data);
-      });
+        // Listen for other users' presence
+        const allPresenceRef = ref(rtdb, 'presence');
+        onValue(allPresenceRef, (snapshot) => {
+          const data = snapshot.val() || {};
+          setUserPresence(data);
+        });
+      } catch (err) {
+        console.warn(`${DIAG} RTDB presence init skipped:`, err?.message || err);
+      }
 
       // ── Firebase RTDB: Live Tracker real-time sync ────────────────────────
       // Customer writes location to rtdb/liveTrackers/{trackerId}
@@ -600,7 +666,14 @@ export const AppProvider = ({ children }) => {
 
         setActiveTrackers(prev => {
           let updated = [...prev];
+          const activeGarageId = currentUser?.garageId ? String(currentUser.garageId) : null;
+          const isCoderUser = currentUser?.role?.toLowerCase() === 'coder';
+
           Object.entries(data).forEach(([trackerId, liveData]) => {
+            const ftGarageId = liveData.garageId || liveData.fullTracker?.garageId || null;
+            if (!isCoderUser && activeGarageId && ftGarageId && String(ftGarageId) !== activeGarageId) {
+              return;
+            }
             const idx = updated.findIndex(t => t.id === trackerId);
             if (idx !== -1) {
               // Merge live GPS & assignment into existing tracker
@@ -647,79 +720,47 @@ export const AppProvider = ({ children }) => {
 
     const fetchAllData = async () => {
       if (!currentUser) return;
+      if (!currentUser.garageId && currentUser.role !== 'coder') {
+        setVehicles([]);
+        setCustomers([]);
+        setRepairs([]);
+        setInventory([]);
+        setStaff([]);
+        setAppointments([]);
+        _setInvoices([]);
+        setDataLoaded(true);
+        setIsInitialLoadComplete(true);
+        return;
+      }
       setIsSyncing(true);
       setIsBillingLoading(true);
       try {
         console.log(`${DIAG} Syncing core data with backend...`);
+        const role = String(currentUser.role || '').toLowerCase();
+        const isCustomer = role === 'customer';
+        const isStaffRole = ['admin', 'manager', 'coder'].includes(role);
+        const needCustomers = !isCustomer;
+        const needInventory = isStaffRole || ['mechanic', 'storekeeper', 'inventorymanager'].includes(role);
+        const needStaff = isStaffRole || ['mechanic', 'receptionist', 'cashier', 'storekeeper', 'inventorymanager'].includes(role);
+        const needMaterialReq = isStaffRole || ['mechanic', 'storekeeper', 'inventorymanager'].includes(role);
+        const needBonuses = isStaffRole || role === 'mechanic';
+        const needPayAccounts = isStaffRole || ['cashier', 'customer', 'inventorymanager', 'storekeeper', 'mechanic'].includes(role);
+
         const [v, c, r, i, s, a, st, mr, tr, invs, accounts, bSettings, bns] = await Promise.all([
           api.getVehicles().catch(err => { console.error(`${DIAG} getVehicles failed`, err); return null; }),
-          api.getCustomers().catch(err => { console.error(`${DIAG} getCustomers failed`, err); return null; }),
+          needCustomers ? api.getCustomers().catch(err => { console.error(`${DIAG} getCustomers failed`, err); return null; }) : Promise.resolve(null),
           api.getRepairs().catch(() => []),
-          api.getInventory().catch(() => []),
-          api.getStaff().catch(() => []),
+          needInventory ? api.getInventory().catch(() => []) : Promise.resolve([]),
+          needStaff ? api.getStaff().catch(() => []) : Promise.resolve([]),
           api.getAppointments().catch(err => { console.error(`${DIAG} getAppointments failed`, err); return null; }),
           api.getSettings().catch(() => null),
-          api.getMaterialRequests().catch(err => { console.error(`${DIAG} getMaterialRequests failed`, err); return null; }),
+          needMaterialReq ? api.getMaterialRequests().catch(err => { console.error(`${DIAG} getMaterialRequests failed`, err); return null; }) : Promise.resolve(null),
           api.getTrackers().catch(() => []),
           api.getInvoices().catch(() => []),
-          api.getPaymentAccounts().catch(() => []),
+          needPayAccounts ? api.getPaymentAccounts().catch(() => []) : Promise.resolve([]),
           api.getBillingSettings().catch(() => null),
-          api.getBonuses().catch(() => [])
+          needBonuses ? api.getBonuses().catch(() => []) : Promise.resolve([])
         ]);
-
-        // ── Garage Users: fetch all users in this garage for messaging contact list ──
-        try {
-          const contacts = await api.getGarageContacts();
-          if (Array.isArray(contacts)) setGarageUsers(contacts);
-        } catch (err) {
-          console.warn(`${DIAG} garageUsers fetch failed (non-critical)`, err);
-          // Fallback: derive from staff list already fetched
-          setGarageUsers((s || []).map(u => ({ ...u, type: u.role === 'customer' ? 'customer' : 'staff' })));
-        }
-
-        // ── Load conversation history from PostgreSQL (persistent) ───────────
-        try {
-          const convData = await api.getConversations().catch(() => null);
-          if (convData?.conversations?.length > 0) {
-            // Load message history for each active conversation (up to 5 at startup)
-            const topContacts = convData.conversations.slice(0, 5);
-            const msgArrays = await Promise.all(
-              topContacts.map(conv =>
-                api.getMessages(conv.contactId, 1, 50).catch(() => null)
-              )
-            );
-            const allMsgs = msgArrays
-              .filter(Boolean)
-              .flatMap(r => r.messages || [])
-              .map(m => ({
-                ...m,
-                // Normalize server field names to frontend field names
-                time: m.createdAt || m.time,
-                senderId: String(m.senderId),
-                recipientId: String(m.recipientId),
-                read: m.status === 'read',
-                deleted: m.isDeleted || false,
-                edited: m.isEdited || false,
-                // fileUrl from server becomes the audio/image src
-                fileData: m.fileUrl ? null : null, // will be served from /uploads/...
-                text: m.fileUrl ? (m.fileName || m.type) : (m.text || ''),
-                fileUrl: m.fileUrl || null
-              }));
-
-            if (allMsgs.length > 0) {
-              setMessages(prev => {
-                const existing = ensureEntityArray(prev, 'messages');
-                // Merge: server messages take priority, deduplicate by id
-                const serverMap = new Map(allMsgs.map(m => [m.id, m]));
-                const localOnly = existing.filter(m => !serverMap.has(m.id));
-                return [...Array.from(serverMap.values()), ...localOnly]
-                  .sort((a, b) => new Date(a.createdAt || a.time) - new Date(b.createdAt || b.time));
-              });
-            }
-          }
-        } catch (msgErr) {
-          console.warn(`${DIAG} Message history load failed (non-critical):`, msgErr);
-        }
 
         // Only update state when the fetch succeeded (non-null) to avoid wiping existing data
         if (v !== null) {
@@ -757,7 +798,13 @@ export const AppProvider = ({ children }) => {
         if (mr !== null) setMaterialRequests(mr);
 
         _setInvoices(invs || []);
-        _setAdminPaymentDetails(accounts || []);
+        const allAccounts = Array.isArray(accounts) ? accounts : [];
+        _setAdminPaymentDetails(allAccounts.filter(a => a.managerRole !== 'mechanic'));
+        setMechanicPaymentDetails(
+          allAccounts
+            .filter(a => a.managerRole === 'mechanic')
+            .map(a => ({ ...a, mechanicId: a.mechanicId || a.managerId }))
+        );
         _setBonuses(bns || []);
         setIsBillingLoading(false);
 
@@ -785,7 +832,62 @@ export const AppProvider = ({ children }) => {
             currency: bSettings.currency || prev.currency
           }));
         }
+
+        // Unblock dashboard immediately — load contacts & message history in background
+        setIsSyncing(false);
+        setIsInitialLoadComplete(true);
+        setDataLoaded(true);
         console.log(`${DIAG} Core data sync complete.`);
+
+        // ── Background: Garage contacts & conversation history ───────────────
+        void (async () => {
+          try {
+            const contacts = await api.getGarageContacts();
+            if (Array.isArray(contacts)) setGarageUsers(contacts);
+          } catch (err) {
+            console.warn(`${DIAG} garageUsers fetch failed (non-critical)`, err);
+            setGarageUsers((s || []).map(u => ({ ...u, type: u.role === 'customer' ? 'customer' : 'staff' })));
+          }
+
+          try {
+            const convData = await api.getConversations().catch(() => null);
+            if (convData?.conversations?.length > 0) {
+              const topContacts = convData.conversations.slice(0, 5);
+              const msgArrays = await Promise.all(
+                topContacts.map(conv =>
+                  api.getMessages(conv.contactId, 1, 50).catch(() => null)
+                )
+              );
+              const allMsgs = msgArrays
+                .filter(Boolean)
+                .flatMap(res => res.messages || [])
+                .map(m => ({
+                  ...m,
+                  time: m.createdAt || m.time,
+                  senderId: String(m.senderId),
+                  recipientId: String(m.recipientId),
+                  read: m.status === 'read',
+                  deleted: m.isDeleted || false,
+                  edited: m.isEdited || false,
+                  fileData: null,
+                  text: m.fileUrl ? (m.fileName || m.type) : (m.text || ''),
+                  fileUrl: m.fileUrl || null
+                }));
+
+              if (allMsgs.length > 0) {
+                setMessages(prev => {
+                  const existing = ensureEntityArray(prev, 'messages');
+                  const serverMap = new Map(allMsgs.map(m => [m.id, m]));
+                  const localOnly = existing.filter(m => !serverMap.has(m.id));
+                  return [...Array.from(serverMap.values()), ...localOnly]
+                    .sort((a, b) => new Date(a.createdAt || a.time) - new Date(b.createdAt || b.time));
+                });
+              }
+            }
+          } catch (msgErr) {
+            console.warn(`${DIAG} Message history load failed (non-critical):`, msgErr);
+          }
+        })();
       } catch (err) {
         console.error(`${DIAG} Core data sync failed`, err);
       } finally {
@@ -850,7 +952,7 @@ export const AppProvider = ({ children }) => {
       clearInterval(pollInterval);
       clearInterval(mrPollInterval);
     };
-  }, [currentUser?.id, userPrefix]);
+  }, [currentUser?.id, currentUser?.garageId, userPrefix]);
 
   const refreshBillingData = useCallback(async () => {
     if (!currentUser) return;
@@ -864,7 +966,13 @@ export const AppProvider = ({ children }) => {
         api.getBonuses().catch(() => [])
       ]);
       _setInvoices(invs || []);
-      _setAdminPaymentDetails(accounts || []);
+      const allAccounts = Array.isArray(accounts) ? accounts : [];
+      _setAdminPaymentDetails(allAccounts.filter(a => a.managerRole !== 'mechanic'));
+      setMechanicPaymentDetails(
+        allAccounts
+          .filter(a => a.managerRole === 'mechanic')
+          .map(a => ({ ...a, mechanicId: a.mechanicId || a.managerId }))
+      );
       _setBonuses(bns || []);
       if (bSettings) {
         _setBillingSettings(prev => ({
@@ -878,7 +986,7 @@ export const AppProvider = ({ children }) => {
     } finally {
       setIsBillingLoading(false);
     }
-  }, [currentUser?.id, userPrefix]);
+  }, [currentUser?.id, currentUser?.garageId, userPrefix]);
 
 
   // ── WebSocket real-time live tracker, messaging & call sync ────────────────
@@ -1130,6 +1238,68 @@ export const AppProvider = ({ children }) => {
             }));
           }
 
+          // ── Support Messaging Real-Time Events ────────────────────────────
+          if (msg.type && msg.type.startsWith('support_')) {
+            window.dispatchEvent(new CustomEvent('garage:support_event', { detail: msg }));
+
+            if (msg.type === 'support_new_message' && msg.message) {
+              const incoming = msg.message;
+              const isFromSelf = String(incoming.senderId) === String(currentUser?.id);
+              if (!isFromSelf) {
+                // Acknowledge instant delivery over WS
+                if (ws.readyState === WebSocket.OPEN) {
+                  try {
+                    ws.send(JSON.stringify({
+                      type: 'support_message_delivered',
+                      conversationId: msg.conversationId,
+                      messageId: incoming.id,
+                      senderId: incoming.senderId
+                    }));
+                  } catch (e) { /* ignore */ }
+                }
+
+                setSupportUnreadCount(prev => prev + 1);
+
+                const isSuperAdminUser = currentUser?.id === 'devroot' || ['coder', 'superadmin'].includes(String(currentUser?.role || '').toLowerCase());
+                const targetPath = isSuperAdminUser ? '/coder-portal' : '/support';
+                const preview = incoming.type === 'text'
+                  ? (incoming.text || '')
+                  : (incoming.type === 'image' ? '📷 Sent an image' : incoming.type === 'audio' ? '🎤 Sent a voice message' : `📎 ${incoming.fileName || 'Sent a document'}`);
+                const senderLabel = incoming.garageName && isSuperAdminUser
+                  ? `${incoming.senderName} (${incoming.garageName})`
+                  : incoming.senderName || 'Support';
+
+                addNotification(`💬 Support: ${senderLabel} — ${preview.slice(0, 80)}`, 'info', currentUser?.id, targetPath);
+
+                // Background / Desktop Notification when tab is hidden or minimized
+                if (typeof document !== 'undefined' && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+                  const title = `Mech Pro Support • ${senderLabel}`;
+                  const options = {
+                    body: preview.slice(0, 120),
+                    icon: '/logo192.png',
+                    badge: '/logo64.png',
+                    tag: `support-${msg.conversationId}`,
+                    renotify: true,
+                    data: { url: targetPath }
+                  };
+                  if ('serviceWorker' in navigator) {
+                    navigator.serviceWorker.ready
+                      .then(reg => reg.showNotification(title, options))
+                      .catch(() => { try { new Notification(title, options); } catch (e) { /* ignore */ } });
+                  } else {
+                    try { new Notification(title, options); } catch (e) { /* ignore */ }
+                  }
+                }
+              }
+            } else if (msg.type === 'support_messages_read') {
+              if (String(msg.readBy) === String(currentUser?.id)) {
+                api.getSupportUnreadCount()
+                  .then(res => { if (typeof res?.unreadCount === 'number') setSupportUnreadCount(res.unreadCount); })
+                  .catch(() => {});
+              }
+            }
+          }
+
           // ── Message deleted by other party ────────────────────────────────
           if (msg.type === 'message_deleted' && msg.messageId) {
             setMessages(prev => prev.map(m =>
@@ -1145,6 +1315,10 @@ export const AppProvider = ({ children }) => {
 
           if (msg.type === 'tracker_update' && msg.tracker) {
             const normalized = normalizeTracker(msg.tracker);
+            const isCoderUser = currentUser?.role?.toLowerCase() === 'coder';
+            if (!isCoderUser && currentUser?.garageId && normalized.garageId && String(normalized.garageId) !== String(currentUser.garageId)) {
+              return;
+            }
             setActiveTrackers(prev => {
               const exists = prev.find(t => t.id === normalized.id);
               if (exists) return prev.map(t => t.id === normalized.id ? { ...t, ...normalized } : t);
@@ -1163,6 +1337,10 @@ export const AppProvider = ({ children }) => {
           // New tracker created by customer — add to admin/manager list immediately
           if (msg.type === 'new_tracker' && msg.tracker) {
             const normalized = normalizeTracker(msg.tracker);
+            const isCoderUser = currentUser?.role?.toLowerCase() === 'coder';
+            if (!isCoderUser && currentUser?.garageId && normalized.garageId && String(normalized.garageId) !== String(currentUser.garageId)) {
+              return;
+            }
             setActiveTrackers(prev => {
               const exists = prev.find(t => t.id === normalized.id);
               if (exists) return prev;
@@ -1221,7 +1399,7 @@ export const AppProvider = ({ children }) => {
       clearTimers();
       if (wsRef.current) wsRef.current.close();
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, currentUser?.garageId]);
 
   const sendCallWS = useCallback((payload) => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -1463,7 +1641,11 @@ export const AppProvider = ({ children }) => {
               [signal.from]: { online: false, lastSeen: signal.time }
             }));
           }
-          if (signal.type === 'NOTIFICATION' && (signal.to === 'ALL' || signal.to === currentUser?.id)) {
+          if (
+            signal.type === 'NOTIFICATION' &&
+            (signal.to === 'ALL' || signal.to === currentUser?.id) &&
+            (!signal.garageId || !currentUser?.garageId || String(signal.garageId) === String(currentUser.garageId))
+          ) {
             showToast(signal.message, signal.notifType || 'info', signal.link || '/live-tracking');
             // Play a standard alert sound for urgent requests
             if (signal.notifType === 'danger') {
@@ -1806,6 +1988,7 @@ export const AppProvider = ({ children }) => {
         message,
         type,
         recipientId: recipientId ? String(recipientId) : null,
+        garageId: currentUser?.garageId ? String(currentUser.garageId) : null,
         time: new Date().toISOString(),
         read: false,
         link,
@@ -1817,6 +2000,7 @@ export const AppProvider = ({ children }) => {
         localStorage.setItem('garage_realtime_signal', JSON.stringify({
           type: 'NOTIFICATION',
           to: recipientId ? String(recipientId) : 'ALL',
+          garageId: currentUser?.garageId ? String(currentUser.garageId) : null,
           message,
           notifType: type,
           link,
@@ -1826,7 +2010,7 @@ export const AppProvider = ({ children }) => {
 
       return [newNotif, ...prev];
     });
-  }, [showToast]);
+  }, [currentUser?.garageId, showToast]);
 
   const handleRepairStatusChange = useCallback((repair, newStatus, mId) => {
     if (!repair || typeof repair !== 'object') {
@@ -1907,6 +2091,16 @@ export const AppProvider = ({ children }) => {
       let finalUpdates = { ...newData };
 
       // API synchronization for backend
+      let prevMaterialRequestSnapshot = null;
+      if (collectionName === 'materialRequests') {
+        setMaterialRequests(prev => {
+          const list = ensureEntityArray(prev, 'materialRequests');
+          prevMaterialRequestSnapshot = list.find(item => item && String(item.id) === String(id)) || null;
+          if (!prevMaterialRequestSnapshot) return list;
+          return list.map(item => (item && String(item.id) === String(id) ? { ...item, ...finalUpdates } : item));
+        });
+      }
+
       if (currentUser && ['customers', 'vehicles', 'repairs', 'inventory', 'materialRequests', 'appointments', 'bonuses', 'paymentAccounts', 'mechanicPaymentDetails'].includes(collectionName)) {
         setIsSyncing(true);
         try {
@@ -1995,6 +2189,26 @@ export const AppProvider = ({ children }) => {
               if (!response.managerId && newData.managerId) response.managerId = newData.managerId;
             } else if (collectionName === 'materialRequests') {
               response.requestedQty = response.requestedQty || response.quantity;
+              if (newData.status === 'picked-up') {
+                api.getInventory().then(inv => {
+                  if (Array.isArray(inv)) {
+                    setInventory(inv.map(item => ({
+                      ...item,
+                      name: item.partName || item.name || '',
+                      threshold: item.minStock !== undefined ? item.minStock : (item.threshold ?? 5)
+                    })));
+                  }
+                }).catch(err => console.error("Error refreshing inventory on pickup:", err));
+                api.getRepairs().then(rep => {
+                  if (Array.isArray(rep)) {
+                    setRepairs(rep.map(item => ({
+                      ...item,
+                      notes: item.description || item.notes || '',
+                      dateIn: item.entryDate ? item.entryDate.split('T')[0] : (item.dateIn || '')
+                    })));
+                  }
+                }).catch(err => console.error("Error refreshing repairs on pickup:", err));
+              }
             }
             finalUpdates = { ...finalUpdates, ...response };
             if (response.plateNumber && !response.plate) {
@@ -2020,6 +2234,12 @@ export const AppProvider = ({ children }) => {
             }
           }
         } catch (apiErr) {
+          if (collectionName === 'materialRequests' && prevMaterialRequestSnapshot) {
+            setMaterialRequests(prev => {
+              const list = ensureEntityArray(prev, 'materialRequests');
+              return list.map(item => (item && String(item.id) === String(id) ? prevMaterialRequestSnapshot : item));
+            });
+          }
           console.error(`[API Update Error] Failed to update ${collectionName}`, apiErr);
           showToast(t("failedToSyncDatabase") + ": " + apiErr.message, 'danger');
           return;
@@ -2189,6 +2409,7 @@ export const AppProvider = ({ children }) => {
             response = await api.createMaterialRequest({
               partId: item.partId,
               repairId: item.repairId,
+              managerId: item.managerId || null,
               requestedQty: parseInt(item.requestedQty || item.quantity || 1, 10),
               notes: item.notes || ''
             });
@@ -2215,6 +2436,8 @@ export const AppProvider = ({ children }) => {
               response.image = response.image || item.image || null;
             } else if (collectionName === 'materialRequests') {
               response.requestedQty = response.requestedQty || response.quantity;
+            } else if (collectionName === 'mechanicPaymentDetails') {
+              response.mechanicId = response.mechanicId || response.managerId || item.mechanicId || currentUser?.id;
             }
             finalItem = { ...finalItem, ...response };
             if (response.plateNumber && !response.plate) {
@@ -2412,7 +2635,7 @@ export const AppProvider = ({ children }) => {
   }, [userPrefix]);
 
   const markNotifRead = useCallback((id) => {
-    setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
+    setNotifications(prev => prev.filter(n => n.id !== id));
   }, []);
 
   const markNotificationsReadForContact = useCallback((contactId) => {
@@ -2448,7 +2671,7 @@ export const AppProvider = ({ children }) => {
     });
   }, [invoices, currentUser]);
 
-  const generateInvoice = useCallback((req, customer, part, vehicle) => {
+  const generateInvoice = useCallback(async (req, customer, part, vehicle) => {
     if (!currentUser || !req || !customer) return null;
 
     // STRICTOR IDEMPOTENCY: Prevent duplicate invoices for the same material request
@@ -2462,16 +2685,16 @@ export const AppProvider = ({ children }) => {
     let items = [];
     if (Array.isArray(req.items) && req.items.length > 0) {
       items = req.items.map(it => ({
-        description: it.name || it.description || 'Material',
+        description: it.name || it.partName || it.description || 'Material',
         quantity: parseInt(it.approvedQty ?? it.requestedQty ?? it.quantity ?? 1, 10),
         price: parseFloat(it.price || 0)
       }));
     } else {
       const qty = parseInt(req.approvedQty ?? req.requestedQty ?? 1, 10);
-      const unitPrice = parseFloat(part?.price || req.unitPrice || 0);
+      const unitPrice = parseFloat(part?.price || req.partPrice || req.unitPrice || 0);
       items = [
         {
-          description: part?.name || req.partName || 'Material',
+          description: part?.name || part?.partName || req.partName || 'Material',
           quantity: qty,
           price: unitPrice
         }
@@ -2493,7 +2716,8 @@ export const AppProvider = ({ children }) => {
       customerName: customer.name,
       customerPhone: customer.phone,
       customerAddress: customer.address || '',
-      vehicleInfo: vehicle ? `${vehicle.year} ${vehicle.make} ${vehicle.model}` : 'N/A',
+      vehicleId: vehicle?.id || null,
+      vehicleInfo: vehicle ? `${vehicle.year || ''} ${vehicle.make || ''} ${vehicle.model || ''}`.trim() : 'N/A',
       vehiclePlate: vehicle ? vehicle.plate || vehicle.plateNumber || 'N/A' : 'N/A',
       date: new Date().toISOString().split('T')[0],
       dueDate: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], // 3 days due
@@ -2521,25 +2745,31 @@ export const AppProvider = ({ children }) => {
 
     setInvoices(prev => [newInvoice, ...prev]);
 
-    // Direct backend database save call to ensure immediate PostgreSQL persistence
-    api.createInvoice({
-      ...newInvoice,
-      orderId: newInvoice.id
-    }).then(created => {
-      if (created && created.id) {
-        _setInvoices(prev => prev.map(inv => inv.id === tempId ? { ...inv, ...created } : inv));
-      }
-    }).catch(err => {
-      console.error("[generateInvoice] API createInvoice failed:", err);
-    });
+    try {
+      const created = await api.createInvoice({
+        ...newInvoice,
+        orderId: newInvoice.id
+      });
+      const finalInv = (created && created.id)
+        ? { ...newInvoice, ...created, materialRequestId: created.materialRequestId || req.id, items: created.items || items }
+        : newInvoice;
 
-    addNotification(
-      `${t('newInvoice')} #${newInvoice.id}: ${formatCurrency(total)}`,
-      'info',
-      customer.id,
-      '/billing'
-    );
-    return newInvoice;
+      if (created && created.id) {
+        _setInvoices(prev => prev.map(inv => inv.id === tempId ? finalInv : inv));
+      }
+
+      addNotification(
+        `${t('newInvoice')} #${finalInv.id}: ${formatCurrency(finalInv.total ?? total)}`,
+        'info',
+        customer.id,
+        '/billing'
+      );
+      return finalInv;
+    } catch (err) {
+      console.error("[generateInvoice] API createInvoice failed:", err);
+      _setInvoices(prev => prev.filter(inv => inv.id !== tempId));
+      throw err;
+    }
   }, [_setInvoices, setInvoices, currentUser, billingSettings, addNotification, t, repairs, invoices, staff]);
 
   const sendMessage = useCallback(async (recipientId, text, type = 'text', fileName = null, replyToId = null, id = null, thumbnail = null, status = null, metadata = null) => {
@@ -3928,6 +4158,7 @@ export const AppProvider = ({ children }) => {
     salaries, setSalaries,
     salaryPayments, setSalaryPayments,
     internalMessages, setInternalMessages, sendInternalMessage, markInternalMessagesRead,
+    supportUnreadCount, setSupportUnreadCount, refreshSupportUnreadCount, requestSupportNotificationPermission,
     darkMode, toggleDarkMode,
     isSidebarOpen, setIsSidebarOpen,
     showNotifs, setShowNotifs,
@@ -3961,7 +4192,8 @@ export const AppProvider = ({ children }) => {
     blockedUsers, blockUser, unblockUser, privacySettings,
     toasts, showToast,
     salaries, salaryPayments, isInitialLoadComplete,
-    attendance, internalMessages, sendInternalMessage, markInternalMessagesRead, garageUsers
+    attendance, internalMessages, sendInternalMessage, markInternalMessagesRead,
+    supportUnreadCount, refreshSupportUnreadCount, requestSupportNotificationPermission, garageUsers
   ]);
 
   return (

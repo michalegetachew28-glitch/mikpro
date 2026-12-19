@@ -9,7 +9,7 @@ import './InstallPWA.css';
 const Sidebar = () => {
   const { 
     t, language, setLanguage, isSidebarOpen, setIsSidebarOpen, 
-    darkMode, toggleDarkMode, requestConfirmation, messages, internalMessages, activeTrackers
+    darkMode, toggleDarkMode, requestConfirmation, messages, supportUnreadCount, activeTrackers
   } = useAppContext();
   const { currentUser, logout } = useAuth();
   const location = useLocation();
@@ -32,15 +32,12 @@ const Sidebar = () => {
   };
 
   const role = currentUser?.role || 'customer';
-  const isAdmin = role === 'admin' || role === 'coder';
   
   const unreadMessagesCount = (messages || []).filter(m => 
     m.recipientId === currentUser?.id && !m.read
   ).length;
   
-  const unreadInternalCount = (internalMessages || []).filter(m => 
-    m.recipientId === currentUser?.id && !m.read
-  ).length;
+  const unreadInternalCount = supportUnreadCount || 0;
 
   const activeRoadsideCount = (activeTrackers || []).filter(tr => {
     if (['completed', 'cancelled'].includes(tr.status)) return false;
@@ -89,6 +86,7 @@ const Sidebar = () => {
         { path: '/customers', label: t('customers'), icon: <Users size={20} />, roles: ['admin', 'receptionist', 'manager', 'coder', 'cashier'] },
         { path: '/vehicles', label: t('vehicles'), icon: <Car size={20} />, roles: ['admin', 'mechanic', 'receptionist', 'manager', 'coder', 'cashier'] },
         { path: '/repairs', label: t('repairs'), icon: <Wrench size={20} />, roles: ['admin', 'mechanic', 'receptionist', 'manager', 'coder', 'cashier'] },
+        { path: '/my-vehicles', label: t('My Vehicles'), icon: <Car size={20} />, roles: ['customer'] },
         { path: '/my-repairs', label: t('My Repairs'), icon: <Wrench size={20} />, roles: ['customer'] },
         { path: '/attendance', label: t('Attendance'), icon: <ClipboardList size={20} />, roles: ['admin', 'manager', 'coder', 'mechanic', 'cashier', 'receptionist', 'storekeeper', 'inventoryManager'] },
         { path: '/bonus', label: t("Bonus"), icon: <Landmark size={20} />, roles: ['mechanic', 'coder'] },
@@ -104,14 +102,14 @@ const Sidebar = () => {
     {
       title: t("BILLING"),
       items: [
-        { path: '/revenue', label: t('Revenue'), icon: <TrendingUp size={20} />, roles: ['admin', 'manager', 'coder'] },
-        { path: '/billing#invoices', label: t('invoices'), icon: <ClipboardList size={20} />, roles: ['admin', 'cashier', 'customer', 'coder'] },
+        { path: '/revenue', label: t('Revenue'), icon: <TrendingUp size={20} />, roles: ['admin', 'manager', 'coder', 'storekeeper', 'inventoryManager'] },
+        { path: '/billing#invoices', label: t('invoices'), icon: <ClipboardList size={20} />, roles: ['admin', 'cashier', 'customer', 'inventoryManager', 'storekeeper', 'coder'] },
       ]
     },
     {
       title: t("PAYMENTS"),
       items: [
-        { path: '/billing#settings', label: t("Payment Accounts"), icon: <CreditCard size={20} />, roles: ['admin', 'coder'] },
+        { path: '/billing#settings', label: t("Payment Accounts"), icon: <CreditCard size={20} />, roles: ['admin', 'inventoryManager', 'storekeeper', 'coder'] },
         { path: '/salary', label: t("Salary Management"), icon: <Landmark size={20} />, roles: ['admin', 'mechanic', 'cashier', 'receptionist', 'storekeeper', 'manager', 'coder'] },
       ]
     },
@@ -147,7 +145,10 @@ const Sidebar = () => {
   const roleLabel = roleLabelsMap[role] || role;
 
   const renderNavSection = (section) => {
-    const visibleItems = section.items.filter(item => item.roles.includes(role));
+    const normalizedRole = String(role || 'customer').toLowerCase();
+    const visibleItems = section.items.filter(item =>
+      item.roles.some(r => r.toLowerCase() === normalizedRole)
+    );
     if (visibleItems.length === 0) return null;
 
     return (

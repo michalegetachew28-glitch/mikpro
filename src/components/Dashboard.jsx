@@ -6,28 +6,39 @@ import {
   Users, Car, Wrench, DollarSign, TrendingUp, AlertTriangle,
   CheckCircle2, Clock, Trash2, CalendarClock, Package, Receipt, FileText, MessageSquare, Navigation, History, ClipboardList, Plus, Briefcase
 } from 'lucide-react';
-import { SkeletonDashboard } from './SkeletonLoader';
+import './SkeletonLoader.css';
 import { InteractiveCommandDock, InteractiveRepairPipeline } from './DashboardInteractive';
+import { isCustomerVehicle } from '../utils/customerScope';
 import './Dashboard.css';
+
+const StatNumber = ({ value, loading }) => (
+  loading ? <span className="skeleton skeleton-stat-number" aria-label="Loading..." /> : value
+);
 
 /* ─────────────────────────────────────────────
    ADMIN DASHBOARD
 ───────────────────────────────────────────── */
-const AdminDashboard = ({ navigate, context, user }) => {
+const AdminDashboard = ({ navigate, context, user, isStatsLoading }) => {
   const { customers, vehicles, repairs, inventory, t, language, formatDate } = context;
   const activeRepairs = (repairs || []).filter(r => r.status === 'in-progress' || r.status === 'pending').length;
   const lowStockItems = (inventory || []).filter(i => i.quantity <= i.threshold);
-  const totalRevenue = (repairs || [])
-    .filter(r => r.status === 'completed')
-    .reduce((sum, r) => sum + (Number(r.laborCost) || 0) + (Array.isArray(r.parts) ? r.parts.reduce((s, p) => s + (Number(p.cost) * Number(p.quantity) || 0), 0) : 0), 0);
-  
   const todayDate = new Date().toISOString().split('T')[0];
+  const dailyRevenue = (repairs || [])
+    .filter(r => {
+      if (r.status !== 'completed') return false;
+      const rawDate = r.completedAt || r.updatedAt || r.date || r.createdAt;
+      if (!rawDate) return false;
+      const dStr = new Date(rawDate).toISOString().split('T')[0];
+      return dStr === todayDate;
+    })
+    .reduce((sum, r) => sum + (Number(r.laborCost) || 0), 0);
+
   const { attendance, salaries } = context;
   const todayAttendance = (attendance || []).filter(r => r.date === todayDate);
   const presentToday = todayAttendance.filter(r => r.status === 'present').length;
 
   const statCards = [
-    { title: t('totalRevenue'), value: `ETB ${(totalRevenue || 0).toLocaleString()}`, icon: <DollarSign size={24} />, color: 'var(--success)', trend: t('thisMonthGrowth'), link: '/revenue' },
+    { title: t('Daily Revenue') || 'Daily Revenue', value: `ETB ${(dailyRevenue || 0).toLocaleString()}`, icon: <DollarSign size={24} />, color: 'var(--success)', trend: t('Today') || 'Today', link: '/revenue' },
     { title: t('activeRepairs'), value: activeRepairs || 0, icon: <Wrench size={24} />, color: 'var(--primary)', trend: t('dueTodayCount'), link: '/repairs' },
     { title: t('totalCustomers'), value: (customers || []).length, icon: <Users size={24} />, color: 'var(--secondary)', trend: t('weeklyGrowth'), link: '/customers' },
     { title: t("Live Trackers"), value: (context.activeTrackers || []).length, icon: <Navigation size={24} />, color: 'var(--danger)', trend: t("Active"), link: '/tracker' },
@@ -52,7 +63,7 @@ const AdminDashboard = ({ navigate, context, user }) => {
               <div className="stat-icon" style={{ background: s.color }}>{React.cloneElement(s.icon, { color: "#ffffff", strokeWidth: 2.2 })}</div>
             </div>
             <div className="stat-body">
-              <h2 className="stat-value">{s.value}</h2>
+              <h2 className="stat-value"><StatNumber value={s.value} loading={isStatsLoading} /></h2>
               <span className="stat-trend"><TrendingUp size={14} />{s.trend}</span>
             </div>
           </div>
@@ -110,7 +121,7 @@ const AdminDashboard = ({ navigate, context, user }) => {
 /* ─────────────────────────────────────────────
    MECHANIC DASHBOARD
 ───────────────────────────────────────────── */
-const MechanicDashboard = ({ navigate, context, user }) => {
+const MechanicDashboard = ({ navigate, context, user, isStatsLoading }) => {
   const { repairs, vehicles, customers, t, language, formatDate } = context;
 
   const myMessages = (context.messages || []).filter(m => String(m.recipientId) === String(user.id));
@@ -146,7 +157,7 @@ const MechanicDashboard = ({ navigate, context, user }) => {
               <div className="stat-icon" style={{ background: s.color }}>{React.cloneElement(s.icon, { color: "#ffffff", strokeWidth: 2.2 })}</div>
             </div>
             <div className="stat-body">
-              <h2 className="stat-value">{s.value}</h2>
+              <h2 className="stat-value"><StatNumber value={s.value} loading={isStatsLoading} /></h2>
             </div>
           </div>
         ))}
@@ -231,11 +242,11 @@ const MechanicDashboard = ({ navigate, context, user }) => {
 /* ─────────────────────────────────────────────
    CUSTOMER DASHBOARD
 ───────────────────────────────────────────── */
-const CustomerDashboard = ({ navigate, context, user }) => {
+const CustomerDashboard = ({ navigate, context, user, isStatsLoading }) => {
   const { vehicles, repairs, customers, staff, language, t, formatDate, notifications, markNotifRead, openChatWith } = context;
 
-  // Use current user ID for reliable filtering
-  const myVehicles = (vehicles || []).filter(v => String(v.customerId) === String(user.id));
+  // Use current user ID (plus ownerUserId / customer.userId for multi-garage) for reliable filtering
+  const myVehicles = (vehicles || []).filter(v => isCustomerVehicle(v, user.id));
   const myVehicleIds = (myVehicles || []).map(v => v.id);
   const myRepairs = (repairs || []).filter(r => (myVehicleIds || []).includes(r.vehicleId));
   const myNotifications = (notifications || []).filter(n => String(n.recipientId) === String(user.id));
@@ -254,15 +265,19 @@ const CustomerDashboard = ({ navigate, context, user }) => {
       <div className="dashboard-header">
         <div>
           <h1>{t('helloUser', { name: user.name })} 👋</h1>
-          <p className="subtitle">{t("Track your vehicles and repair status.")}</p>
+          <p className="subtitle">
+            {(user.garage?.name || user.garageName)
+              ? `${user.garage?.name || user.garageName} · ${t("Track your vehicles and repair status.")}`
+              : t("Track your vehicles and repair status.")}
+          </p>
         </div>
       </div>
 
       {/* Quick stats */}
       <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
         {[
-          { title: t("My Vehicles"), value: (myVehicles || []).length, icon: <Car size={24} />, color: 'var(--primary)', link: '/dashboard' },
-          { title: t("Active Repairs"), value: activeRepairs || 0, icon: <Wrench size={24} />, color: 'var(--warning)', link: '/dashboard' },
+          { title: t("My Vehicles"), value: (myVehicles || []).length, icon: <Car size={24} />, color: 'var(--primary)', link: '/my-vehicles' },
+          { title: t("Active Repairs"), value: activeRepairs || 0, icon: <Wrench size={24} />, color: 'var(--warning)', link: '/my-repairs' },
           { title: t("Completed Repairs"), value: completedRepairs || 0, icon: <CheckCircle2 size={24} />, color: 'var(--success)', link: '/billing' },
         ].map((s, i) => (
           <div className="stat-card clickable" key={i} onClick={() => navigate(s.link)}>
@@ -270,7 +285,7 @@ const CustomerDashboard = ({ navigate, context, user }) => {
               <span className="stat-title">{s.title}</span>
               <div className="stat-icon" style={{ background: s.color }}>{React.cloneElement(s.icon, { color: "#ffffff", strokeWidth: 2.2 })}</div>
             </div>
-            <div className="stat-body"><h2 className="stat-value">{s.value}</h2></div>
+            <div className="stat-body"><h2 className="stat-value"><StatNumber value={s.value} loading={isStatsLoading} /></h2></div>
           </div>
         ))}
       </div>
@@ -280,6 +295,7 @@ const CustomerDashboard = ({ navigate, context, user }) => {
         <div className="content-card">
           <div className="card-header">
             <h3>{t("My Vehicles")}</h3>
+            <button className="btn-text" onClick={() => navigate('/my-vehicles')}>{t('viewAll') || 'View All'}</button>
           </div>
           {myVehicles.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 32, color: 'var(--text-secondary)' }}>
@@ -289,7 +305,11 @@ const CustomerDashboard = ({ navigate, context, user }) => {
           ) : (myVehicles || []).map(v => {
             const activeR = (myRepairs || []).filter(r => r.vehicleId === v.id && r.status !== 'completed');
             return (
-              <div key={v.id} style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 0', borderBottom: '1px solid var(--border)' }}>
+              <div
+                key={v.id}
+                onClick={() => navigate('/my-vehicles')}
+                style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 0', borderBottom: '1px solid var(--border)', cursor: 'pointer' }}
+              >
                 <div style={{ width: 44, height: 44, borderRadius: 10, background: 'rgba(67,97,238,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary)', flexShrink: 0 }}>
                   <Car size={20} />
                 </div>
@@ -394,7 +414,7 @@ const CustomerDashboard = ({ navigate, context, user }) => {
 /* ─────────────────────────────────────────────
    RECEPTIONIST DASHBOARD
 ───────────────────────────────────────────── */
-const ReceptionistDashboard = ({ navigate, context, user }) => {
+const ReceptionistDashboard = ({ navigate, context, user, isStatsLoading }) => {
   const { customers, vehicles, repairs, appointments, t, language, formatDate } = context;
   const todayAppointments = (appointments || []).filter(a => formatDate(a.date) === formatDate(new Date()));
 
@@ -425,7 +445,7 @@ const ReceptionistDashboard = ({ navigate, context, user }) => {
               <span className="stat-title">{s.title}</span>
               <div className="stat-icon" style={{ background: s.color }}>{React.cloneElement(s.icon, { color: "#ffffff", strokeWidth: 2.2 })}</div>
             </div>
-            <div className="stat-body"><h2 className="stat-value">{s.value}</h2></div>
+            <div className="stat-body"><h2 className="stat-value"><StatNumber value={s.value} loading={isStatsLoading} /></h2></div>
           </div>
         ))}
       </div>
@@ -460,7 +480,7 @@ const ReceptionistDashboard = ({ navigate, context, user }) => {
 /* ─────────────────────────────────────────────
    CASHIER DASHBOARD
 ───────────────────────────────────────────── */
-const CashierDashboard = ({ navigate, context, user }) => {
+const CashierDashboard = ({ navigate, context, user, isStatsLoading }) => {
   const { repairs, t, language } = context;
   const pendingInvoices = (repairs || []).filter(r => r.status === 'completed' && !r.paid);
 
@@ -485,7 +505,7 @@ const CashierDashboard = ({ navigate, context, user }) => {
               <span className="stat-title">{s.title}</span>
               <div className="stat-icon" style={{ background: s.color }}>{React.cloneElement(s.icon, { color: "#ffffff", strokeWidth: 2.2 })}</div>
             </div>
-            <div className="stat-body"><h2 className="stat-value">{s.value}</h2></div>
+            <div className="stat-body"><h2 className="stat-value"><StatNumber value={s.value} loading={isStatsLoading} /></h2></div>
           </div>
         ))}
       </div>
@@ -536,7 +556,7 @@ const CashierDashboard = ({ navigate, context, user }) => {
 /* ─────────────────────────────────────────────
    STOREKEEPER DASHBOARD
 ───────────────────────────────────────────── */
-const StorekeeperDashboard = ({ navigate, context, user }) => {
+const StorekeeperDashboard = ({ navigate, context, user, isStatsLoading }) => {
   const { inventory, t, language } = context;
   const lowStock = (inventory || []).filter(i => (i.quantity || 0) <= (i.threshold || 0));
 
@@ -558,18 +578,18 @@ const StorekeeperDashboard = ({ navigate, context, user }) => {
             <span className="stat-title" style={{ color: 'var(--warning)' }}>{t("Pending Requests")}</span>
             <Clock color="var(--warning)" />
           </div>
-          <div className="stat-body"><h2 className="stat-value">{context.materialRequests?.filter(r => r.status === 'pending').length || 0}</h2></div>
+          <div className="stat-body"><h2 className="stat-value"><StatNumber value={context.materialRequests?.filter(r => r.status === 'pending').length || 0} loading={isStatsLoading} /></h2></div>
         </div>
         <div className="stat-card" style={{ borderLeft: '4px solid var(--danger)' }}>
           <div className="stat-header">
             <span className="stat-title" style={{ color: 'var(--danger)' }}>{t('lowStockAlerts')}</span>
             <AlertTriangle color="var(--danger)" />
           </div>
-          <div className="stat-body"><h2 className="stat-value">{lowStock.length}</h2></div>
+          <div className="stat-body"><h2 className="stat-value"><StatNumber value={lowStock.length} loading={isStatsLoading} /></h2></div>
         </div>
         <div className="stat-card">
           <div className="stat-header"><span className="stat-title">{t("Total Items")}</span><Package /></div>
-          <div className="stat-body"><h2 className="stat-value">{(inventory || []).length}</h2></div>
+          <div className="stat-body"><h2 className="stat-value"><StatNumber value={(inventory || []).length} loading={isStatsLoading} /></h2></div>
         </div>
       </div>
 
@@ -653,7 +673,7 @@ const StorekeeperDashboard = ({ navigate, context, user }) => {
 /* ─────────────────────────────────────────────
    MANAGER DASHBOARD
 ───────────────────────────────────────────── */
-const ManagerDashboard = ({ navigate, context, user }) => {
+const ManagerDashboard = ({ navigate, context, user, isStatsLoading }) => {
   const { customers, repairs, t, language, formatDate } = context;
   const activeRepairs = (repairs || []).filter(r => r.status === 'in-progress' || r.status === 'pending').length;
 
@@ -681,7 +701,7 @@ const ManagerDashboard = ({ navigate, context, user }) => {
               <div className="stat-icon" style={{ background: s.color }}>{React.cloneElement(s.icon, { color: "#ffffff", strokeWidth: 2.2 })}</div>
             </div>
             <div className="stat-body">
-              <h2 className="stat-value">{s.value}</h2>
+              <h2 className="stat-value"><StatNumber value={s.value} loading={isStatsLoading} /></h2>
               <span className="stat-trend"><TrendingUp size={14} />{s.trend}</span>
             </div>
           </div>
@@ -770,28 +790,18 @@ const Dashboard = () => {
   // While the AppContext is syncing data from the backend during INITIAL load, show a
   // full‑page skeleton — never render real cards/tables/buttons mid‑load.
   // Background syncs after initial load should not replace the dashboard DOM with skeletons.
-  if (context.isSyncing && !context.isInitialLoadComplete) {
-    const cardCountByRole = {
-      admin: 6, mechanic: 6, customer: 3, receptionist: 3,
-      cashier: 2, storekeeper: 3, inventoryManager: 3, manager: 4, coder: 6
-    };
-    return (
-      <SkeletonDashboard
-        cardCount={cardCountByRole[currentUser.role] ?? 4}
-      />
-    );
-  }
+  const isStatsLoading = !context.isInitialLoadComplete || context.isSyncing;
 
   const dashboards = {
-    admin: <AdminDashboard navigate={navigate} context={context} user={currentUser} />,
-    mechanic: <MechanicDashboard navigate={navigate} context={context} user={currentUser} />,
-    customer: <CustomerDashboard navigate={navigate} context={context} user={currentUser} />,
-    receptionist: <ReceptionistDashboard navigate={navigate} context={context} user={currentUser} />,
-    cashier: <CashierDashboard navigate={navigate} context={context} user={currentUser} />,
-    storekeeper: <StorekeeperDashboard navigate={navigate} context={context} user={currentUser} />,
-    inventoryManager: <StorekeeperDashboard navigate={navigate} context={context} user={currentUser} />,
-    manager: <ManagerDashboard navigate={navigate} context={context} user={currentUser} />,
-    coder: <AdminDashboard navigate={navigate} context={context} />
+    admin: <AdminDashboard navigate={navigate} context={context} user={currentUser} isStatsLoading={isStatsLoading} />,
+    mechanic: <MechanicDashboard navigate={navigate} context={context} user={currentUser} isStatsLoading={isStatsLoading} />,
+    customer: <CustomerDashboard navigate={navigate} context={context} user={currentUser} isStatsLoading={isStatsLoading} />,
+    receptionist: <ReceptionistDashboard navigate={navigate} context={context} user={currentUser} isStatsLoading={isStatsLoading} />,
+    cashier: <CashierDashboard navigate={navigate} context={context} user={currentUser} isStatsLoading={isStatsLoading} />,
+    storekeeper: <StorekeeperDashboard navigate={navigate} context={context} user={currentUser} isStatsLoading={isStatsLoading} />,
+    inventoryManager: <StorekeeperDashboard navigate={navigate} context={context} user={currentUser} isStatsLoading={isStatsLoading} />,
+    manager: <ManagerDashboard navigate={navigate} context={context} user={currentUser} isStatsLoading={isStatsLoading} />,
+    coder: <AdminDashboard navigate={navigate} context={context} user={currentUser} isStatsLoading={isStatsLoading} />
   };
 
   return (

@@ -75,13 +75,59 @@ export const generateInvoicePDF = (invoice, customer, garageName = 'Garage Manag
   doc.save(`Invoice_${invoice.id}.pdf`);
 };
 
-export const generateBackupPDF = (data, garageName = 'Garage Management System') => {
+export const generateBackupPDF = (data, garageName = 'Garage Management System', options = {}) => {
   if (!window.jspdf) {
     alert('PDF library is still loading. Please wait a few seconds and try again.');
     return;
   }
   const { jsPDF } = window.jspdf;
   const doc = jsPDF();
+
+  if (options.sparePartsOnly) {
+    doc.setFontSize(20);
+    doc.text(`${garageName} - Spare Parts Report`, 105, 20, { align: 'center' });
+    doc.setFontSize(10);
+    doc.text(`Generated on: ${new Date().toLocaleString()}`, 105, 28, { align: 'center' });
+
+    doc.setFontSize(14);
+    doc.text('1. Spare Parts Inventory', 20, 45);
+    const inventoryData = (data.inventory || []).map(i => [
+      i.name || '-',
+      i.category || '-',
+      i.stock ?? i.quantity ?? 0,
+      `${Number(i.price || 0).toLocaleString()} ETB`
+    ]);
+
+    doc.autoTable({
+      startY: 50,
+      head: [['Part Name', 'Category', 'Stock', 'Price']],
+      body: inventoryData.length > 0 ? inventoryData : [['No spare parts recorded', '-', '-', '-']],
+      theme: 'striped'
+    });
+
+    if ((data.materialRequests || []).length > 0) {
+      let nextY = doc.lastAutoTable.finalY + 15;
+      if (nextY > 240) { doc.addPage(); nextY = 20; }
+      doc.setFontSize(14);
+      doc.text('2. Material / Part Requests', 20, nextY);
+      const reqData = data.materialRequests.map(r => [
+        r.partName || r.itemName || r.name || '-',
+        r.quantity ?? r.qty ?? 1,
+        (r.status || 'pending').toUpperCase(),
+        r.createdAt || r.date ? new Date(r.createdAt || r.date).toLocaleDateString() : '-'
+      ]);
+
+      doc.autoTable({
+        startY: nextY + 5,
+        head: [['Part', 'Qty', 'Status', 'Date']],
+        body: reqData,
+        theme: 'grid'
+      });
+    }
+
+    doc.save(`Spare_Parts_Report_${new Date().toISOString().split('T')[0]}.pdf`);
+    return;
+  }
 
   // Header
   doc.setFontSize(20);

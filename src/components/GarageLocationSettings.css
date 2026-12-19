@@ -636,8 +636,17 @@ input:checked + .loc-slider:before {
     padding: 0 0 10px;
   }
 
+  .loc-header h1 {
+    font-size: 1.2rem;
+  }
+
   .loc-map-wrapper {
-    height: 260px;
+    height: 240px;
+  }
+
+  .loc-card-header-flex {
+    flex-wrap: wrap;
+    gap: 10px;
   }
 
   .loc-form-row {
@@ -661,5 +670,23 @@ input:checked + .loc-slider:before {
   .loc-toggle-item {
     padding: 10px;
     gap: 10px;
+  }
+}
+
+@media (max-width: 360px) {
+  .loc-coords-bar {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .loc-search-box {
+    padding: 5px 8px;
+    gap: 6px;
+  }
+
+  .loc-btn-search {
+    padding: 6px 9px;
+    font-size: 0.75rem;
   }
 }

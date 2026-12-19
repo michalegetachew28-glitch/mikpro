@@ -38,12 +38,17 @@ const Billing = () => {
   const [showAccountModal, setShowAccountModal] = useState(null); // 'bank' or 'phone' or null
   const [editingAccountId, setEditingAccountId] = useState(null);
   const [showMobileDetail, setShowMobileDetail] = useState(false);
-  const [proofData, setProofData] = useState({ txId: '', note: '' });
+  const [proofData, setProofData] = useState({ txId: '', note: '', screenshot: null });
+  const [isSubmittingProof, setIsSubmittingProof] = useState(false);
   const [newAccount, setNewAccount] = useState({ provider: '', accountName: '', accountNumber: '', branch: '' });
   const [showBonusModal, setShowBonusModal] = useState(false);
   const [bonusAmount, setBonusAmount] = useState('');
   const [bonusScreenshot, setBonusScreenshot] = useState(null);
   const [showImageModal, setShowImageModal] = useState(null);
+  const userRole = String(currentUser?.role || '').toLowerCase();
+  const isInventoryRole = ['inventorymanager', 'storekeeper'].includes(userRole);
+  const [invoiceTypeFilter, setInvoiceTypeFilter] = useState(isInventoryRole ? 'material' : 'all');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState({ from: '', to: '', exact: '' }); // URL of image to zoom or null
   useEffect(() => {
     const hash = location.hash.replace('#', '');
@@ -80,31 +85,65 @@ const Billing = () => {
     currency: billingSettings.currency || 'ETB'
   });
 
-  // Derived state for reports
-  const stats = useMemo(() => {
-    const invs = invoices || [];
-    return {
-      total: invs.reduce((sum, inv) => sum + (Number(inv.total) || 0), 0),
-      paid: invs.filter(i => i.status === 'paid').reduce((sum, inv) => sum + (Number(inv.total) || 0), 0),
-      unpaid: invs.filter(i => i.status !== 'paid').reduce((sum, inv) => sum + (Number(inv.total) || 0), 0),
-    };
-  }, [invoices]);
+  const isMaterialBill = (inv) => inv?.invoice_type === 'inventory' || !!inv?.materialRequestId;
+  const isOwnMaterialBill = (inv) => {
+    if (!isMaterialBill(inv)) return false;
+    const myId = String(currentUser?.id || '');
+    if (inv.managerId && String(inv.managerId) === myId) return true;
+    if (inv.owner_id && String(inv.owner_id) === myId) return true;
+    if (inv.materialRequestId) {
+      const mr = (materialRequests || []).find(m => String(m.id) === String(inv.materialRequestId));
+      if (mr && mr.managerId) return String(mr.managerId) === myId;
+    }
+    return false;
+  };
 
   // Role-based invoice filtering
   const visibleInvoices = useMemo(() => {
     const invs = invoices || [];
     return invs.filter(inv => {
-      // 1. Search term filtering
-      const searchLower = searchTerm.toLowerCase();
-      const matchesSearch =
-        inv.id.toLowerCase().includes(searchLower) ||
-        inv.customerName?.toLowerCase().includes(searchLower) ||
-        inv.vehiclePlate?.toLowerCase().includes(searchLower);
-      if (!matchesSearch) return false;
+      // 0. Invoice type filtering (Spare Parts / Storekeeper only see their own material requested bills)
+      if (isInventoryRole) {
+        if (!isOwnMaterialBill(inv)) return false;
+      } else if (invoiceTypeFilter === 'material') {
+        if (!isMaterialBill(inv)) return false;
+      } else if (invoiceTypeFilter === 'repair') {
+        if (isMaterialBill(inv)) return false;
+      }
 
-      // 3. Date filtering (Hardened Range Check)
+      // 1. Status filtering
+      if (statusFilter !== 'all') {
+        if (statusFilter === 'unpaid') {
+          if (inv.status === 'paid') return false;
+        } else if (inv.status !== statusFilter) {
+          return false;
+        }
+      }
+
+      // 2. Search term filtering
+      const searchLower = searchTerm.trim().toLowerCase();
+      if (searchLower) {
+        const matchesSearch =
+          String(inv.id || '').toLowerCase().includes(searchLower) ||
+          String(inv.customerName || '').toLowerCase().includes(searchLower) ||
+          String(inv.vehiclePlate || '').toLowerCase().includes(searchLower) ||
+          String(inv.managerName || '').toLowerCase().includes(searchLower);
+        if (!matchesSearch) return false;
+      }
+
+      // 3. Date filtering (Normalize ISO timestamps to YYYY-MM-DD)
       if (dateFilter.exact || dateFilter.from || dateFilter.to) {
-        const invDay = inv.date;
+        const rawDate = String(inv.date || inv.createdAt || '');
+        const invDay = rawDate.includes('T')
+          ? (() => {
+              const d = new Date(rawDate);
+              if (Number.isNaN(d.getTime())) return rawDate.slice(0, 10);
+              const yyyy = d.getFullYear();
+              const mm = String(d.getMonth() + 1).padStart(2, '0');
+              const dd = String(d.getDate()).padStart(2, '0');
+              return `${yyyy}-${mm}-${dd}`;
+            })()
+          : rawDate.slice(0, 10);
 
         if (dateFilter.exact) {
           if (invDay !== dateFilter.exact) return false;
@@ -116,14 +155,25 @@ const Billing = () => {
 
       return true;
     }).sort((a, b) => new Date(b.date) - new Date(a.date));
-  }, [invoices, currentUser, searchTerm, dateFilter]);
+  }, [invoices, currentUser, searchTerm, dateFilter, isInventoryRole, invoiceTypeFilter, statusFilter, materialRequests]);
+
+  // Derived state for reports (reflects active filters)
+  const stats = useMemo(() => {
+    return {
+      total: visibleInvoices.reduce((sum, inv) => sum + (Number(inv.total) || 0), 0),
+      paid: visibleInvoices.filter(i => i.status === 'paid').reduce((sum, inv) => sum + (Number(inv.total) || 0), 0),
+      unpaid: visibleInvoices.filter(i => i.status !== 'paid').reduce((sum, inv) => sum + (Number(inv.total) || 0), 0),
+    };
+  }, [visibleInvoices]);
 
   useEffect(() => {
-    if (visibleInvoices.length > 0 && !selectedInvoice) {
+    if (visibleInvoices.length > 0 && (!selectedInvoice || !visibleInvoices.some(i => String(i.id) === String(selectedInvoice.id)))) {
       setSelectedInvoice(visibleInvoices[0]);
+    } else if (visibleInvoices.length === 0 && selectedInvoice) {
+      setSelectedInvoice(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleInvoices.length, selectedInvoice]);
+  }, [visibleInvoices, selectedInvoice]);
 
   // DATA FLOW FIX: Keep selectedInvoice synced with global invoices array
   useEffect(() => {
@@ -236,40 +286,56 @@ const Billing = () => {
     }
   };
 
-  const handleSubmitProof = (e) => {
+  const handleSubmitProof = async (e) => {
     e.preventDefault();
-    if (!selectedInvoice) return;
+    if (!selectedInvoice || isSubmittingProof) return;
 
-    setInvoices(prev => prev.map(inv =>
-      inv.id === selectedInvoice.id ? {
-        ...inv,
+    if (!proofData.screenshot && !(proofData.txId || '').trim()) {
+      alert(t('Please upload a payment screenshot or enter a transaction ID.'));
+      return;
+    }
+
+    const updatedProof = {
+      ...proofData,
+      txId: (proofData.txId || '').trim(),
+      date: new Date().toISOString()
+    };
+    setIsSubmittingProof(true);
+    try {
+      await setInvoices(prev => prev.map(inv =>
+        inv.id === selectedInvoice.id ? {
+          ...inv,
+          hasProof: true,
+          status: 'payment-submitted',
+          proofDetails: updatedProof
+        } : inv
+      ));
+
+      // SYNC LOCAL STATE: Update selectedInvoice immediately
+      setSelectedInvoice(prev => ({
+        ...prev,
         hasProof: true,
         status: 'payment-submitted',
-        proofDetails: { ...proofData, date: new Date().toISOString() }
-      } : inv
-    ));
+        proofDetails: updatedProof
+      }));
 
-    // SYNC LOCAL STATE: Update selectedInvoice immediately
-    const updatedProof = { ...proofData, date: new Date().toISOString() };
-    setSelectedInvoice(prev => ({
-      ...prev,
-      hasProof: true,
-      status: 'payment-submitted',
-      proofDetails: updatedProof
-    }));
+      // Notify Inventory Manager/Admin specifically
+      const managerId = selectedInvoice.managerId || null;
+      addNotification(
+        `${t("Payment Proof Submitted")} - ${selectedInvoice.id}`,
+        'payment',
+        managerId,
+        `/billing?id=${selectedInvoice.id}`
+      );
 
-    // Notify Inventory Manager/Admin specifically
-    const managerId = selectedInvoice.managerId || null;
-    addNotification(
-      `${t("Payment Proof Submitted")} - ${selectedInvoice.id}`,
-      'payment',
-      managerId,
-      `/billing?id=${selectedInvoice.id}`
-    );
-
-    setShowProofModal(false);
-    setProofData({ txId: '', note: '' });
-    alert('Payment proof submitted for review!');
+      setShowProofModal(false);
+      setProofData({ txId: '', note: '', screenshot: null });
+      alert(t('Payment proof submitted for review!') || 'Payment proof submitted for review!');
+    } catch (err) {
+      alert(err?.message || t('Failed to upload payment proof. Please try again.'));
+    } finally {
+      setIsSubmittingProof(false);
+    }
   };
 
   const handleSendBonus = (e) => {
@@ -370,7 +436,7 @@ const Billing = () => {
       <button className={`billing-tab ${activeTab === 'invoices' ? 'active' : ''}`} onClick={() => setActiveTab('invoices')}>
         <FileText size={18} /> {t('invoices')}
       </button>
-      {(currentUser?.permissions?.includes('all') || (currentUser?.permissions?.includes('billing_manage') && currentUser?.role !== 'cashier')) && (
+      {(currentUser?.permissions?.includes('all') || (currentUser?.permissions?.includes('billing_manage') && userRole !== 'cashier') || isInventoryRole) && (
         <button className={`billing-tab ${activeTab === 'settings' ? 'active' : ''}`} onClick={() => setActiveTab('settings')}>
           <Settings size={18} /> {t('paymentSettings')}
         </button>
@@ -391,6 +457,21 @@ const Billing = () => {
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
+        </div>
+
+        <div style={{ marginTop: 10 }}>
+          <select
+            className="auth-input"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            style={{ width: '100%', padding: '8px 10px', fontSize: '0.85rem', height: '38px' }}
+          >
+            <option value="all">{t('allStatuses') || 'All Statuses'}</option>
+            <option value="unpaid">{t('unpaid')}</option>
+            <option value="payment-submitted">{t('Payment Submitted')}</option>
+            <option value="paid">{t('paid')}</option>
+            <option value="rejected">{t('rejected')}</option>
+          </select>
         </div>
 
         <div className="date-filters" style={{ marginTop: 12 }}>
@@ -443,8 +524,8 @@ const Billing = () => {
 
           <div style={{
             display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: 6,
+            gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+            gap: 8,
             marginBottom: 4,
             opacity: dateFilter.exact ? 0.3 : 1,
             pointerEvents: dateFilter.exact ? 'none' : 'auto'
@@ -511,7 +592,22 @@ const Billing = () => {
         ) : visibleInvoices.length === 0 ? (
           <div className="empty-state">
             <AlertCircle size={40} style={{ opacity: 0.3, marginBottom: 12 }} />
-            <p>{t('noGaragesFound')}</p>
+            <p>{t('No invoices found.') || 'No invoices found.'}</p>
+            {(searchTerm || statusFilter !== 'all' || dateFilter.exact || dateFilter.from || dateFilter.to || (!isInventoryRole && invoiceTypeFilter !== 'all')) && (
+              <button
+                type="button"
+                className="btn-outline-small"
+                style={{ marginTop: 8 }}
+                onClick={() => {
+                  setSearchTerm('');
+                  setStatusFilter('all');
+                  setDateFilter({ from: '', to: '', exact: '' });
+                  if (!isInventoryRole) setInvoiceTypeFilter('all');
+                }}
+              >
+                {t('Clear Filters') || 'Clear Filters'}
+              </button>
+            )}
           </div>
         ) : (
           visibleInvoices.map(inv => (
@@ -534,6 +630,19 @@ const Billing = () => {
                   {inv.status === 'paid'
                     ? (inv.paymentMethod === 'cash' ? (t("Paid (Cash)")) : t('paidStatus'))
                     : t(inv.status === 'payment-submitted' ? 'Payment Submitted' : 'unpaid')}
+                </span>
+              </div>
+              <div style={{ marginTop: 6 }}>
+                <span style={{
+                  display: 'inline-block',
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  padding: '2px 8px',
+                  borderRadius: 6,
+                  background: isMaterialBill(inv) ? 'rgba(139, 92, 246, 0.12)' : 'rgba(67, 97, 238, 0.1)',
+                  color: isMaterialBill(inv) ? '#7c3aed' : 'var(--primary)'
+                }}>
+                  {isMaterialBill(inv) ? (t('Spare Part Invoice') || 'Spare Part Invoice') : (t('Repair Invoice') || 'Repair Invoice')}
                 </span>
               </div>
               <div className="invoice-card-body">
@@ -618,6 +727,21 @@ const Billing = () => {
               </div>
               <div className="invoice-info-section">
                 <div className="invoice-title-big">{selectedInvoice.status === 'paid' ? t('receipt') : t('invoice')}</div>
+                {isMaterialBill(selectedInvoice) && (
+                  <div style={{
+                    display: 'inline-block',
+                    marginBottom: 8,
+                    padding: '3px 10px',
+                    borderRadius: 6,
+                    background: 'rgba(139, 92, 246, 0.12)',
+                    color: '#7c3aed',
+                    fontSize: '0.78rem',
+                    fontWeight: 800,
+                    letterSpacing: '0.03em'
+                  }}>
+                    {t('Spare Part Invoice') || 'Spare Part Invoice'}
+                  </div>
+                )}
                 <div className="info-item"><label>{t('invoiceId')}:</label> {selectedInvoice.id}</div>
                 <div className="info-item"><label>{t('invoiceDate')}:</label> {formatDate(selectedInvoice.date)}</div>
                 <div className="info-item"><label>{t('dueDate')}:</label> {formatDate(selectedInvoice.dueDate)}</div>
@@ -625,7 +749,7 @@ const Billing = () => {
                   <div className="info-item"><label>{t("Issued By")}:</label> {selectedInvoice.managerName}</div>
                 )}
                 {(() => {
-                  const isMaterialInvoice = !!selectedInvoice.materialRequestId;
+                  const isMaterialInvoice = isMaterialBill(selectedInvoice);
                   const isRepairInvoice = !isMaterialInvoice;
 
                   if (!isRepairInvoice) return null;
@@ -683,8 +807,8 @@ const Billing = () => {
                   </td>
                   <td className="text-right">{formatCurrency(selectedInvoice.laborCost || 0)}</td>
                 </tr>
-                {/* Hide inventory items on repair invoices */}
-                {!!selectedInvoice.materialRequestId && selectedInvoice.items && selectedInvoice.items.map((item, idx) => (
+                {/* Show material items on material invoices */}
+                {isMaterialBill(selectedInvoice) && (selectedInvoice.items || selectedInvoice.partsList || []).map((item, idx) => (
                   <tr key={idx}>
                     <td>
                       <strong>{item.description}</strong><br />
@@ -723,33 +847,46 @@ const Billing = () => {
 
             <div className="payment-section">
               {(() => {
-                const isMaterialInvoice = !!selectedInvoice.materialRequestId;
+                const isMaterialInvoice = isMaterialBill(selectedInvoice);
                 const isRepairInvoice = !isMaterialInvoice; // More inclusive
 
                 // ROLE SECURITY: Hide payment account details from Admins/Staff. Only Customer should see them to pay.
                 if (currentUser?.role !== 'customer' && currentUser?.role !== 'coder') return null;
 
                 // 1. Identify which accounts to show based on invoice type
-                let displayAdminAccounts = adminPaymentDetails.filter(detail => {
-                  let role = detail.managerRole;
-                  if (!role) {
-                    // Check staff list
-                    const staffMember = staff.find(s => String(s.id) === String(detail.managerId));
-                    role = staffMember?.role;
-
-                    // Critical Fix: Also check against current user if staff lookup fails
-                    if (!role && currentUser && String(detail.managerId) === String(currentUser.id)) {
-                      role = currentUser.role;
-                    }
-                  }
-
-                  if (isMaterialInvoice) {
-                    return role === 'inventoryManager' || role === 'storekeeper';
+                let displayAdminAccounts = [];
+                if (isMaterialInvoice) {
+                  const invManagerId = selectedInvoice.managerId || selectedInvoice.owner_id;
+                  const ownManagerAccounts = invManagerId
+                    ? adminPaymentDetails.filter(d => String(d.managerId) === String(invManagerId))
+                    : [];
+                  if (ownManagerAccounts.length > 0) {
+                    displayAdminAccounts = ownManagerAccounts;
                   } else {
-                    // Standard repair/service invoice: Show Admins, Cashiers, and anyone NOT inventory-focused
-                    return role !== 'inventoryManager' && role !== 'storekeeper';
+                    displayAdminAccounts = adminPaymentDetails.filter(detail => {
+                      let role = detail.managerRole;
+                      if (!role) {
+                        const staffMember = staff.find(s => String(s.id) === String(detail.managerId));
+                        role = staffMember?.role;
+                      }
+                      const r = String(role || '').toLowerCase();
+                      return r === 'inventorymanager' || r === 'storekeeper';
+                    });
                   }
-                });
+                } else {
+                  displayAdminAccounts = adminPaymentDetails.filter(detail => {
+                    let role = detail.managerRole;
+                    if (!role) {
+                      const staffMember = staff.find(s => String(s.id) === String(detail.managerId));
+                      role = staffMember?.role;
+                      if (!role && currentUser && String(detail.managerId) === String(currentUser.id)) {
+                        role = currentUser.role;
+                      }
+                    }
+                    const r = String(role || '').toLowerCase();
+                    return r !== 'inventorymanager' && r !== 'storekeeper';
+                  });
+                }
 
                 return (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
@@ -770,7 +907,7 @@ const Billing = () => {
                         }}>
                           {isMaterialInvoice ? <Package size={20} /> : <Building size={20} />}
                           {isMaterialInvoice
-                            ? (t("Pay to: Inventory Manager"))
+                            ? (selectedInvoice.managerName ? `${t("Pay to")}: ${selectedInvoice.managerName}` : t("Pay to: Spare Parts"))
                             : (t("Pay to: Admin"))}
                         </div>
                         <div style={{
@@ -958,8 +1095,8 @@ const Billing = () => {
                   </button>
                 )}
 
-                {/* STRICT: Only show Bonus button for repair invoices, NEVER for material invoices */}
-                {(!selectedInvoice.materialRequestId) && (
+                {/* STRICT: Only show Bonus button for repair invoices, NEVER for material/spare part invoices */}
+                {(!isMaterialBill(selectedInvoice)) && (
                   (() => {
                     const hasSentBonus = bonuses.some(b => String(b.invoiceId) === String(selectedInvoice.id));
 
@@ -1003,8 +1140,8 @@ const Billing = () => {
                 )}
               </div>
             )}
-            {(selectedInvoice.hasProof || selectedInvoice.status === 'payment-submitted') &&
-              (currentUser?.role === 'admin' || currentUser?.role === 'cashier' || currentUser?.role === 'coder' || currentUser?.permissions?.includes('all') || currentUser?.permissions?.includes('billing_manage') || currentUser?.role === 'inventoryManager') && (
+            {(selectedInvoice.hasProof || selectedInvoice.status === 'payment-submitted' || !!selectedInvoice.proofDetails?.screenshot) &&
+              (['admin', 'cashier', 'coder', 'manager', 'inventorymanager', 'storekeeper'].includes(userRole) || currentUser?.permissions?.includes('all') || currentUser?.permissions?.includes('billing_manage')) && (
                 <div className="verification-panel glass-panel" style={{
                   width: '100%',
                   maxWidth: '800px',
@@ -1078,12 +1215,49 @@ const Billing = () => {
                   </div>
 
                   <div style={{ display: 'flex', gap: 12 }}>
-                    <button className="btn-primary flex-1" style={{ padding: '14px', borderRadius: '12px', fontWeight: 800, background: 'var(--success)', border: 'none', fontSize: '1rem' }} onClick={() => updateInvoiceStatus(selectedInvoice.id, 'paid')}>
-                      {t("Verify")}
-                    </button>
-                    <button className="btn-outline-danger" style={{ padding: '14px', borderRadius: '12px', fontWeight: 800, fontSize: '1rem' }} onClick={() => updateInvoiceStatus(selectedInvoice.id, 'rejected')}>
-                      {t("Reject")}
-                    </button>
+                    {selectedInvoice.status === 'paid' ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="btn-primary flex-1"
+                        style={{
+                          padding: '14px',
+                          borderRadius: '12px',
+                          fontWeight: 800,
+                          background: '#16a34a',
+                          color: '#ffffff',
+                          border: 'none',
+                          fontSize: '1rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 8,
+                          cursor: 'default',
+                          opacity: 0.95
+                        }}
+                      >
+                        <CheckCircle2 size={20} /> {t("Verified") || "Verified"}
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="btn-primary flex-1"
+                          style={{ padding: '14px', borderRadius: '12px', fontWeight: 800, background: 'var(--success)', border: 'none', fontSize: '1rem' }}
+                          onClick={() => updateInvoiceStatus(selectedInvoice.id, 'paid')}
+                        >
+                          {t("Verify")}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-outline-danger"
+                          style={{ padding: '14px', borderRadius: '12px', fontWeight: 800, fontSize: '1rem' }}
+                          onClick={() => updateInvoiceStatus(selectedInvoice.id, 'rejected')}
+                        >
+                          {t("Reject")}
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               )}
@@ -1133,6 +1307,7 @@ const Billing = () => {
 
   const renderSettings = () => (
     <div className="settings-grid">
+      {!isInventoryRole && (
       <div className="settings-card" style={{ gridColumn: '1 / -1' }}>
         <h2><Settings size={24} /> {t("Global Billing Preferences")}</h2>
         <form onSubmit={handleSaveGlobalSettings} className="glass-panel billing-preferences-form">
@@ -1162,47 +1337,60 @@ const Billing = () => {
           </button>
         </form>
       </div>
+      )}
 
-      <div className="settings-card">
-        <h2><Landmark size={24} /> {t('bankTransfer')}</h2>
+      <div className="settings-card settings-card-bank">
+        <div className="settings-card-banner bank-banner">
+          <div className="banner-icon"><Landmark size={22} /></div>
+          <div>
+            <h2>{t('bankTransfer')}</h2>
+            <p>{isInventoryRole ? (t('Your spare parts bank accounts') || 'Your spare parts bank accounts') : (t('Official garage bank accounts') || 'Official garage bank accounts')}</p>
+          </div>
+        </div>
         <div className="payment-details-list">
           {isBillingLoading ? (
             <div style={{ padding: '24px', display: 'flex', alignItems: 'center', gap: 12, color: 'var(--text-secondary)' }}>
               <div className="billing-spinner" style={{ width: 24, height: 24 }} />
               <span style={{ fontSize: '0.9rem' }}>Loading bank accounts…</span>
             </div>
-          ) : adminPaymentDetails.filter(d => d.type === 'bank' && (currentUser.role === 'admin' || currentUser.role === 'coder' || d.managerId === currentUser.id)).map(detail => (
-            <div key={detail.id} className="detail-item glass-panel" style={{ padding: 16, marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <strong>{detail.provider}</strong>
-                <p>{detail.accountName}</p>
-                <p>{currentUser?.role === 'admin' && detail.managerId !== currentUser.id ? `****${detail.accountNumber?.slice(-4)}` : detail.accountNumber}</p>
+          ) : adminPaymentDetails.filter(d => d.type === 'bank' && (currentUser.role === 'admin' || currentUser.role === 'coder' || String(d.managerId) === String(currentUser.id))).map(detail => (
+            <div key={detail.id} className="detail-item payment-account-item bank-item">
+              <div className="account-info">
+                <span className="provider-pill bank-pill">{detail.provider}</span>
+                <p className="account-holder">{detail.accountName}</p>
+                <p className="account-number">{currentUser?.role === 'admin' && String(detail.managerId) !== String(currentUser.id) ? `****${detail.accountNumber?.slice(-4)}` : detail.accountNumber}</p>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
-                {(currentUser.role === 'coder' || detail.managerId === currentUser.id) && (
+                {(currentUser.role === 'coder' || String(detail.managerId) === String(currentUser.id)) && (
                   <button className="billing-action-btn" onClick={() => handleEditAccount(detail)}><Edit2 size={16} /></button>
                 )}
                 <button className="billing-action-btn delete-btn" onClick={() => deletePaymentDetail(detail.id)}><Trash2 size={16} /></button>
               </div>
             </div>
           ))}
-          <button className="btn-outline" style={{ width: '100%' }} onClick={() => { setEditingAccountId(null); setShowAccountModal('bank'); }}><Plus size={16} /> {t('addAccount')}</button>
+          <button className="add-account-btn bank-add-btn" onClick={() => { setEditingAccountId(null); setShowAccountModal('bank'); }}><Plus size={16} /> {t('addAccount')}</button>
         </div>
       </div>
-      <div className="settings-card">
-        <h2><Smartphone size={24} /> {t('phonePayment')}</h2>
+      <div className="settings-card settings-card-phone">
+        <div className="settings-card-banner phone-banner">
+          <div className="banner-icon"><Smartphone size={22} /></div>
+          <div>
+            <h2>{t('phonePayment')}</h2>
+            <p>{isInventoryRole ? (t('Your spare parts mobile banking') || 'Your spare parts mobile banking') : (t('Mobile money & wallet accounts') || 'Mobile money & wallet accounts')}</p>
+          </div>
+        </div>
         <div className="payment-details-list">
           {isBillingLoading ? (
             <div style={{ padding: '24px', display: 'flex', alignItems: 'center', gap: 12, color: 'var(--text-secondary)' }}>
               <div className="billing-spinner" style={{ width: 24, height: 24 }} />
               <span style={{ fontSize: '0.9rem' }}>Loading mobile accounts…</span>
             </div>
-          ) : adminPaymentDetails.filter(d => d.type === 'phone' && (currentUser.role === 'admin' || currentUser.role === 'coder' || d.managerId === currentUser.id)).map(detail => (
-            <div key={detail.id} className="detail-item glass-panel" style={{ padding: 16, marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <strong>{detail.provider}</strong>
-                <p>{detail.accountName}</p>
-                <p>{detail.accountNumber}</p>
+          ) : adminPaymentDetails.filter(d => d.type === 'phone' && (currentUser.role === 'admin' || currentUser.role === 'coder' || String(d.managerId) === String(currentUser.id))).map(detail => (
+            <div key={detail.id} className="detail-item payment-account-item phone-item">
+              <div className="account-info">
+                <span className="provider-pill phone-pill">{detail.provider}</span>
+                <p className="account-holder">{detail.accountName}</p>
+                <p className="account-number">{detail.accountNumber}</p>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button className="billing-action-btn" onClick={() => handleEditAccount(detail)}><Edit2 size={16} /></button>
@@ -1210,7 +1398,7 @@ const Billing = () => {
               </div>
             </div>
           ))}
-          <button className="btn-outline" style={{ width: '100%' }} onClick={() => { setEditingAccountId(null); setShowAccountModal('phone'); }}><Plus size={16} /> {t('addAccount')}</button>
+          <button className="add-account-btn phone-add-btn" onClick={() => { setEditingAccountId(null); setShowAccountModal('phone'); }}><Plus size={16} /> {t('addAccount')}</button>
         </div>
       </div>
     </div>
@@ -1233,11 +1421,43 @@ const Billing = () => {
         {activeTab === 'invoices' && (
           <div className={`billing-layout ${showMobileDetail ? 'viewing-detail' : ''}`}>
             <div className="invoice-list-section">
-              <div style={{ padding: 16, borderBottom: '1px solid var(--border)' }}>
+              <div style={{ padding: 16, borderBottom: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {(currentUser?.permissions?.includes('all') || (currentUser?.permissions?.includes('billing_manage') && !['inventoryManager', 'storekeeper'].includes(currentUser?.role))) && (
                     <button className="btn-primary" style={{ width: '100%', padding: '12px' }} onClick={() => { setPrefillInvoice(null); setShowInvoiceForm(true); }}>
                       <FilePlus size={20} /> {t("Create New Invoice")}
                     </button>
+                )}
+                {isInventoryRole ? (
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--primary)', background: 'rgba(67, 97, 238, 0.08)', padding: '8px 12px', borderRadius: 8, textAlign: 'center' }}>
+                    {t("Material Request Bills Only")}
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {[
+                      { key: 'all', label: t('All') },
+                      { key: 'material', label: t('Material Bills') || 'Material Bills' },
+                      { key: 'repair', label: t('Repair Bills') || 'Repair Bills' }
+                    ].map(tab => (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setInvoiceTypeFilter(tab.key)}
+                        style={{
+                          flex: 1,
+                          padding: '7px 8px',
+                          borderRadius: 8,
+                          border: '1px solid var(--border)',
+                          background: invoiceTypeFilter === tab.key ? 'var(--primary)' : 'var(--bg-main)',
+                          color: invoiceTypeFilter === tab.key ? '#fff' : 'var(--text-secondary)',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
               <div className="invoice-list">
@@ -1416,7 +1636,6 @@ const Billing = () => {
                         type="file"
                         accept="image/*"
                         style={{ display: 'none' }}
-                        required={!proofData.screenshot}
                         onChange={(e) => {
                           const file = e.target.files[0];
                           if (file) {
@@ -1425,13 +1644,17 @@ const Billing = () => {
                               const img = new Image();
                               img.onload = () => {
                                 const canvas = document.createElement('canvas');
-                                const MAX_WIDTH = 800;
-                                const scaleSize = MAX_WIDTH / img.width;
-                                canvas.width = MAX_WIDTH;
-                                canvas.height = img.height * scaleSize;
+                                const targetWidth = Math.min(800, img.width || 800);
+                                const scaleSize = targetWidth / (img.width || targetWidth);
+                                canvas.width = targetWidth;
+                                canvas.height = Math.round((img.height || 600) * scaleSize);
                                 const ctx = canvas.getContext('2d');
                                 ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                                setProofData({ ...proofData, screenshot: canvas.toDataURL('image/jpeg', 0.8) });
+                                const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+                                setProofData(prev => ({ ...prev, screenshot: dataUrl }));
+                              };
+                              img.onerror = () => {
+                                setProofData(prev => ({ ...prev, screenshot: reader.result }));
                               };
                               img.src = reader.result;
                             };
@@ -1468,6 +1691,7 @@ const Billing = () => {
                   type="submit"
                   form="perfect-proof-form"
                   className="btn-primary"
+                  disabled={isSubmittingProof}
                   style={{
                     width: '100%',
                     padding: '14px',
@@ -1477,7 +1701,7 @@ const Billing = () => {
                     boxShadow: '0 4px 12px rgba(67, 97, 238, 0.2)'
                   }}
                 >
-                  {t('submitConfirmation')}
+                  {isSubmittingProof ? (t('Submitting...') || 'Submitting...') : t('submitConfirmation')}
                 </button>
               </div>
 
@@ -1486,13 +1710,36 @@ const Billing = () => {
         )}
 
         {showAccountModal && (
-          <div className="modal-overlay">
-            <div className="modal-content">
-              <div className="modal-header" style={{ flexShrink: 0, padding: '20px', borderBottom: '1px solid var(--border)' }}>
-                <h2 style={{ margin: 0 }}>{editingAccountId ? (t("Edit Account")) : (showAccountModal === 'bank' ? t('addAccount') : t('phonePayment'))}</h2>
-                <button type="button" className="icon-btn" onClick={() => { setShowAccountModal(null); setEditingAccountId(null); }}><Plus size={24} style={{ transform: 'rotate(45deg)' }} /></button>
+          <div className="modal-overlay" onClick={() => { setShowAccountModal(null); setEditingAccountId(null); }}>
+            <div className="modal-content account-modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440, width: '92%', padding: 0, overflow: 'hidden', borderRadius: 18 }}>
+              <div
+                className="modal-header"
+                style={{
+                  flexShrink: 0,
+                  padding: '18px 22px',
+                  background: showAccountModal === 'bank'
+                    ? 'linear-gradient(135deg, #4361ee, #3a0ca3)'
+                    : 'linear-gradient(135deg, #059669, #0d9488)',
+                  color: 'white',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between'
+                }}
+              >
+                <h2 style={{ margin: 0, color: 'white', display: 'flex', alignItems: 'center', gap: 10, fontSize: '1.15rem' }}>
+                  {showAccountModal === 'bank' ? <Landmark size={20} /> : <Smartphone size={20} />}
+                  {editingAccountId ? (t("Edit Account")) : (showAccountModal === 'bank' ? t('addAccount') : t('phonePayment'))}
+                </h2>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ background: 'rgba(255,255,255,0.2)', color: 'white', border: 'none', borderRadius: '50%', width: 34, height: 34 }}
+                  onClick={() => { setShowAccountModal(null); setEditingAccountId(null); }}
+                >
+                  <X size={18} />
+                </button>
               </div>
-              <form className="modal-body" onSubmit={handleAddAccount}>
+              <form className="modal-body" onSubmit={handleAddAccount} style={{ padding: '22px' }}>
                 <div className="form-group" style={{ marginBottom: 16 }}>
                   <label>{showAccountModal === 'bank' ? t('bankName') : t('appType')}</label>
                   <select

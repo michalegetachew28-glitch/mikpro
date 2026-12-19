@@ -1752,11 +1752,39 @@ const Messaging = () => {
     // 4. Merge all (any user in the garage can view and message any other user in the garage)
     const merged = [...groupList, ...normalizedApiUsers, ...staffFallback, ...extraCustomers];
 
-    // 5. Attach lastMessageTime and sort
-    return merged.map(c => ({
-      ...c,
-      lastMessageTime: lastMessageMap[c.id] || 0
-    })).sort((a, b) => {
+    // 5. Enrich with saved local account profile photos & attach lastMessageTime
+    let savedAccounts = [];
+    let savedPicsMap = {};
+    try {
+      savedAccounts = JSON.parse(localStorage.getItem('garage_accounts') || '[]');
+    } catch {
+      savedAccounts = [];
+    }
+    try {
+      savedPicsMap = JSON.parse(localStorage.getItem('garage_profile_pics') || '{}');
+    } catch {
+      savedPicsMap = {};
+    }
+
+    return merged.map(c => {
+      const savedAcc = savedAccounts.find(a => String(a.id) === String(c.id));
+      const resolvedPic =
+        (String(c.id) === String(currentUser?.id)
+          ? (currentUser?.profilePic || currentUser?.profilePics?.[0])
+          : null) ||
+        savedPicsMap[String(c.id)] ||
+        savedAcc?.profilePic ||
+        savedAcc?.profilePics?.[0] ||
+        c.profilePic ||
+        c.profilePics?.[0] ||
+        null;
+
+      return {
+        ...c,
+        profilePic: c.type === 'group' ? c.profilePic : resolvedPic,
+        lastMessageTime: lastMessageMap[c.id] || 0
+      };
+    }).sort((a, b) => {
       if (b.lastMessageTime !== a.lastMessageTime) return b.lastMessageTime - a.lastMessageTime;
       return (a.name || '').localeCompare(b.name || '');
     }).filter(c => {
@@ -1773,7 +1801,7 @@ const Messaging = () => {
       }
       return false;
     });
-  }, [garageUsers, staff, customers, groups, repairs, vehicles, currentUser?.id, currentUser?.role, searchTerm, lastMessageMap]);
+  }, [garageUsers, staff, customers, groups, repairs, vehicles, currentUser?.id, currentUser?.role, currentUser?.profilePic, currentUser?.profilePics, searchTerm, lastMessageMap]);
 
   const filteredContacts = useMemo(() => {
     if (roleFilter === 'all') return allContacts;

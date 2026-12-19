@@ -34,6 +34,8 @@ const MaterialRequests = () => {
     notes: ''
   });
   const [generatingId, setGeneratingId] = useState(null);
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [updatingRequestId, setUpdatingRequestId] = useState(null);
 
   // New Material Request Creation Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -187,6 +189,7 @@ const MaterialRequests = () => {
     switch(s) {
       case 'pending':            return { label: t('pending'), icon: <Clock size={14}/>, color: 'pending' };
       case 'approved':           return { label: t('approved'), icon: <CheckCircle2 size={14}/>, color: 'approved' };
+      case 'partially-approved': return { label: t('partiallyApproved') || t('Partially Approved'), icon: <CheckCircle2 size={14}/>, color: 'approved' };
       case 'ordered':            return { label: t("Ordered"), icon: <ClipboardList size={14}/>, color: 'ordered' };
       case 'in-transit':         return { label: t("In-Transit"), icon: <Truck size={14}/>, color: 'transit' };
       case 'waiting-for-parts':  return { label: t("Waiting for Parts"), icon: <Clock size={14}/>, color: 'waiting' };
@@ -200,25 +203,49 @@ const MaterialRequests = () => {
     }
   };
 
-  const filteredRequests = useMemo(() => {
+  // Role-scoped requests (used for stats bar so counts reflect all accessible requests)
+  const roleScopedRequests = useMemo(() => {
     return (materialRequests || []).filter(req => {
-      // Role filtering
-      if (isMechanic && String(req.mechanicId) !== String(currentUser.id)) return false;
-
-      // Multi-Shop Filtering: Inventory Managers only see their own shop's requests
+      if (isMechanic && String(req.mechanicId) !== String(currentUser?.id)) return false;
+      const part = (inventory || []).find(i => String(i.id) === String(req.partId));
+      const effectiveManagerId = req.managerId || part?.managerId || null;
       if (isStorekeeper && userRole !== 'admin' && userRole !== 'coder' && userRole !== 'manager') {
-        if (req.managerId && String(req.managerId) !== String(currentUser.id)) return false;
-        if (!req.managerId) return false; // Main Warehouse requests only for Admins
+        if (effectiveManagerId && String(effectiveManagerId) !== String(currentUser?.id)) return false;
       }
-      
+      return true;
+    });
+  }, [materialRequests, inventory, currentUser, isMechanic, isStorekeeper, userRole]);
+
+  const requestStats = useMemo(() => {
+    const counts = {
+      all: roleScopedRequests.length,
+      pending: 0,
+      approved: 0,
+      ready: 0,
+      pickedUp: 0,
+      issues: 0
+    };
+    roleScopedRequests.forEach(r => {
+      const s = (r.status || 'pending').toLowerCase();
+      if (s === 'pending') counts.pending += 1;
+      else if (['approved', 'partially-approved', 'ordered', 'in-transit', 'waiting-for-parts'].includes(s)) counts.approved += 1;
+      else if (s === 'ready-for-pickup') counts.ready += 1;
+      else if (s === 'picked-up') counts.pickedUp += 1;
+      else if (['rejected', 'insufficient', 'delayed', 'cancelled'].includes(s)) counts.issues += 1;
+    });
+    return counts;
+  }, [roleScopedRequests]);
+
+  const filteredRequests = useMemo(() => {
+    return roleScopedRequests.filter(req => {
       // Search term
-      const part = (inventory || []).find(i => i.id === req.partId);
-      const partName = part ? part.name.toLowerCase() : '';
-      const repair = (repairs || []).find(r => r.id === req.repairId);
-      const vehicle = repair ? (vehicles || []).find(v => v.id === repair.vehicleId) : null;
+      const part = (inventory || []).find(i => String(i.id) === String(req.partId));
+      const partName = (part?.name || part?.partName || req.partName || '').toLowerCase();
+      const repair = (repairs || []).find(r => String(r.id) === String(req.repairId));
+      const vehicle = repair ? (vehicles || []).find(v => String(v.id) === String(repair.vehicleId)) : null;
       const vehicleName = vehicle ? `${vehicle.make || ''} ${vehicle.model || ''} ${vehicle.plate || vehicle.plateNumber || ''}`.toLowerCase() : '';
-      const mechanic = (staff || []).find(s => s.id === req.mechanicId);
-      const mechanicName = mechanic ? mechanic.name.toLowerCase() : '';
+      const mechanic = (staff || []).find(s => String(s.id) === String(req.mechanicId));
+      const mechanicName = (mechanic?.name || '').toLowerCase();
       
       const searchMatch = partName.includes(searchTerm.toLowerCase()) || 
                           vehicleName.includes(searchTerm.toLowerCase()) ||
@@ -226,7 +253,12 @@ const MaterialRequests = () => {
                           (req.repairId || '').toLowerCase().includes(searchTerm.toLowerCase());
       
       // Status filter
-      const statusMatch = statusFilter === 'all' || req.status === statusFilter;
+      const reqStatus = (req.status || '').toLowerCase();
+      const statusMatch =
+        statusFilter === 'all' ||
+        (statusFilter === 'approved-group' && ['approved', 'partially-approved', 'ordered', 'in-transit', 'waiting-for-parts'].includes(reqStatus)) ||
+        (statusFilter === 'issues-group' && ['rejected', 'insufficient', 'delayed', 'cancelled'].includes(reqStatus)) ||
+        reqStatus === statusFilter;
       
       // Mechanic filter
       const mechMatch = mechanicFilter === 'all' || String(req.mechanicId) === String(mechanicFilter);
@@ -236,13 +268,15 @@ const MaterialRequests = () => {
       
       return searchMatch && statusMatch && mechMatch && partMatch;
     }).sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-  }, [materialRequests, inventory, repairs, vehicles, staff, searchTerm, statusFilter, mechanicFilter, partFilter, currentUser, isMechanic, isStorekeeper, userRole]);
+  }, [roleScopedRequests, inventory, repairs, vehicles, staff, searchTerm, statusFilter, mechanicFilter, partFilter]);
 
   const handleReview = (req) => {
     setSelectedRequest(req);
+    const initialStatus = req.status || 'pending';
+    const isRejectedLike = ['rejected', 'cancelled', 'insufficient'].includes(initialStatus);
     setReviewData({
-      status: req.status || 'pending',
-      approvedQty: req.approvedQty || req.requestedQty || 1,
+      status: initialStatus,
+      approvedQty: isRejectedLike ? 0 : (req.approvedQty || req.requestedQty || 1),
       notes: req.notes || ''
     });
     setShowReviewModal(true);
@@ -301,27 +335,39 @@ const MaterialRequests = () => {
     return true;
   };
 
-  const submitReview = () => {
-    if (!selectedRequest) return;
+  const submitReview = async () => {
+    if (!selectedRequest || isSubmittingReview) return;
     
-    const part = inventory.find(i => i.id === selectedRequest.partId);
-    if (!part) return;
+    const part = (inventory || []).find(i => String(i.id) === String(selectedRequest.partId));
+    const partLabel = part?.name || part?.partName || selectedRequest.partName || 'Part';
 
-    const qty = parseInt(reviewData.approvedQty) || 0;
+    const isRejectedLike = ['rejected', 'cancelled', 'insufficient'].includes(reviewData.status);
+    const qty = isRejectedLike ? 0 : (parseInt(reviewData.approvedQty, 10) || 0);
+    const requiresPositiveQty = ['approved', 'partially-approved', 'ready-for-pickup', 'picked-up'].includes(reviewData.status);
+
+    if (requiresPositiveQty && qty <= 0) {
+      alert(t("Please enter an approved quantity greater than 0."));
+      return;
+    }
+
     const isIssuingNow = reviewData.status === 'picked-up' && selectedRequest.status !== 'picked-up';
 
     if (isIssuingNow) {
+      if (!part) {
+        alert(t("Error: Part not found in inventory."));
+        return;
+      }
       const currentStock = parseInt(part.quantity || 0, 10);
       if (currentStock < qty) {
         alert(language === 'en' ? `Insufficient stock. Available: ${currentStock}` : `በቂ እቃ የለም። ያለው፡ ${currentStock}`);
-        return; // Stop if inventory check fails
+        return;
       }
     }
 
     const newRequest = {
       ...selectedRequest,
       status: reviewData.status,
-      approvedQty: parseInt(reviewData.approvedQty),
+      approvedQty: qty,
       notes: reviewData.notes,
       reviewedBy: currentUser.id,
       reviewedAt: new Date().toISOString()
@@ -332,29 +378,36 @@ const MaterialRequests = () => {
       newRequest.pickedUpBy = currentUser.id;
     }
 
-    updateItem('materialRequests', selectedRequest.id, newRequest);
-    
-    // Notifications
-    let notifMsg = `${t('materialRequest')} ${t(reviewData.status)}: ${part.name}`;
-    
-    if (reviewData.status === 'approved' || reviewData.status === 'partially-approved') {
-      notifMsg = `✅ ${part.name}: come here pick your order and viwe price that material for customer and mechanic order material (Price: $${part.price})`;
-    } else if (reviewData.status === 'insufficient') {
-      notifMsg = `⚠️ ${t('insufficientStock')}: ${part.name}. Please check with the Inventory Manager.`;
-    } else if (['ordered', 'in-transit', 'ready-for-pickup', 'delayed', 'waiting-for-parts', 'cancelled'].includes(reviewData.status)) {
-       notifMsg = `📋 ${t('materialRequest')} Update: ${part.name} is now ${t(reviewData.status)}`;
+    setIsSubmittingReview(true);
+    try {
+      await updateItem('materialRequests', selectedRequest.id, newRequest);
+
+      // Notifications
+      let notifMsg = `${t('materialRequest')} ${t(reviewData.status)}: ${partLabel}`;
+      
+      if (reviewData.status === 'approved' || reviewData.status === 'partially-approved') {
+        notifMsg = `✅ ${partLabel}: ${t('approved')} (${qty}) — ${t('Price')}: $${part?.price ?? selectedRequest.partPrice ?? 0}`;
+      } else if (reviewData.status === 'insufficient') {
+        notifMsg = `⚠️ ${t('insufficientStock')}: ${partLabel}. Please check with the Inventory Manager.`;
+      } else if (['ordered', 'in-transit', 'ready-for-pickup', 'delayed', 'waiting-for-parts', 'cancelled'].includes(reviewData.status)) {
+        notifMsg = `📋 ${t('materialRequest')} Update: ${partLabel} is now ${t(reviewData.status)}`;
+      } else if (reviewData.status === 'picked-up') {
+        notifMsg = `📦 ${t('materialIssued')}: ${partLabel} (${qty})`;
+      }
+
+      addNotification(
+        notifMsg,
+        (reviewData.status === 'approved' || reviewData.status === 'partially-approved' || reviewData.status === 'picked-up') ? 'success' : 
+        (reviewData.status === 'insufficient' || reviewData.status === 'delayed' || reviewData.status === 'cancelled' || reviewData.status === 'rejected') ? 'warning' : 'info',
+        selectedRequest.mechanicId,
+        '/material-requests'
+      );
+
+      logActivity('Material Request Updated', `Request ID: ${selectedRequest.id}, Status: ${reviewData.status}, Approved Qty: ${qty}`);
+      setShowReviewModal(false);
+    } finally {
+      setIsSubmittingReview(false);
     }
-
-    addNotification(
-      notifMsg,
-      (reviewData.status === 'approved' || reviewData.status === 'picked-up') ? 'success' : 
-      (reviewData.status === 'insufficient' || reviewData.status === 'delayed' || reviewData.status === 'cancelled') ? 'warning' : 'info',
-      selectedRequest.mechanicId,
-      '/material-requests'
-    );
-
-    logActivity('Material Request Updated', `Request ID: ${selectedRequest.id}, Status: ${reviewData.status}`);
-    setShowReviewModal(false);
   };
 
   const handleOpenCustomer = (req) => {
@@ -392,19 +445,19 @@ const MaterialRequests = () => {
     isGeneratingRef.current = true;
     setGeneratingId(req.id);
 
-    const repair = repairs.find(r => r.id === req.repairId);
-    const vehicle = repair ? vehicles.find(v => v.id === repair.vehicleId) : null;
-    let cust = vehicle ? customers.find(c => c.id === vehicle.customerId) : null;
+    const repair = repairs.find(r => String(r.id) === String(req.repairId));
+    const vehicle = repair ? vehicles.find(v => String(v.id) === String(repair.vehicleId)) : null;
+    let cust = vehicle ? customers.find(c => String(c.id) === String(vehicle.customerId)) : null;
     
     if (!cust && req.customerId) {
-      cust = customers.find(c => c.id === req.customerId);
+      cust = customers.find(c => String(c.id) === String(req.customerId));
     }
 
-    const part = inventory.find(i => i.id === req.partId);
+    const part = inventory.find(i => String(i.id) === String(req.partId));
     
     try {
       if (cust && part) {
-        const inv = generateInvoice(req, cust, part, vehicle);
+        const inv = await generateInvoice(req, cust, part, vehicle);
         if (inv) {
           addNotification(
             `${t('invoiceGenerated')} : ${inv.id}`, 
@@ -412,6 +465,7 @@ const MaterialRequests = () => {
             currentUser.id,
             '/billing'
           );
+          logActivity('Material Bill Sent', `Invoice ${inv.id} generated for Material Request #${req.id}`);
           // Close modal if open
           setShowCustomerModal(false);
         }
@@ -420,7 +474,7 @@ const MaterialRequests = () => {
       }
     } catch (err) {
       console.error(err);
-      alert(t("Failed to generate invoice. Please try again."));
+      alert(err?.message || t("Failed to generate invoice. Please try again."));
     } finally {
       // Keep disabled for a bit to prevent double clicks even if ref resets
       setTimeout(() => {
@@ -430,7 +484,27 @@ const MaterialRequests = () => {
     }
   };
 
-  const confirmPickup = (req) => {
+  const handleReadyForPickup = async (req) => {
+    if (updatingRequestId) return;
+    setUpdatingRequestId(req.id);
+    try {
+      const part = (inventory || []).find(i => String(i.id) === String(req.partId));
+      const partLabel = part?.name || part?.partName || req.partName || 'Part';
+      await updateItem('materialRequests', req.id, { ...req, status: 'ready-for-pickup' });
+      addNotification(
+        `📦 ${t('materialRequest')} ${t('readyForPickup')}: ${partLabel}`,
+        'info',
+        req.mechanicId,
+        '/material-requests'
+      );
+      logActivity('Material Ready for Pickup', `${partLabel} for Request #${req.id}`);
+    } finally {
+      setUpdatingRequestId(null);
+    }
+  };
+
+  const confirmPickup = async (req) => {
+    if (updatingRequestId) return;
     const part = inventory.find(i => String(i.id) === String(req.partId));
     if (!part) {
       alert(t("Error: Part not found in inventory."));
@@ -438,10 +512,15 @@ const MaterialRequests = () => {
     }
 
     const currentStock = parseInt(part.quantity || 0, 10);
-    const finalQty = parseInt(req.approvedQty ?? req.requestedQty ?? 0, 10);
+    const finalQty = parseInt(req.approvedQty || req.requestedQty || 0, 10);
+
+    if (finalQty <= 0) {
+      alert(t("Invalid quantity."));
+      return;
+    }
 
     if (currentStock < finalQty) {
-      alert(`${t('insufficientStock')}: ${part.name} (Available: ${currentStock})`);
+      alert(`${t('insufficientStock')}: ${part.name || part.partName} (Available: ${currentStock})`);
       return;
     }
 
@@ -452,7 +531,19 @@ const MaterialRequests = () => {
       pickedUpAt: new Date().toISOString(),
       pickedUpBy: currentUser.id
     };
-    updateItem('materialRequests', req.id, updatedRequest);
+    setUpdatingRequestId(req.id);
+    try {
+      await updateItem('materialRequests', req.id, updatedRequest);
+      addNotification(
+        `📦 ${t('materialIssued')}: ${part.name || part.partName} (${finalQty})`,
+        'success',
+        req.mechanicId,
+        '/material-requests'
+      );
+      logActivity('Material Picked Up', `${part.name || part.partName} x${finalQty} for Request #${req.id}`);
+    } finally {
+      setUpdatingRequestId(null);
+    }
   };
 
   const getStatusBadge = (status) => {
@@ -515,7 +606,7 @@ const MaterialRequests = () => {
                 <div className={`request-card status-border-${getStatusConfig(req.status).color}`} key={req.id}>
                   <div className="card-header" style={{ paddingBottom: 0 }}>
                     <div className="part-info">
-                      <h3 style={{ fontSize: '0.95rem', margin: 0 }}>{part?.name || 'Unknown Part'}</h3>
+                      <h3 style={{ fontSize: '0.95rem', margin: 0 }}>{part?.name || part?.partName || req.partName || 'Unknown Part'}</h3>
                       <span className="req-id">#{req.id.slice(-6).toUpperCase()}</span>
                     </div>
                     {getStatusBadge(req.status)}
@@ -600,6 +691,57 @@ const MaterialRequests = () => {
         </div>
       </div>
 
+      <div className="mr-stats-grid">
+        <button
+          type="button"
+          className={`mr-stat-card ${statusFilter === 'all' ? 'active' : ''}`}
+          onClick={() => setStatusFilter('all')}
+        >
+          <span className="mr-stat-label">{t('Total Requests') || t('All')}</span>
+          <span className="mr-stat-value">{requestStats.all}</span>
+        </button>
+        <button
+          type="button"
+          className={`mr-stat-card stat-pending ${statusFilter === 'pending' ? 'active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'pending' ? 'all' : 'pending')}
+        >
+          <span className="mr-stat-label">{t('pending')}</span>
+          <span className="mr-stat-value">{requestStats.pending}</span>
+        </button>
+        <button
+          type="button"
+          className={`mr-stat-card stat-approved ${statusFilter === 'approved-group' ? 'active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'approved-group' ? 'all' : 'approved-group')}
+        >
+          <span className="mr-stat-label">{t('approved')}</span>
+          <span className="mr-stat-value">{requestStats.approved}</span>
+        </button>
+        <button
+          type="button"
+          className={`mr-stat-card stat-ready ${statusFilter === 'ready-for-pickup' ? 'active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'ready-for-pickup' ? 'all' : 'ready-for-pickup')}
+        >
+          <span className="mr-stat-label">{t('readyForPickup')}</span>
+          <span className="mr-stat-value">{requestStats.ready}</span>
+        </button>
+        <button
+          type="button"
+          className={`mr-stat-card stat-picked ${statusFilter === 'picked-up' ? 'active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'picked-up' ? 'all' : 'picked-up')}
+        >
+          <span className="mr-stat-label">{t('pickedUp')}</span>
+          <span className="mr-stat-value">{requestStats.pickedUp}</span>
+        </button>
+        <button
+          type="button"
+          className={`mr-stat-card stat-rejected ${statusFilter === 'issues-group' ? 'active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'issues-group' ? 'all' : 'issues-group')}
+        >
+          <span className="mr-stat-label">{t('rejected')} / {t('Issues') || 'Issues'}</span>
+          <span className="mr-stat-value">{requestStats.issues}</span>
+        </button>
+      </div>
+
       <div className="controls-bar">
         <div className="search-box">
           <Search size={18} className="search-icon" />
@@ -618,6 +760,7 @@ const MaterialRequests = () => {
               <option value="all">{t('allStatuses')}</option>
               <option value="pending">{t('pending')}</option>
               <option value="approved">{t('approved')}</option>
+              <option value="partially-approved">{t('partiallyApproved') || t('Partially Approved')}</option>
               <option value="ordered">{t('ordered')}</option>
               <option value="in-transit">{t('inTransit')}</option>
               <option value="waiting-for-parts">{t('waitingForParts')}</option>
@@ -672,7 +815,7 @@ const MaterialRequests = () => {
               <div className={`request-card status-border-${getStatusConfig(req.status).color}`} key={req.id}>
                 <div className="card-header" style={{ paddingBottom: 0 }}>
                   <div className="part-info">
-                    <h3 style={{ fontSize: '0.95rem', margin: 0 }}>{part?.name || 'Unknown Part'}</h3>
+                    <h3 style={{ fontSize: '0.95rem', margin: 0 }}>{part?.name || part?.partName || req.partName || 'Unknown Part'}</h3>
                     <span className="req-id">#{req.id.slice(-6).toUpperCase()}</span>
                   </div>
                   {getStatusBadge(req.status)}
@@ -760,14 +903,22 @@ const MaterialRequests = () => {
                   )}
                   
                   {isStorekeeper && (req.status === 'approved' || req.status === 'partially-approved') && (
-                    <button className="btn-status status-bg-ordered w-full" onClick={() => updateItem('materialRequests', req.id, { ...req, status: 'ready-for-pickup' })}>
-                      <Package size={16} /> {t('readyForPickup')}
+                    <button
+                      className="btn-status status-bg-ordered w-full"
+                      onClick={() => handleReadyForPickup(req)}
+                      disabled={updatingRequestId === req.id}
+                    >
+                      <Package size={16} /> {updatingRequestId === req.id ? (t('Updating...') || 'Updating...') : t('readyForPickup')}
                     </button>
                   )}
 
                   {isStorekeeper && req.status === 'ready-for-pickup' && (
-                    <button className="btn-status status-bg-ready w-full" onClick={() => confirmPickup(req)}>
-                      <Check size={16} /> {t('confirmPickup')}
+                    <button
+                      className="btn-status status-bg-ready w-full"
+                      onClick={() => confirmPickup(req)}
+                      disabled={updatingRequestId === req.id}
+                    >
+                      <Check size={16} /> {updatingRequestId === req.id ? (t('Updating...') || 'Updating...') : t('confirmPickup')}
                     </button>
                   )}
 
@@ -820,7 +971,11 @@ const MaterialRequests = () => {
         )}
       </div>
 
-      {showReviewModal && selectedRequest && (
+      {showReviewModal && selectedRequest && (() => {
+        const reviewPart = (inventory || []).find(i => String(i.id) === String(selectedRequest.partId));
+        const availableStock = parseInt(reviewPart?.quantity || 0, 10);
+        const isZeroQtyStatus = ['rejected', 'cancelled', 'insufficient'].includes(reviewData.status);
+        return (
         <div className="modal-overlay">
           <div className={`modal-content status-modal-${getStatusConfig(reviewData.status || selectedRequest.status).color}`}>
             <div className="modal-header">
@@ -831,17 +986,41 @@ const MaterialRequests = () => {
               <button className="close-btn" onClick={() => setShowReviewModal(false)}>&times;</button>
             </div>
             <div className="modal-form">
+              <div className="mr-review-summary">
+                <div>
+                  <span className="mr-review-label">{t('Part') || 'Part'}:</span>{' '}
+                  <strong>{reviewPart?.name || reviewPart?.partName || selectedRequest.partName || 'Unknown Part'}</strong>
+                </div>
+                <div className="mr-review-meta">
+                  <span>{t('Requested')}: <strong>{selectedRequest.requestedQty}</strong></span>
+                  <span>{t('In Stock') || 'In Stock'}: <strong className={availableStock <= 0 ? 'text-danger' : ''}>{availableStock}</strong></span>
+                </div>
+              </div>
+
               <div className="form-group">
                 <label>{t('status')}</label>
                 <select 
                   value={reviewData.status} 
-                  onChange={(e) => setReviewData({...reviewData, status: e.target.value})}
+                  onChange={(e) => {
+                    const nextStatus = e.target.value;
+                    const nextIsZero = ['rejected', 'cancelled', 'insufficient'].includes(nextStatus);
+                    const nextNeedsQty = ['approved', 'partially-approved', 'ready-for-pickup', 'picked-up'].includes(nextStatus);
+                    setReviewData(prev => ({
+                      ...prev,
+                      status: nextStatus,
+                      approvedQty: nextIsZero
+                        ? 0
+                        : (nextNeedsQty && (!prev.approvedQty || parseInt(prev.approvedQty, 10) <= 0)
+                            ? (selectedRequest.requestedQty || 1)
+                            : prev.approvedQty)
+                    }));
+                  }}
                   disabled={!isStorekeeper}
                   className="status-select"
                 >
                   <option value="pending">{t('pending')}</option>
                   <option value="approved">{t('approved')}</option>
-                  <option value="partially-approved">{t('partiallyApproved')}</option>
+                  <option value="partially-approved">{t('partiallyApproved') || t('Partially Approved')}</option>
                   <option value="ordered">{t('ordered')}</option>
                   <option value="in-transit">{t('inTransit')}</option>
                   <option value="waiting-for-parts">{t('waitingForParts')}</option>
@@ -858,11 +1037,11 @@ const MaterialRequests = () => {
                 <label>{t('approvedQty')}</label>
                 <input 
                   type="number" 
-                  value={reviewData.approvedQty || ''} 
+                  value={isZeroQtyStatus ? 0 : (reviewData.approvedQty ?? '')} 
                   onChange={(e) => setReviewData({...reviewData, approvedQty: e.target.value})}
                   min="0"
                   max={selectedRequest?.requestedQty}
-                  disabled={!isStorekeeper && reviewData.status !== 'pending'}
+                  disabled={isZeroQtyStatus || (!isStorekeeper && reviewData.status !== 'pending')}
                 />
                 <small className="help-text">{t('requestedQty')}: {selectedRequest?.requestedQty}</small>
               </div>
@@ -877,18 +1056,20 @@ const MaterialRequests = () => {
               </div>
 
               <div className="modal-actions">
-                <button className="btn-text" onClick={() => setShowReviewModal(false)}>{t('cancel')}</button>
+                <button className="btn-text" onClick={() => setShowReviewModal(false)} disabled={isSubmittingReview}>{t('cancel')}</button>
                 <button 
                   className={`btn-status status-bg-${getStatusConfig(reviewData.status || selectedRequest.status).color}`} 
                   onClick={submitReview}
+                  disabled={isSubmittingReview}
                 >
-                  {t('save')}
+                  {isSubmittingReview ? (t('Saving...') || 'Saving...') : t('save')}
                 </button>
               </div>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
       {showCustomerModal && (
         <CustomerProfileModal 
           customer={selectedCustomer} 

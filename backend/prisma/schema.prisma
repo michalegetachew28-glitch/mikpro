@@ -28,21 +28,25 @@ model User {
   expiryDate       DateTime? // For subscription management
   
   // Relations
-  garageId         String?
-  garage           Garage?          @relation(fields: [garageId], references: [id])
-  paymentRequests  PaymentRequest[]
-  repairsManaged   Repair[]         @relation("MechanicRepairs")
-  materialRequests MaterialRequest[] @relation("MechanicRequests")
-  bonuses          Bonus[]
-  staffRecord      Staff?
-  employee         Employee?
-  sentMessages     Message[]    @relation("SentMessages")
-  receivedMessages Message[]    @relation("ReceivedMessages")
+  garageId          String?
+  garage            Garage?            @relation(fields: [garageId], references: [id])
+  garageMemberships GarageMembership[]
+  customerRecords   Customer[]
+  ownedVehicles     Vehicle[]          @relation("VehicleOwner")
+  paymentRequests   PaymentRequest[]
+  repairsManaged    Repair[]           @relation("MechanicRepairs")
+  materialRequests  MaterialRequest[]  @relation("MechanicRequests")
+  bonuses           Bonus[]
+  staffRecords      Staff[]
+  employeeRecords   Employee[]
+  sentMessages      Message[]          @relation("SentMessages")
+  receivedMessages  Message[]          @relation("ReceivedMessages")
 }
 
 model Garage {
   id              String           @id @default(cuid())
-  ownerId         String           @unique
+  ownerId         String
+  ownerUserId     String?
   displayId       String?          @unique
   name            String
   address         String?
@@ -59,34 +63,80 @@ model Garage {
   createdAt       DateTime         @default(now())
   
   // Relations
-  users           User[]
-  customers       Customer[]
-  vehicles        Vehicle[]
-  repairs         Repair[]
-  inventory       Inventory[]
-  appointments    Appointment[]
-  paymentRequests PaymentRequest[]
+  users              User[]
+  memberships        GarageMembership[]
+  invites            GarageInvite[]
+  customers          Customer[]
+  vehicles           Vehicle[]
+  repairs            Repair[]
+  inventory          Inventory[]
+  appointments       Appointment[]
+  paymentRequests    PaymentRequest[]
   paymentAccounts    PaymentAccount[]
   billingSettings    GarageBillingSettings?
   attendanceSettings AttendanceSetting?
-  invoices        Invoice[]
-  staff           Staff[]
-  bonuses         Bonus[]
-  materialRequests MaterialRequest[]
-  employees        Employee[]
-  faceEnrollments  FaceEnrollment[]
-  salaryStructures SalaryStructure[]
-  attendances      Attendance[]
-  leaveRequests    LeaveRequest[]
-  salaryPeriods    SalaryPeriod[]
+  invoices           Invoice[]
+  staff              Staff[]
+  bonuses            Bonus[]
+  materialRequests   MaterialRequest[]
+  employees          Employee[]
+  faceEnrollments    FaceEnrollment[]
+  salaryStructures   SalaryStructure[]
+  attendances        Attendance[]
+  leaveRequests      LeaveRequest[]
+  salaryPeriods      SalaryPeriod[]
   salaryCalculations SalaryCalculation[]
-  salaryPayments   SalaryPayment[]
+  salaryPayments     SalaryPayment[]
+
+  @@index([ownerId])
+  @@index([ownerUserId])
+}
+
+model GarageMembership {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  garageId    String
+  garage      Garage    @relation(fields: [garageId], references: [id], onDelete: Cascade)
+  role        String    @default("customer")
+  permissions String[]  @default([])
+  status      String    @default("active") // active, pending, invited, left, removed, suspended
+  invitedBy   String?
+  joinedAt    DateTime  @default(now())
+  leftAt      DateTime?
+  removedAt   DateTime?
+  removedBy   String?
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([userId, garageId])
+  @@index([userId])
+  @@index([garageId])
+}
+
+model GarageInvite {
+  id          String    @id @default(cuid())
+  garageId    String
+  garage      Garage    @relation(fields: [garageId], references: [id], onDelete: Cascade)
+  email       String?
+  phone       String?
+  role        String    @default("mechanic")
+  permissions String[]  @default([])
+  code        String    @unique
+  invitedBy   String
+  status      String    @default("pending") // pending, accepted, revoked, expired
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([garageId])
+  @@index([code])
 }
 
 model Customer {
   id          String        @id @default(cuid())
   garageId    String
   garage      Garage        @relation(fields: [garageId], references: [id])
+  userId      String?
+  user        User?         @relation(fields: [userId], references: [id])
   name        String
   phone       String
   email       String?
@@ -94,23 +144,30 @@ model Customer {
   memberSince DateTime      @default(now())
   
   // Relations
-  vehicles    Vehicle[]
+  vehicles     Vehicle[]
   appointments Appointment[]
+
+  @@unique([garageId, userId])
+  @@index([userId])
+  @@index([garageId])
 }
 
 model Vehicle {
-  id           String        @id @default(cuid())
-  garageId     String
-  garage       Garage        @relation(fields: [garageId], references: [id])
-  customerId   String
-  customer     Customer      @relation(fields: [customerId], references: [id])
-  plateNumber  String        @unique
-  make         String?
-  model        String
-  year         String?
-  vin          String?
-  color        String?
-  type         String?       @default("car")
+  id                String        @id @default(cuid())
+  garageId          String
+  garage            Garage        @relation(fields: [garageId], references: [id])
+  customerId        String
+  customer          Customer      @relation(fields: [customerId], references: [id])
+  ownerUserId       String?
+  ownerUser         User?         @relation("VehicleOwner", fields: [ownerUserId], references: [id])
+  verifiedOwnership Boolean       @default(false)
+  plateNumber       String
+  make              String?
+  model             String
+  year              String?
+  vin               String?
+  color             String?
+  type              String?       @default("car")
   
   regionName         String?
   regionAbbreviation String?
@@ -123,6 +180,10 @@ model Vehicle {
   // Relations
   repairs      Repair[]
   appointments Appointment[]
+
+  @@unique([garageId, plateNumber])
+  @@index([plateNumber])
+  @@index([ownerUserId])
 }
 
 model Repair {
@@ -268,13 +329,16 @@ model Staff {
   id          String   @id @default(cuid())
   garageId    String
   garage      Garage   @relation(fields: [garageId], references: [id])
-  userId      String   @unique
+  userId      String
   user        User     @relation(fields: [userId], references: [id])
   name        String
   role        String
   phone       String
   status      String   @default("active")
   joinDate    DateTime @default(now())
+
+  @@unique([garageId, userId])
+  @@index([userId])
 }
 
 model Bonus {
@@ -358,7 +422,7 @@ model Employee {
   id               String           @id @default(cuid())
   garageId         String
   garage           Garage           @relation(fields: [garageId], references: [id])
-  employeeNumber   String           @unique
+  employeeNumber   String
   fullName         String
   phone            String
   email            String?
@@ -371,7 +435,7 @@ model Employee {
   bankAccount      String?
   mobileBank       String?
   mobileAccount    String?
-  userId           String?          @unique
+  userId           String?
   user             User?            @relation(fields: [userId], references: [id])
   isDeleted        Boolean          @default(false)
   deletedAt        DateTime?
@@ -384,6 +448,10 @@ model Employee {
   leaveRequests    LeaveRequest[]
   salaryCalculations SalaryCalculation[]
   salaryPayments   SalaryPayment[]
+
+  @@unique([garageId, employeeNumber])
+  @@unique([garageId, userId])
+  @@index([userId])
 }
 
 model SalaryStructure {
@@ -709,4 +777,57 @@ model MessageMediaChunk {
 
   @@unique([mediaId, chunkIndex])
   @@index([mediaId])
+}
+
+model SupportConversation {
+  id              String           @id @default(cuid())
+  userId          String
+  userName        String
+  userRole        String
+  garageId        String?
+  garageName      String?
+  subject         String?          @default("Platform Support")
+  status          String           @default("open") // open | in_progress | resolved
+  lastMessageText String?          @db.Text
+  lastMessageType String?
+  lastMessageAt   DateTime?
+  lastSenderId    String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  messages        SupportMessage[]
+
+  @@index([userId])
+  @@index([garageId])
+  @@index([status])
+  @@index([lastMessageAt])
+}
+
+model SupportMessage {
+  id             String              @id @default(cuid())
+  conversationId String
+  conversation   SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  senderName     String
+  senderRole     String
+  garageId       String?
+  garageName     String?
+  type           String              @default("text") // text | image | file | audio
+  text           String?             @db.Text
+  fileUrl        String?             @db.Text
+  fileName       String?
+  fileSize       Int?
+  mimeType       String?
+  duration       Int?
+  waveform       Int[]
+  status         String              @default("sent") // sent | delivered | read
+  deliveredAt    DateTime?
+  readAt         DateTime?
+  isDeleted      Boolean             @default(false)
+  deletedAt      DateTime?
+  deletedBy      String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
 }

@@ -17,8 +17,17 @@ const getApiBase = () => {
 };
 
 const API_BASE = getApiBase();
+const BACKEND_ORIGIN = API_BASE.replace(/\/api\/?$/, '');
+
+export const resolveMediaUrl = (url) => {
+  if (!url) return '';
+  if (/^(https?:|data:|blob:)/i.test(url)) return url;
+  if (url.startsWith('/')) return `${BACKEND_ORIGIN}${url}`;
+  return `${BACKEND_ORIGIN}/${url}`;
+};
 
 const getToken = () => localStorage.getItem('garage_token');
+const getActiveGarageId = () => localStorage.getItem('garage_active_id');
 
 let activeRequests = 0;
 let onRequestStart = null;
@@ -33,8 +42,10 @@ const request = async (method, path, body = null, options = {}) => {
 
   try {
     const token = getToken();
+    const activeGarageId = getActiveGarageId();
     const headers = { 'Content-Type': 'application/json' };
     if (token) headers['Authorization'] = `Bearer ${token}`;
+    if (activeGarageId) headers['X-Garage-Id'] = activeGarageId;
 
     // Support an external AbortController signal (e.g., for fast-timeout init validation).
     // If provided, we still set our own internal timeout but link both signals together.
@@ -95,6 +106,18 @@ export const api = {
     onRequestStart = startCb;
     onRequestEnd = endCb;
   },
+  // MULTI-GARAGE MEMBERSHIPS & SWITCHING
+  getMyGarages: () => request('GET', '/garages/my', null, { silent: true }),
+  switchGarage: (garageId) => request('POST', '/garages/switch', { garageId }),
+  registerNewGarage: (data) => request('POST', '/garages/register', data),
+  joinGarage: (data) => request('POST', '/garages/join', data),
+  leaveGarage: (garageId) => request('POST', `/garages/${garageId}/leave`),
+  respondToGarageInvite: (inviteId, action) => request('POST', `/garages/invites/${inviteId}/respond`, { action }),
+  getGarageRequests: (garageId) => request('GET', `/garages/${garageId}/requests`),
+  createGarageInvite: (garageId, data) => request('POST', `/garages/${garageId}/invites`, data),
+  handleGarageRequest: (garageId, membershipId, data) => request('PATCH', `/garages/${garageId}/requests/${membershipId}`, data),
+  removeGarageMember: (garageId, userId) => request('DELETE', `/garages/${garageId}/members/${userId}`),
+
   // AUTH
   register: (payload) => request('POST', '/auth/register', payload, { silent: true }),
   login: (payload) => request('POST', '/auth/login', payload, { silent: true }),
@@ -323,6 +346,28 @@ export const api = {
       xhr.timeout = 120000;
       xhr.send(formData);
     });
-  }
+  },
+
+  // SUPPORT MESSAGING — persistent PostgreSQL-backed support conversations
+  getSupportUnreadCount: () => request('GET', '/support/unread-count', null, { silent: true }),
+  getSupportConversations: (params = {}) => {
+    const qs = new URLSearchParams();
+    if (params.status && params.status !== 'all') qs.set('status', params.status);
+    if (params.search) qs.set('search', params.search);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request('GET', `/support/conversations${suffix}`, null, { silent: true });
+  },
+  createOrGetSupportConversation: (data = {}) =>
+    request('POST', '/support/conversations', data, { silent: true }),
+  getSupportMessages: (conversationId, page = 1, limit = 100) =>
+    request('GET', `/support/conversations/${conversationId}/messages?page=${page}&limit=${limit}`, null, { silent: true }),
+  sendSupportMessage: (conversationId, data) =>
+    request('POST', `/support/conversations/${conversationId}/messages`, data, { silent: true }),
+  updateSupportConversationStatus: (conversationId, status) =>
+    request('PATCH', `/support/conversations/${conversationId}/status`, { status }),
+  markSupportConversationRead: (conversationId) =>
+    request('PATCH', `/support/conversations/${conversationId}/read`, null, { silent: true }),
+  deleteSupportMessage: (messageId) =>
+    request('DELETE', `/support/messages/${messageId}`)
 };
 

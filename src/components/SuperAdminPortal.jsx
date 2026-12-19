@@ -17,6 +17,7 @@ import {
 import './SuperAdminPortal.css';
 import PasswordStrengthIndicator from './PasswordStrengthIndicator';
 import { evaluatePasswordStrength, ADMIN_PASSWORD_ERROR } from '../utils/passwordPolicy';
+import SupportInboxPanel from './SupportInboxPanel';
 
 /* ─── helpers ─────────────────────────────────────── */
 const fmt = (n) => Number(n || 0).toLocaleString();
@@ -2623,7 +2624,7 @@ const NAV = [
   { id: 'analytics', label: 'Analytics', icon: <BarChart3 size={18} /> },
   { id: 'system', label: 'System', icon: <Settings2 size={18} /> },
   { id: 'broadcast', label: 'Broadcast', icon: <Radio size={18} /> },
-  { id: 'messages', label: 'Messages', icon: <MessageSquare size={18} /> },
+  { id: 'messages', label: 'Support Inbox', icon: <MessageSquare size={18} /> },
 ];
 
 const SuperAdminPortal = () => {
@@ -2634,7 +2635,7 @@ const SuperAdminPortal = () => {
     getClientsAsync, getPlatformStatsAsync, deleteClientAsync, platformPurgeAsync,
     getAllPaymentRequestsAsync
   } = useAuth();
-  const { internalMessages, showToast, sendInternalMessage, t } = useAppContext();
+  const { internalMessages, supportUnreadCount, showToast, sendInternalMessage, t } = useAppContext();
   const [activeTab, setActiveTab] = useState('overview');
   const [clientFilter, setClientFilter] = useState('all');
   const [revenueFilter, setRevenueFilter] = useState('all');
@@ -2772,12 +2773,7 @@ const SuperAdminPortal = () => {
       initialStatus={revenueFilter}
       initialTime={revenueTime}
     />,
-    messages: <MessagesPanel
-      garages={garages}
-      requests={requests}
-      onApprove={handleApprove}
-      onReject={handleReject}
-    />
+    messages: <SupportInboxPanel />
   };
 
   return (
@@ -2832,7 +2828,7 @@ const SuperAdminPortal = () => {
           {NAV.map(n => {
             let badge = null;
             if (n.id === 'messages') {
-              const count = (internalMessages || []).filter(m => m.recipientId === currentUser.id && !m.read).length;
+              const count = supportUnreadCount || 0;
               if (count > 0) badge = count;
             }
 

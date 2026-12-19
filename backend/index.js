@@ -31,6 +31,8 @@ const bonusRoutes = require('./routes/bonuses');
 const financialReportRoutes = require('./routes/financialReports');
 const userRoutes = require('./routes/users');
 const messageRoutes = require('./routes/messages');
+const garageRoutes = require('./routes/garages');
+const supportRoutes = require('./routes/support');
 
 const { globalErrorHandler } = require('./middleware/errorHandler');
 
@@ -115,6 +117,8 @@ app.use('/api/bonuses', bonusRoutes);
 app.use('/api/financial-reports', financialReportRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/messages', messageRoutes);
+app.use('/api/garages', garageRoutes);
+app.use('/api/support', supportRoutes);
 
 // Global error handler — logs full error server-side, returns safe generic message to client
 app.use(globalErrorHandler);
@@ -126,10 +130,11 @@ const server = http.createServer(app);
 const initWebsocket = require('./websocket');
 initWebsocket(server);
 
-// Share broadcast methods and sendToUser with REST routes
+// Share broadcast methods and sendToUser/sendToRole with REST routes
 app.set('broadcastTrackerUpdate', server.broadcastTrackerUpdate);
 app.set('broadcastNewTracker', server.broadcastNewTracker);
 app.set('sendToUser', server.sendToUser);
+app.set('sendToRole', server.sendToRole);
 
 const PORT = process.env.PORT || 5000;
 server.listen(PORT, '0.0.0.0', () => {
