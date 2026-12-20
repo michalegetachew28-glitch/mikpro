@@ -150,7 +150,7 @@ const LandingPage = () => {
           <h2>MechPro</h2>
         </div>
 
-        <nav className="header-nav">
+        <nav className="header-nav" aria-label="Primary navigation">
           <a href="#home" className="nav-link">{t.landingHome}</a>
           <a href="#about" className="nav-link">{t.landingAbout}</a>
           <a href="#services" className="nav-link">{t.landingServices}</a>
@@ -159,7 +159,9 @@ const LandingPage = () => {
 
         <div className="header-actions">
           <button
+            type="button"
             className="language-select"
+            aria-label={language === 'am' ? 'Switch language to English' : 'Switch language to Amharic'}
             onClick={() => setLanguage(language === 'am' ? 'en' : 'am')}
           >
             <Globe size={18} />
@@ -187,6 +189,7 @@ const LandingPage = () => {
         </div>
       </header>
 
+      <main>
       {/* Hero Section */}
       <section id="home" className="hero-section">
         <div className="hero-grid-backdrop" aria-hidden="true" />
@@ -366,6 +369,7 @@ const LandingPage = () => {
       </section>
 
       {/* Footer */}
+      </main>
       <footer className="landing-footer">
         <div className="footer-content">
           <div className="footer-logo">

@@ -65,9 +65,17 @@ function App() {
 
   // Keep the public landing page indexable while preventing login/private routes from being indexed
   useEffect(() => {
+    const isHome = pathname === '/';
     const robotsMeta = document.querySelector('meta[name="robots"]');
     if (robotsMeta) {
-      robotsMeta.setAttribute('content', pathname === '/' ? 'index, follow' : 'noindex, nofollow');
+      robotsMeta.setAttribute('content', isHome ? 'index, follow' : 'noindex, nofollow');
+    }
+    if (isHome) {
+      document.title = 'Mech Pro (MechPro) — Garage Management System & Software Ethiopia';
+    } else if (pathname === '/login') {
+      document.title = 'Sign In — Mech Pro';
+    } else {
+      document.title = 'Mech Pro — Garage Management System';
     }
   }, [pathname]);
 
@@ -80,10 +88,9 @@ function App() {
     return () => clearTimeout(t);
   }, [initializing]);
 
-  // Block ALL routes until the session check (JWT validation) is complete.
-  // This prevents stale localStorage from flashing a "logged in" state before
-  // we confirm the token is still valid with the backend.
-  if (initializing && !forceReady) {
+  // Block protected/auth routes until the session check (JWT validation) is complete,
+  // while allowing the public landing page (/) to render immediately for visitors & crawlers.
+  if (initializing && !forceReady && pathname !== '/') {
     return (
       <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 16, background: 'var(--bg-main, #f4f7fe)' }}>
         <div className="loader-spinner" style={{ width: 48, height: 48 }} />
