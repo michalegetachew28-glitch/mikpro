@@ -57,17 +57,35 @@ router.get('/dashboard', authenticate, async (req, res) => {
 router.get('/payroll-trend', authenticate, async (req, res) => {
   try {
     const months = parseInt(req.query.months) || 6;
+    const now = new Date();
+    const earliest = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1);
+    const latest = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+
+    const rows = await prisma.salaryPayment.findMany({
+      where: {
+        garageId: req.user.garageId,
+        isDeleted: false,
+        paymentDate: { gte: earliest, lte: latest }
+      },
+      select: { paymentDate: true, amount: true }
+    });
+
+    const buckets = new Map();
     const result = [];
     for (let i = months - 1; i >= 0; i--) {
-      const d = new Date();
-      const start = new Date(d.getFullYear(), d.getMonth() - i, 1);
-      const end = new Date(d.getFullYear(), d.getMonth() - i + 1, 0, 23, 59, 59);
-      const agg = await prisma.salaryPayment.aggregate({
-        where: { garageId: req.user.garageId, paymentDate: { gte: start, lte: end } },
-        _sum: { amount: true }
-      });
-      result.push({ month: start.toLocaleString('en-US', { month: 'short', year: 'numeric' }), total: agg._sum.amount || 0 });
+      const start = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${start.getFullYear()}-${start.getMonth()}`;
+      const entry = { month: start.toLocaleString('en-US', { month: 'short', year: 'numeric' }), total: 0 };
+      buckets.set(key, entry);
+      result.push(entry);
     }
+
+    for (const r of rows) {
+      const d = new Date(r.paymentDate);
+      const entry = buckets.get(`${d.getFullYear()}-${d.getMonth()}`);
+      if (entry) entry.total += r.amount || 0;
+    }
+
     res.json(result);
   } catch (err) {
     handleRouteError(err, 'GET /payroll-analytics/payroll-trend', res);

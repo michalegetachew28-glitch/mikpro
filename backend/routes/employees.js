@@ -123,9 +123,9 @@ router.get('/me/salary-dashboard', authenticate, async (req, res) => {
     const baseSalary = employee.salaryStructures[0]?.baseSalary || 0;
 
     const [totalPaidAggregate, pendingSalaryAggregate, lastPayment, nextPayment, calculationBonusSum, externalBonusSum, totalDeductionsAggregate] = await Promise.all([
-      // Total Paid
+      // Total Paid (only confirmed Paid payments)
       prisma.salaryPayment.aggregate({
-        where: { employeeId: employee.id, isDeleted: false },
+        where: { employeeId: employee.id, isDeleted: false, status: 'Paid' },
         _sum: { amount: true }
       }),
       // Pending Net Salary (both Pending and Approved calculations waiting to be paid)
@@ -170,7 +170,14 @@ router.get('/me/salary-dashboard', authenticate, async (req, res) => {
     // Fetch history
     const salaryHistory = await prisma.salaryCalculation.findMany({
       where: { employeeId: employee.id, isDeleted: false },
-      include: { salaryPeriod: true },
+      include: {
+        salaryPeriod: true,
+        payments: {
+          where: { isDeleted: false },
+          orderBy: { paymentDate: 'desc' },
+          take: 1
+        }
+      },
       orderBy: { calculatedAt: 'desc' }
     });
 

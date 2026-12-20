@@ -110,7 +110,7 @@ const Sidebar = () => {
       title: t("PAYMENTS"),
       items: [
         { path: '/billing#settings', label: t("Payment Accounts"), icon: <CreditCard size={20} />, roles: ['admin', 'inventoryManager', 'storekeeper', 'coder'] },
-        { path: '/salary', label: t("Salary Management"), icon: <Landmark size={20} />, roles: ['admin', 'mechanic', 'cashier', 'receptionist', 'storekeeper', 'manager', 'coder'] },
+        { path: '/salary', label: ['admin', 'coder', 'cashier'].includes(String(role || '').toLowerCase()) ? t("Salary Management") : t("My Salary"), icon: <Landmark size={20} />, roles: ['admin', 'mechanic', 'cashier', 'receptionist', 'storekeeper', 'manager', 'coder'] },
       ]
     },
     {
@@ -241,6 +241,15 @@ const Sidebar = () => {
         )}
 
         <nav className="sidebar-nav">
+          <svg width="0" height="0" style={{ position: 'absolute', pointerEvents: 'none' }} aria-hidden="true">
+            <defs>
+              <linearGradient id="sidebar-icon-gradient" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="0">
+                <stop offset="0%" stopColor="#4361ee" />
+                <stop offset="52%" stopColor="#38bdf8" />
+                <stop offset="100%" stopColor="#4cc9f0" />
+              </linearGradient>
+            </defs>
+          </svg>
           {sections.map(renderNavSection)}
         </nav>
         <div className="sidebar-footer">
@@ -268,7 +277,7 @@ const Sidebar = () => {
               <button 
                 onClick={toggleDarkMode}
                 className="nav-item"
-                style={{ flex: 1, border: '1px solid var(--glass-border)', borderRadius: 10, padding: 8, justifyContent: 'center' }}
+                style={{ flex: 1, borderRadius: 10, padding: 8, justifyContent: 'center' }}
               >
                 {darkMode ? <Sun size={18} /> : <Moon size={18} />}
                 <span style={{ fontSize: '0.8rem' }}>{darkMode ? t('Light') : t('Dark')}</span>
@@ -276,7 +285,7 @@ const Sidebar = () => {
               <button 
                 onClick={() => setLanguage(language === 'am' ? 'en' : 'am')}
                 className="nav-item"
-                style={{ flex: 1, border: '1px solid var(--glass-border)', borderRadius: 10, padding: 8, justifyContent: 'center' }}
+                style={{ flex: 1, borderRadius: 10, padding: 8, justifyContent: 'center' }}
               >
                 <Globe size={18} />
                 <span style={{ fontSize: '0.8rem' }}>{language === 'am' ? 'English' : 'አማርኛ'}</span>

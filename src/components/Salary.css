@@ -1,7 +1,12 @@
 /* Salary & Payroll Management Sleek Design Stylesheet */
 
 .salary-page {
-  padding: 24px;
+  padding: 20px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-x: clip;
   animation: fadeIn 0.4s ease-out;
   color: var(--text-primary);
 }
@@ -34,10 +39,32 @@
 /* ── My Salary: two-column grid (history + banking) ── */
 .my-salary-grid {
   display: grid;
-  grid-template-columns: 3fr 2fr;
-  gap: 24px;
+  grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
+  gap: 20px;
   margin-top: 20px;
   align-items: start;
+  width: 100%;
+  min-width: 0;
+}
+
+.my-salary-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* ── Admin Dashboard Charts Grid ── */
+.sal-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 24px;
+  width: 100%;
+  min-width: 0;
+}
+
+.sal-charts-grid > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* ── Filter bar above history tables ── */
@@ -47,6 +74,7 @@
   gap: 10px;
   flex-wrap: wrap;
   margin-bottom: 10px;
+  max-width: 100%;
 }
 
 .my-sal-filter-pills {
@@ -56,7 +84,8 @@
   border-radius: 10px;
   padding: 3px;
   gap: 3px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 
 .my-sal-date-range {
@@ -64,21 +93,44 @@
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+  max-width: 100%;
 }
 
 .my-sal-date-range .sal-input {
   max-width: 150px;
+  min-width: 0;
 }
 
-/* Mobile: stack the two-column grid */
-@media (max-width: 900px) {
-  .my-salary-grid {
-    grid-template-columns: 1fr;
+/* Tablet / smaller desktop with sidebar: stack the two-column grids */
+@media (max-width: 1100px) {
+  .my-salary-grid,
+  .sal-charts-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
+}
 
+/* Mobile: filter bar adjustments */
+@media (max-width: 900px) {
   .my-sal-filter-bar {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
+  }
+
+  .my-sal-filter-pills {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+
+  .my-sal-filter-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  .my-sal-filter-pills .sal-pay-pill {
+    flex: 1 0 auto;
+    white-space: nowrap;
+    padding: 7px 12px;
   }
 
   .my-sal-date-range {
@@ -99,19 +151,30 @@
   border-bottom: 1px solid var(--border);
   margin-bottom: 24px;
   padding-bottom: 2px;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  max-width: 100%;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sal-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .sal-tab {
   background: none;
   border: none;
   font-family: inherit;
-  font-size: 0.95rem;
+  font-size: 0.92rem;
   font-weight: 600;
-  padding: 10px 20px;
+  padding: 10px 18px;
   color: var(--text-secondary);
   cursor: pointer;
   position: relative;
   transition: all 0.2s ease;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .sal-tab:hover {
@@ -136,19 +199,22 @@
 /* Dashboard Cards */
 .sal-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
   margin-bottom: 24px;
+  width: 100%;
+  min-width: 0;
 }
 
 .sal-card {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 16px;
-  padding: 20px;
+  padding: 18px;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
+  min-width: 0;
   box-shadow: var(--shadow-sm);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
@@ -159,8 +225,8 @@
 }
 
 .sal-card-icon {
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   border-radius: 12px;
   display: flex;
   align-items: center;
@@ -171,12 +237,15 @@
 .sal-card-body {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  flex: 1;
 }
 
 .sal-card-value {
-  font-size: 1.3rem;
+  font-size: clamp(1.05rem, 1.35vw, 1.3rem);
   font-weight: 800;
-  line-height: 1.2;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .sal-card-label {
@@ -190,14 +259,20 @@
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 20px;
-  padding: 24px;
+  padding: 20px;
   box-shadow: var(--shadow-sm);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .sal-section-title {
-  margin: 0 0 20px 0;
-  font-size: 1.1rem;
+  margin: 0 0 18px 0;
+  font-size: 1.05rem;
   font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .sal-bar-chart {
@@ -207,7 +282,9 @@
   height: 220px;
   padding: 10px 0;
   border-bottom: 1px solid var(--border);
-  gap: 12px;
+  gap: 10px;
+  overflow-x: auto;
+  min-width: 0;
 }
 
 .sal-bar-group {
@@ -215,6 +292,7 @@
   flex-direction: column;
   align-items: center;
   flex: 1;
+  min-width: 38px;
   height: 100%;
 }
 
@@ -415,23 +493,29 @@
   border-radius: 16px;
   box-shadow: var(--shadow-sm);
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .sal-table {
   width: 100%;
+  min-width: 0 !important;
   border-collapse: collapse;
 }
 
 .sal-table th,
 .sal-table td {
-  padding: 14px 20px;
+  padding: 12px 14px;
   text-align: left;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
+  font-size: 0.875rem;
 }
 
 .sal-table th {
-  background: var(--bg-header, var(--bg-body));
+  background: var(--bg-surface, var(--bg-main));
   color: var(--text-secondary);
   font-weight: 700;
   font-size: 0.8rem;
@@ -455,7 +539,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1000;
+  padding: 16px;
+  z-index: 10050;
   animation: fadeIn 0.2s ease-out;
 }
 
@@ -464,9 +549,10 @@
   border: 1px solid var(--border);
   border-radius: 20px;
   width: 100%;
-  max-width: 480px;
+  max-width: min(480px, calc(100vw - 24px));
+  max-height: 90dvh;
   box-shadow: var(--shadow-lg);
-  overflow: hidden;
+  overflow-y: auto;
   animation: scaleIn 0.2s ease-out;
 }
 
@@ -533,7 +619,7 @@
 
 /* Pay Form Slip Preview */
 .sal-slip-preview {
-  background: var(--bg-body, #f8fafc);
+  background: var(--bg-main);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px;
@@ -751,6 +837,11 @@
     overflow: hidden;
   }
 
+  .sal-table {
+    min-width: 0 !important;
+    width: 100%;
+  }
+
   .sal-table thead {
     display: none;
   }
@@ -765,27 +856,39 @@
 
   .sal-table tr {
     border-bottom: 2px solid var(--border);
-    padding: 12px 16px;
+    padding: 12px 14px;
     position: relative;
   }
 
+  .sal-table tr:last-child {
+    border-bottom: none;
+  }
+
   .sal-table td {
-    padding: 4px 0;
+    padding: 5px 0;
     border: none;
     text-align: left;
     white-space: normal;
     word-break: break-word;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .sal-table td[colspan] {
+    justify-content: center;
+    text-align: center;
   }
 
   .sal-table td[data-label]::before {
-    content: attr(data-label) ": ";
+    content: attr(data-label);
     font-weight: 700;
-    font-size: 0.7rem;
+    font-size: 0.72rem;
     color: var(--text-secondary);
     text-transform: uppercase;
     letter-spacing: 0.3px;
-    display: inline-block;
-    min-width: 100px;
+    flex-shrink: 0;
   }
 
   /* Period chips scroll horizontal */
@@ -818,11 +921,16 @@
   .sal-modal,
   .sal-modal-wide {
     max-width: 100%;
+    max-height: 90dvh;
     margin: 0;
     border-radius: 16px 16px 0 0;
     position: fixed;
     bottom: 0;
+    left: 0;
+    right: 0;
     top: auto;
+    overflow-y: auto;
+    padding-bottom: calc(12px + var(--safe-bottom, 0px));
     animation: slideUp 0.25s ease-out;
   }
 
@@ -833,13 +941,14 @@
 
   .sal-modal-overlay {
     align-items: flex-end;
+    padding: 0;
   }
 
   .sal-slip-modal {
     border-radius: 16px 16px 0 0;
     max-width: 100%;
     margin: 0;
-    padding: 24px 16px;
+    padding: 20px 16px calc(20px + var(--safe-bottom, 0px));
   }
 }
 
@@ -905,12 +1014,18 @@
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 16px 20px;
+  padding: 16px;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
+  min-width: 0;
   box-shadow: var(--shadow-sm);
   transition: transform 0.2s ease;
+}
+
+.sal-pay-stat-box > div:last-child {
+  min-width: 0;
+  flex: 1;
 }
 
 .sal-pay-stat-box:hover {
@@ -1154,6 +1269,10 @@
   gap: 6px;
 }
 
+.dark-theme .sal-pay-card-bottom-bar {
+  background: rgba(255, 255, 255, 0.03);
+}
+
 .sal-pay-card-bottom-col {
   display: flex;
   flex-direction: column;
@@ -1225,7 +1344,7 @@
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
-  background: var(--bg-body, #f8fafc);
+  background: var(--bg-main);
   border: 1px solid var(--border);
   border-radius: 12px;
   min-width: 0;
@@ -1353,13 +1472,13 @@
 }
 
 /* Extra overrides for inline right panel on desktop */
-@media (min-width: 1025px) {
+@media (min-width: 1101px) {
   .sal-pay-workspace .sp-panel {
     position: sticky;
     top: 24px;
     height: auto;
     max-height: calc(100vh - 120px);
-    width: 440px;
+    width: clamp(320px, 34vw, 420px);
     border-radius: 16px;
     border: 1px solid var(--border);
     box-shadow: var(--shadow-md);
@@ -1429,7 +1548,7 @@
 }
 
 .sal-pay-dialog-close {
-  background: var(--bg-body, #f8fafc);
+  background: var(--bg-main);
   border: 1px solid var(--border);
   border-radius: 10px;
   width: 36px;
@@ -1526,7 +1645,7 @@
 }
 
 .sal-pay-account-box {
-  background: var(--bg-body, #f8fafc);
+  background: var(--bg-main);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 14px 16px;
@@ -1652,12 +1771,7 @@
 }
 
 /* ── Responsive for Salary Payment tab ── */
-@media (max-width: 1024px) {
-  .sal-pay-grid,
-  .sal-pay-loading {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
+@media (max-width: 1100px) {
   .sal-pay-stats-bar {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -1666,7 +1780,7 @@
 @media (max-width: 768px) {
   .sal-pay-grid,
   .sal-pay-loading {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: 1fr;
   }
 
   .sal-pay-stats-bar {
@@ -1810,7 +1924,7 @@
   padding: 11px 0;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: var(--bg-body, #f8fafc);
+  background: var(--bg-main);
   color: var(--text-primary);
   cursor: pointer;
   transition: all 0.18s;
@@ -1907,7 +2021,7 @@
 .sp-panel-emp-meta { font-size: 0.75rem; color: var(--text-secondary); font-family: monospace; margin-top: 3px; }
 
 .sp-panel-close {
-  background: var(--bg-body, #f8fafc);
+  background: var(--bg-main);
   border: 1px solid var(--border);
   border-radius: 10px;
   width: 34px;
@@ -1987,7 +2101,7 @@
 .sp-accounts-grid > *:only-child { grid-column: 1 / -1; }
 
 .sp-account-box {
-  background: var(--bg-body, #f8fafc);
+  background: var(--bg-main);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 14px 16px;
@@ -2064,7 +2178,7 @@
 .sp-field { display: flex; flex-direction: column; gap: 7px; }
 .sp-field label { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); }
 .sp-field input, .sp-field select, .sp-field textarea {
-  background: var(--bg-body, #f8fafc);
+  background: var(--bg-main);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 11px 14px;
@@ -2075,6 +2189,12 @@
   transition: border-color 0.18s, box-shadow 0.18s;
   width: 100%;
   box-sizing: border-box;
+}
+
+.dark-theme .sp-field input,
+.dark-theme .sp-field select,
+.dark-theme .sp-field textarea {
+  color-scheme: dark;
 }
 .sp-field input:focus, .sp-field select:focus, .sp-field textarea:focus {
   border-color: var(--primary);
@@ -2104,7 +2224,7 @@
   cursor: pointer;
   transition: all 0.18s;
 }
-.sp-btn-cancel:hover { background: var(--bg-body, #f8fafc); }
+.sp-btn-cancel:hover { background: var(--bg-main); }
 .sp-btn-confirm {
   flex: 2;
   padding: 12px;
@@ -2296,4 +2416,84 @@
   .sp-accounts-grid, .sp-banner-details { grid-template-columns: 1fr; }
   .sp-method-tabs { flex-wrap: wrap; }
   .sp-method-tab { min-width: calc(50% - 5px); }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SALARY MANAGEMENT SKELETON LOADERS
+════════════════════════════════════════════════════════════════ */
+
+.sal-skel-card {
+  pointer-events: none;
+}
+
+.sal-skel-bars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  height: 220px;
+  padding: 16px 4px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sal-skel-bar-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  gap: 8px;
+  min-width: 28px;
+}
+
+.sal-skel-pay-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.sal-skel-pay-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 20px;
+  flex-wrap: wrap;
+}
+
+.sal-skel-pay-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  background: rgba(248, 250, 252, 0.25);
+}
+
+.dark-theme .sal-skel-pay-bottom {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.sal-skel-table-row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr 0.8fr 0.7fr;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  align-items: center;
+}
+
+.sal-skel-table-row:last-child {
+  border-bottom: none;
+}
+
+@media (max-width: 640px) {
+  .sal-skel-table-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
 }

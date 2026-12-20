@@ -8,7 +8,7 @@ import {
   Building2, Smartphone, Banknote, AlertCircle, X, User, Edit2, Trash2,
   Wallet, Receipt, Calendar, FileText, Send, RotateCcw, ThumbsUp, ThumbsDown
 } from 'lucide-react';
-import { SkeletonStatsGrid, SkeletonListPage } from './SkeletonLoader';
+import './SkeletonLoader.css';
 import './Salary.css';
 
 const STATUS_COLORS = {
@@ -53,33 +53,47 @@ function getInitials(name = '') {
   return name.split(' ').filter(Boolean).slice(0, 2).map(n => n[0]).join('').toUpperCase();
 }
 
+// Module-level stale-while-revalidate cache for instant repeat visits
+const salaryCache = {
+  adminKey: null,
+  admin: null,
+  personalKey: null,
+  personal: null,
+  payableKey: null,
+  payable: null
+};
+
 export default function Salary() {
-  const { showToast, isSyncing, isInitialLoadComplete } = useAppContext();
+  const { showToast } = useAppContext();
   const { currentUser } = useAuth();
   
   const userRole = currentUser?.role || 'mechanic';
   const isEmployee = userRole === 'mechanic' || userRole === 'manager';
+  const cacheKey = `${currentUser?.garageId || ''}:${currentUser?.id || ''}`;
+  const cachedAdmin = salaryCache.adminKey === cacheKey ? salaryCache.admin : null;
+  const cachedPersonal = salaryCache.personalKey === cacheKey ? salaryCache.personal : null;
+  const cachedPayable = salaryCache.payableKey === cacheKey ? salaryCache.payable : null;
   
   const [activeTab, setActiveTab] = useState(isEmployee ? 'my-salary' : 'dashboard');
-  const [dashData, setDashData] = useState({});
-  const [trend, setTrend] = useState([]);
-  const [deptCosts, setDeptCosts] = useState([]);
-  const [employees, setEmployees] = useState([]);
-  const [periods, setPeriods] = useState([]);
+  const [dashData, setDashData] = useState(() => cachedAdmin?.dashData || {});
+  const [trend, setTrend] = useState(() => cachedAdmin?.trend || []);
+  const [deptCosts, setDeptCosts] = useState(() => cachedAdmin?.deptCosts || []);
+  const [employees, setEmployees] = useState(() => cachedAdmin?.employees || []);
+  const [periods, setPeriods] = useState(() => cachedAdmin?.periods || []);
   const [calculations, setCalculations] = useState([]);
-  const [payments, setPayments] = useState([]);
-  const [structures, setStructures] = useState([]);
+  const [payments, setPayments] = useState(() => cachedAdmin?.payments || []);
+  const [structures, setStructures] = useState(() => cachedAdmin?.structures || []);
   const [loading, setLoading] = useState(false);
 
   // My Salary (Employee) states
-  const [personalDash, setPersonalDash] = useState(null);
+  const [personalDash, setPersonalDash] = useState(() => cachedPersonal);
   const [personalLoading, setPersonalLoading] = useState(false);
-  const [bankForm, setBankForm] = useState({
-    bankName: '',
-    bankAccount: '',
-    mobileBank: '',
-    mobileAccount: ''
-  });
+  const [bankForm, setBankForm] = useState(() => ({
+    bankName: cachedPersonal?.employee?.bankName || '',
+    bankAccount: cachedPersonal?.employee?.bankAccount || '',
+    mobileBank: cachedPersonal?.employee?.mobileBank || '',
+    mobileAccount: cachedPersonal?.employee?.mobileAccount || ''
+  }));
   // My Salary — history filters
   const [historyStatusFilter, setHistoryStatusFilter] = useState('all');
   const [historyDateFrom, setHistoryDateFrom] = useState('');
@@ -88,7 +102,7 @@ export default function Salary() {
   const [payHistoryDateTo, setPayHistoryDateTo] = useState('');
 
   // Salary Payment tab state
-  const [paymentEmployees, setPaymentEmployees] = useState([]);
+  const [paymentEmployees, setPaymentEmployees] = useState(() => cachedPayable || []);
   const [paymentSearch, setPaymentSearch] = useState('');
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [paymentFilter, setPaymentFilter] = useState('all');
@@ -124,37 +138,63 @@ export default function Salary() {
   const [payForm, setPayForm] = useState({ paymentMethod: 'Cash', paymentReference: '', notes: '' });
   const [saving, setSaving] = useState(false);
 
-  // Global load for admins & cashiers
+  // Global load for admins & cashiers — prioritize dashboard data first
   const load = useCallback(async () => {
-    setLoading(true);
+    const hasCache = salaryCache.adminKey === cacheKey && salaryCache.admin;
+    if (!hasCache) setLoading(true);
     try {
-      const [d, t, dc, e, p, s, py] = await Promise.all([
+      const dashPromise = Promise.all([
         api.getPayrollDashboard(),
         api.getPayrollTrend(6),
-        api.getDepartmentCosts(),
+        api.getDepartmentCosts()
+      ]).then(([d, t, dc]) => {
+        setDashData(d);
+        setTrend(t);
+        setDeptCosts(dc);
+        salaryCache.adminKey = cacheKey;
+        salaryCache.admin = { ...(salaryCache.admin || {}), dashData: d, trend: t, deptCosts: dc };
+        setLoading(false);
+      });
+
+      const restPromise = Promise.all([
         api.getEmployees(),
         api.getSalaryPeriods(),
         api.getSalaryStructures(),
         api.getSalaryPayments()
-      ]);
-      setDashData(d);
-      setTrend(t);
-      setDeptCosts(dc);
-      setEmployees(Array.isArray(e) ? e : []);
-      setPeriods(Array.isArray(p) ? p : []);
-      setStructures(Array.isArray(s) ? s : []);
-      setPayments(Array.isArray(py) ? py : []);
+      ]).then(([e, p, s, py]) => {
+        const empArr = Array.isArray(e) ? e : [];
+        const perArr = Array.isArray(p) ? p : [];
+        const strArr = Array.isArray(s) ? s : [];
+        const payArr = Array.isArray(py) ? py : [];
+        setEmployees(empArr);
+        setPeriods(perArr);
+        setStructures(strArr);
+        setPayments(payArr);
+        salaryCache.adminKey = cacheKey;
+        salaryCache.admin = {
+          ...(salaryCache.admin || {}),
+          employees: empArr,
+          periods: perArr,
+          structures: strArr,
+          payments: payArr
+        };
+      });
+
+      await Promise.all([dashPromise, restPromise]);
     } catch (err) {
       showToast('Failed to load payroll data: ' + err.message, 'error');
     } finally { setLoading(false); }
-  }, [showToast]);
+  }, [showToast, cacheKey]);
 
   // Personal Load for Employees (Mechanic & Manager)
   const loadPersonalDashboard = useCallback(async () => {
-    setPersonalLoading(true);
+    const hasCache = salaryCache.personalKey === cacheKey && salaryCache.personal;
+    if (!hasCache) setPersonalLoading(true);
     try {
       const data = await api.getPersonalSalaryDashboard();
       setPersonalDash(data);
+      salaryCache.personalKey = cacheKey;
+      salaryCache.personal = data;
       if (data?.employee) {
         setBankForm({
           bankName: data.employee.bankName || '',
@@ -168,17 +208,21 @@ export default function Salary() {
     } finally {
       setPersonalLoading(false);
     }
-  }, [showToast]);
+  }, [showToast, cacheKey]);
 
   const loadPaymentEmployees = useCallback(async () => {
-    setPaymentLoading(true);
+    const hasCache = salaryCache.payableKey === cacheKey && salaryCache.payable;
+    if (!hasCache) setPaymentLoading(true);
     try {
       const data = await api.getPayableEmployees();
-      setPaymentEmployees(Array.isArray(data) ? data : []);
+      const arr = Array.isArray(data) ? data : [];
+      setPaymentEmployees(arr);
+      salaryCache.payableKey = cacheKey;
+      salaryCache.payable = arr;
     } catch (err) {
       showToast('Failed to load employee payment data: ' + err.message, 'error');
     } finally { setPaymentLoading(false); }
-  }, [showToast]);
+  }, [showToast, cacheKey]);
 
   const loadCalcs = useCallback(async () => {
     if (!filterPeriod) { setCalculations([]); return; }
@@ -458,11 +502,84 @@ export default function Salary() {
 
   // 1. Mechanic / Manager Dashboard view
   if (isEmployee) {
-    if (personalLoading || !personalDash || (isSyncing && !isInitialLoadComplete)) {
+    if (personalLoading || !personalDash) {
       return (
-        <div className="salary-page">
-          <SkeletonStatsGrid count={5} />
-          <SkeletonListPage rows={5} cols={6} />
+        <div className="salary-page" aria-label="Loading my salary..." aria-busy="true">
+          {/* Header skeleton */}
+          <div className="salary-header">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="skeleton" style={{ width: 160, height: 30, borderRadius: 8 }} />
+              <div className="skeleton" style={{ width: 240, height: 14, borderRadius: 6 }} />
+            </div>
+            <div className="skeleton" style={{ width: 110, height: 40, borderRadius: 10 }} />
+          </div>
+
+          {/* 5 summary cards skeleton */}
+          <div className="sal-cards">
+            {['#4361ee', '#22c55e', '#f59e0b', '#ec4899', '#ef4444'].map((color, i) => (
+              <div key={i} className="sal-card sal-skel-card" style={{ borderTop: `3px solid ${color}` }}>
+                <div className="sal-card-body" style={{ gap: 10 }}>
+                  <div className="skeleton" style={{ width: '70%', height: 22, borderRadius: 6 }} />
+                  <div className="skeleton" style={{ width: '55%', height: 12, borderRadius: 4 }} />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Two-column layout skeleton */}
+          <div className="my-salary-grid">
+            <div>
+              {/* Payroll slips section */}
+              <div className="skeleton" style={{ width: 150, height: 18, borderRadius: 6, marginBottom: 12 }} />
+              <div className="my-sal-filter-bar">
+                <div className="skeleton" style={{ width: 260, height: 36, borderRadius: 10 }} />
+                <div className="skeleton" style={{ width: 220, height: 36, borderRadius: 10 }} />
+              </div>
+              <div className="sal-table-wrap">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="sal-skel-table-row">
+                    <div className="skeleton" style={{ height: 14, width: '80%' }} />
+                    <div className="skeleton" style={{ height: 14, width: '70%' }} />
+                    <div className="skeleton" style={{ height: 14, width: '65%' }} />
+                    <div className="skeleton" style={{ height: 22, width: 64, borderRadius: 20 }} />
+                    <div className="skeleton" style={{ height: 26, width: 54, borderRadius: 6 }} />
+                  </div>
+                ))}
+              </div>
+
+              {/* Received payments section */}
+              <div className="skeleton" style={{ width: 180, height: 18, borderRadius: 6, marginTop: 28, marginBottom: 12 }} />
+              <div className="my-sal-filter-bar">
+                <div className="skeleton" style={{ width: 220, height: 36, borderRadius: 10 }} />
+              </div>
+              <div className="sal-table-wrap">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <div key={i} className="sal-skel-table-row">
+                    <div className="skeleton" style={{ height: 14, width: '75%' }} />
+                    <div className="skeleton" style={{ height: 14, width: '60%' }} />
+                    <div className="skeleton" style={{ height: 14, width: '55%' }} />
+                    <div className="skeleton" style={{ height: 14, width: '70%' }} />
+                    <div className="skeleton" style={{ height: 14, width: '50%' }} />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Banking form card skeleton */}
+            <div className="sal-chart-card">
+              <div className="skeleton" style={{ width: 180, height: 20, borderRadius: 6, marginBottom: 10 }} />
+              <div className="skeleton" style={{ width: '90%', height: 12, borderRadius: 4, marginBottom: 22 }} />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div className="skeleton" style={{ width: 120, height: 12, borderRadius: 4 }} />
+                    <div className="skeleton" style={{ width: '100%', height: 42, borderRadius: 10 }} />
+                  </div>
+                ))}
+                <div className="skeleton" style={{ width: '100%', height: 44, borderRadius: 10, marginTop: 6 }} />
+              </div>
+            </div>
+          </div>
         </div>
       );
     }
@@ -471,7 +588,12 @@ export default function Salary() {
 
     // Filter salary history
     const filteredSalaryHistory = (salaryHistory || []).filter(c => {
-      const matchStatus = historyStatusFilter === 'all' || c.status === historyStatusFilter;
+      const latestPayStatus = c.payments?.[0]?.status;
+      const isPendingPay = latestPayStatus === 'Processing' || latestPayStatus === 'Waiting for Employee Approval';
+      const matchStatus =
+        historyStatusFilter === 'all' ||
+        c.status === historyStatusFilter ||
+        (historyStatusFilter === 'Pending' && isPendingPay);
       const calcDate = c.calculatedAt || c.createdAt;
       const matchFrom = !historyDateFrom || (calcDate && calcDate >= historyDateFrom);
       const matchTo   = !historyDateTo   || (calcDate && calcDate.slice(0,10) <= historyDateTo);
@@ -522,12 +644,13 @@ export default function Salary() {
           );
           if (!pendingPayment) return null;
           const isWaiting = pendingPayment.status === 'Waiting for Employee Approval';
+          const canRespond = isWaiting || pendingPayment.status === 'Processing';
           const bannerCls = isWaiting ? 'waiting' : 'processing';
           return (
             <div className={`sp-approval-banner ${bannerCls}`}>
               <div className={`sp-banner-title ${bannerCls}`}>
-                {isWaiting ? <ThumbsUp size={18} /> : <Send size={18} />}
-                {isWaiting ? 'Action Required: Approve or Reject Your Salary Payment' : 'Salary Payment Processing'}
+                {canRespond ? <ThumbsUp size={18} /> : <Send size={18} />}
+                {isWaiting ? 'Action Required: Approve or Reject Your Salary Payment' : 'Pending Payment: Please Confirm Receipt'}
               </div>
               <div className="sp-banner-details">
                 <div className="sp-banner-detail-item">
@@ -546,7 +669,7 @@ export default function Salary() {
               {pendingPayment.notes && (
                 <div style={{fontSize:'0.82rem',opacity:0.7}}>Note: {pendingPayment.notes}</div>
               )}
-              {isWaiting && (
+              {canRespond && (
                 <div className="sp-banner-actions">
                   <button
                     className="sp-banner-approve-btn"
@@ -565,7 +688,7 @@ export default function Salary() {
                   </button>
                 </div>
               )}
-              {showRejectBox && isWaiting && (
+              {showRejectBox && canRespond && (
                 <div className="sp-reject-reason-box">
                   <label>Reason for rejection (required)</label>
                   <textarea
@@ -656,7 +779,12 @@ export default function Salary() {
                 <tbody>
                   {filteredSalaryHistory.length === 0 ? (
                     <tr><td colSpan={7} style={{ textAlign: 'center', opacity: 0.5, padding: 20 }}>No records match your filters</td></tr>
-                  ) : filteredSalaryHistory.map(c => (
+                  ) : filteredSalaryHistory.map(c => {
+                    const latestPay = c.payments?.[0];
+                    const isPendingPay = latestPay && (latestPay.status === 'Processing' || latestPay.status === 'Waiting for Employee Approval');
+                    const displayStatus = isPendingPay ? 'Pending Approval' : c.status;
+                    const badgeStyle = isPendingPay ? { bg: '#f59e0b20', text: '#f59e0b' } : STATUS_COLORS[c.status];
+                    return (
                     <tr key={c.id}>
                       <td data-label="Period"><strong>{c.salaryPeriod?.periodName}</strong></td>
                       <td data-label="Base">ETB {c.baseSalary?.toLocaleString()}</td>
@@ -664,13 +792,25 @@ export default function Salary() {
                       <td data-label="Deductions" style={{ color: '#ef4444' }}>ETB {c.totalDeduction?.toLocaleString()}</td>
                       <td data-label="Net" style={{ fontWeight: 700, color: 'var(--primary)' }}>ETB {c.netSalary?.toLocaleString()}</td>
                       <td data-label="Status">
-                        <span className="sal-badge" style={{ background: STATUS_COLORS[c.status]?.bg, color: STATUS_COLORS[c.status]?.text }}>{c.status}</span>
+                        <span className="sal-badge" style={{ background: badgeStyle?.bg, color: badgeStyle?.text }}>{displayStatus}</span>
                       </td>
                       <td data-label="Slip">
-                        <button className="sal-btn sal-btn-xs sal-btn-outline" onClick={() => handleViewSlip(c.id)}><Eye size={12} /> View</button>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <button className="sal-btn sal-btn-xs sal-btn-outline" onClick={() => handleViewSlip(c.id)}><Eye size={12} /> View</button>
+                          {isPendingPay && (
+                            <button
+                              className="sal-btn sal-btn-xs sal-btn-success"
+                              onClick={() => handleApprovePayment(latestPay.id)}
+                              disabled={approvalProcessing}
+                            >
+                              <ThumbsUp size={11} /> Approve
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -717,21 +857,50 @@ export default function Salary() {
                     <th>Date</th>
                     <th>Method</th>
                     <th>Amount</th>
-                    <th>Notes</th>
+                    <th>Status</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredPayHistory.length === 0 ? (
-                    <tr><td colSpan={5} style={{ textAlign: 'center', opacity: 0.5, padding: 20 }}>No payments in this date range</td></tr>
-                  ) : filteredPayHistory.map(p => (
+                    <tr><td colSpan={6} style={{ textAlign: 'center', opacity: 0.5, padding: 20 }}>No payments in this date range</td></tr>
+                  ) : filteredPayHistory.map(p => {
+                    const isPending = p.status === 'Processing' || p.status === 'Waiting for Employee Approval';
+                    const pColor = p.status === 'Paid' ? { bg: '#22c55e20', text: '#22c55e' }
+                      : p.status === 'Rejected' ? { bg: '#ef444420', text: '#ef4444' }
+                      : { bg: '#f59e0b20', text: '#f59e0b' };
+                    return (
                     <tr key={p.id}>
                       <td data-label="Receipt" style={{ fontFamily: 'monospace', fontSize: '0.82rem' }}>{p.receiptNumber}</td>
                       <td data-label="Date">{p.paymentDate?.split('T')[0]}</td>
                       <td data-label="Method">{p.paymentMethod}</td>
                       <td data-label="Amount" style={{ color: '#22c55e', fontWeight: 600 }}>ETB {p.amount?.toLocaleString()}</td>
-                      <td data-label="Notes">{p.notes || '—'}</td>
+                      <td data-label="Status">
+                        <span className="sal-badge" style={{ background: pColor.bg, color: pColor.text }}>
+                          {isPending ? 'Pending Approval' : p.status}
+                        </span>
+                      </td>
+                      <td data-label="Actions">
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {p.salaryCalculationId && (
+                            <button className="sal-btn sal-btn-xs sal-btn-outline" onClick={() => handleViewSlip(p.salaryCalculationId)}>
+                              <Eye size={12} /> View
+                            </button>
+                          )}
+                          {isPending && (
+                            <button
+                              className="sal-btn sal-btn-xs sal-btn-success"
+                              onClick={() => handleApprovePayment(p.id)}
+                              disabled={approvalProcessing}
+                            >
+                              <ThumbsUp size={11} /> Approve
+                            </button>
+                          )}
+                        </div>
+                      </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -786,8 +955,78 @@ export default function Salary() {
   // 2. Admin / Cashier Dashboard and Tabs rendering
   const showStructuresTab = userRole === 'admin' || userRole === 'coder';
 
-  if ((loading && employees.length === 0) || (isSyncing && !isInitialLoadComplete)) {
-    return <SkeletonListPage rows={6} cols={6} />;
+  if (loading && Object.keys(dashData).length === 0) {
+    return (
+      <div className="salary-page" aria-label="Loading payroll system..." aria-busy="true">
+        {/* Header skeleton */}
+        <div className="salary-header">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="skeleton" style={{ width: 210, height: 30, borderRadius: 8 }} />
+            <div className="skeleton" style={{ width: 270, height: 14, borderRadius: 6 }} />
+          </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <div className="skeleton" style={{ width: 104, height: 40, borderRadius: 10 }} />
+            {showStructuresTab && (
+              <>
+                <div className="skeleton" style={{ width: 150, height: 40, borderRadius: 10 }} />
+                <div className="skeleton" style={{ width: 128, height: 40, borderRadius: 10 }} />
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Tabs skeleton */}
+        <div className="sal-tabs" style={{ paddingBottom: 10, gap: 16 }}>
+          <div className="skeleton" style={{ width: 92, height: 22, borderRadius: 6 }} />
+          <div className="skeleton" style={{ width: 88, height: 22, borderRadius: 6 }} />
+          {showStructuresTab && <div className="skeleton" style={{ width: 130, height: 22, borderRadius: 6 }} />}
+          <div className="skeleton" style={{ width: 135, height: 22, borderRadius: 6 }} />
+        </div>
+
+        {/* 8 stat cards skeleton */}
+        <div className="sal-cards">
+          {['#4361ee', '#22c55e', '#6366f1', '#f59e0b', '#06b6d4', '#8b5cf6', '#ec4899', '#ef4444'].map((color, i) => (
+            <div key={i} className="sal-card sal-skel-card" style={{ borderTop: `3px solid ${color}` }}>
+              <div className="skeleton" style={{ width: 44, height: 44, borderRadius: 12, flexShrink: 0 }} />
+              <div className="sal-card-body" style={{ gap: 8 }}>
+                <div className="skeleton" style={{ width: '68%', height: 20, borderRadius: 6 }} />
+                <div className="skeleton" style={{ width: '52%', height: 12, borderRadius: 4 }} />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Charts grid skeleton */}
+        <div className="sal-charts-grid">
+          <div className="sal-chart-card">
+            <div className="skeleton" style={{ width: 210, height: 18, borderRadius: 6, marginBottom: 14 }} />
+            <div className="sal-skel-bars">
+              {[42, 68, 55, 86, 62, 76].map((h, i) => (
+                <div key={i} className="sal-skel-bar-col">
+                  <div className="skeleton" style={{ width: '100%', maxWidth: 40, height: `${h}%`, borderRadius: '6px 6px 0 0' }} />
+                  <div className="skeleton" style={{ width: 30, height: 10, borderRadius: 4 }} />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="sal-chart-card">
+            <div className="skeleton" style={{ width: 230, height: 18, borderRadius: 6, marginBottom: 20 }} />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+              {[88, 64, 52, 38].map((w, i) => (
+                <div key={i}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <div className="skeleton" style={{ width: 110, height: 12, borderRadius: 4 }} />
+                    <div className="skeleton" style={{ width: 70, height: 12, borderRadius: 4 }} />
+                  </div>
+                  <div className="skeleton" style={{ width: `${w}%`, height: 8, borderRadius: 4 }} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -845,7 +1084,7 @@ export default function Salary() {
             ))}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginTop: 24 }}>
+          <div className="sal-charts-grid">
             {/* Trend */}
             <div className="sal-chart-card">
               <h3 className="sal-section-title">6-Month Payroll Cost Trends</h3>
@@ -937,22 +1176,22 @@ export default function Salary() {
                   <tr><td colSpan={11} style={{ textAlign: 'center', padding: 40, opacity: 0.4 }}>No calculations found. Click "Run Calculations" to compile.</td></tr>
                 ) : filteredCalcs.map(c => (
                   <tr key={c.id}>
-                    <td>
+                    <td data-label="Employee">
                       <div style={{ fontWeight: 600 }}>{c.employee?.fullName}</div>
                       <div style={{ fontSize: '0.75rem', opacity: 0.6 }}>{c.employee?.employeeNumber} · {c.employee?.department}</div>
                     </td>
-                    <td>ETB {c.baseSalary?.toLocaleString()}</td>
-                    <td style={{ color: '#22c55e', fontWeight: 600 }}>ETB {c.grossSalary?.toLocaleString()}</td>
-                    <td style={{ color: '#ef4444' }}>ETB {c.totalDeduction?.toLocaleString()}</td>
-                    <td style={{ fontWeight: 700, color: '#4361ee' }}>ETB {c.netSalary?.toLocaleString()}</td>
-                    <td>{c.presentDays}/{c.workingDays}</td>
-                    <td style={{ color: c.absentDays > 0 ? '#ef4444' : 'inherit' }}>{c.absentDays}d</td>
-                    <td style={{ color: c.lateDeduction > 0 ? '#f59e0b' : 'inherit' }}>{Math.round(c.lateDeduction / (structures.find(s => s.employeeId === c.employeeId)?.latePenaltyPerOccurrence || 1))} occ</td>
-                    <td style={{ color: c.leaveDays > 0 ? '#6366f1' : 'inherit' }}>{c.leaveDays}d</td>
-                    <td>
+                    <td data-label="Base">ETB {c.baseSalary?.toLocaleString()}</td>
+                    <td data-label="Gross" style={{ color: '#22c55e', fontWeight: 600 }}>ETB {c.grossSalary?.toLocaleString()}</td>
+                    <td data-label="Deductions" style={{ color: '#ef4444' }}>ETB {c.totalDeduction?.toLocaleString()}</td>
+                    <td data-label="Net Salary" style={{ fontWeight: 700, color: '#4361ee' }}>ETB {c.netSalary?.toLocaleString()}</td>
+                    <td data-label="Present">{c.presentDays}/{c.workingDays}</td>
+                    <td data-label="Absent" style={{ color: c.absentDays > 0 ? '#ef4444' : 'inherit' }}>{c.absentDays}d</td>
+                    <td data-label="Late" style={{ color: c.lateDeduction > 0 ? '#f59e0b' : 'inherit' }}>{Math.round(c.lateDeduction / (structures.find(s => s.employeeId === c.employeeId)?.latePenaltyPerOccurrence || 1))} occ</td>
+                    <td data-label="Excused" style={{ color: c.leaveDays > 0 ? '#6366f1' : 'inherit' }}>{c.leaveDays}d</td>
+                    <td data-label="Status">
                       <span className="sal-badge" style={{ background: STATUS_COLORS[c.status]?.bg, color: STATUS_COLORS[c.status]?.text }}>{c.status}</span>
                     </td>
-                    <td>
+                    <td data-label="Actions">
                       <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                         <button className="sal-btn sal-btn-xs sal-btn-outline" onClick={() => handleViewSlip(c.id)}><Eye size={12} /></button>
                         {c.status === 'Pending' && (userRole === 'admin' || userRole === 'coder') && (
@@ -987,13 +1226,13 @@ export default function Salary() {
                   <tr><td colSpan={7} style={{ textAlign: 'center', padding: 40, opacity: 0.4 }}>No payments registered yet</td></tr>
                 ) : payments.map(p => (
                   <tr key={p.id}>
-                    <td><div style={{ fontWeight: 600 }}>{p.employee?.fullName}</div><div style={{ fontSize: '0.75rem', opacity: 0.6 }}>{p.employee?.employeeNumber}</div></td>
-                    <td>{p.salaryCalculation?.salaryPeriod?.periodName || '—'}</td>
-                    <td>{p.paymentMethod}</td>
-                    <td style={{ fontWeight: 700, color: '#22c55e' }}>ETB {p.amount?.toLocaleString()}</td>
-                    <td style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{p.receiptNumber}</td>
-                    <td>{p.paymentDate?.split('T')[0]}</td>
-                    <td style={{ opacity: 0.6, fontSize: '0.82rem' }}>{p.notes || '—'}</td>
+                    <td data-label="Employee"><div style={{ fontWeight: 600 }}>{p.employee?.fullName}</div><div style={{ fontSize: '0.75rem', opacity: 0.6 }}>{p.employee?.employeeNumber}</div></td>
+                    <td data-label="Period">{p.salaryCalculation?.salaryPeriod?.periodName || '—'}</td>
+                    <td data-label="Method">{p.paymentMethod}</td>
+                    <td data-label="Amount" style={{ fontWeight: 700, color: '#22c55e' }}>ETB {p.amount?.toLocaleString()}</td>
+                    <td data-label="Receipt" style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{p.receiptNumber}</td>
+                    <td data-label="Date">{p.paymentDate?.split('T')[0]}</td>
+                    <td data-label="Notes" style={{ opacity: 0.6, fontSize: '0.82rem' }}>{p.notes || '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1025,15 +1264,15 @@ export default function Salary() {
                   <tr><td colSpan={6} style={{ textAlign: 'center', padding: 40, opacity: 0.4 }}>No salary structures configured</td></tr>
                 ) : structures.map(s => (
                   <tr key={s.id}>
-                    <td>
+                    <td data-label="Employee">
                       <div style={{ fontWeight: 600 }}>{s.employee?.fullName}</div>
                       <div style={{ fontSize: '0.75rem', opacity: 0.6 }}>{s.employee?.employeeNumber}</div>
                     </td>
-                    <td style={{ fontWeight: 600, color: '#4361ee' }}>ETB {(s.baseSalary || 0).toLocaleString()}</td>
-                    <td style={{ color: '#ef4444' }}>ETB {(s.absencePenaltyPerDay || 0).toLocaleString()}<span style={{ opacity: 0.5, fontSize: '0.75rem' }}>/day</span></td>
-                    <td style={{ color: '#f59e0b' }}>ETB {(s.latePenaltyPerOccurrence || 0).toLocaleString()}<span style={{ opacity: 0.5, fontSize: '0.75rem' }}>/occurrence</span></td>
-                    <td>{s.active ? <span style={{ color: '#22c55e', fontWeight: 700 }}>✓ Active</span> : <span style={{ opacity: 0.4 }}>Inactive</span>}</td>
-                    <td>
+                    <td data-label="Base Salary" style={{ fontWeight: 600, color: '#4361ee' }}>ETB {(s.baseSalary || 0).toLocaleString()}</td>
+                    <td data-label="Absent Deduction" style={{ color: '#ef4444' }}>ETB {(s.absencePenaltyPerDay || 0).toLocaleString()}<span style={{ opacity: 0.5, fontSize: '0.75rem' }}>/day</span></td>
+                    <td data-label="Late Deduction" style={{ color: '#f59e0b' }}>ETB {(s.latePenaltyPerOccurrence || 0).toLocaleString()}<span style={{ opacity: 0.5, fontSize: '0.75rem' }}>/occurrence</span></td>
+                    <td data-label="Active">{s.active ? <span style={{ color: '#22c55e', fontWeight: 700 }}>✓ Active</span> : <span style={{ opacity: 0.4 }}>Inactive</span>}</td>
+                    <td data-label="Actions">
                       <div style={{ display: 'flex', gap: 8 }}>
                         <button
                           className="sal-btn sal-btn-xs sal-btn-outline"
@@ -1136,8 +1375,33 @@ export default function Salary() {
           <div className="sal-pay-workspace">
             <div className="sal-pay-workspace-left">
               {paymentLoading ? (
-                <div className="sal-pay-loading">
-                  {[1, 2, 3, 4, 5, 6].map(i => <div key={i} className="sal-pay-skeleton" />)}
+                <div className="sal-pay-loading" aria-label="Loading employee payments..." aria-busy="true">
+                  {[1, 2, 3, 4].map(i => (
+                    <div key={i} className="sal-skel-pay-card">
+                      <div className="sal-skel-pay-main">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: 1, minWidth: 180 }}>
+                          <div className="skeleton" style={{ width: 52, height: 52, borderRadius: 14, flexShrink: 0 }} />
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 7, flex: 1 }}>
+                            <div className="skeleton" style={{ width: '55%', height: 15, borderRadius: 5 }} />
+                            <div className="skeleton" style={{ width: '35%', height: 11, borderRadius: 4 }} />
+                            <div className="skeleton" style={{ width: '42%', height: 11, borderRadius: 4 }} />
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 110 }}>
+                          <div className="skeleton" style={{ width: 64, height: 10, borderRadius: 4 }} />
+                          <div className="skeleton" style={{ width: 100, height: 18, borderRadius: 5 }} />
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
+                          <div className="skeleton" style={{ width: 76, height: 22, borderRadius: 20 }} />
+                          <div className="skeleton" style={{ width: 128, height: 32, borderRadius: 8 }} />
+                        </div>
+                      </div>
+                      <div className="sal-skel-pay-bottom">
+                        <div className="skeleton" style={{ width: 90, height: 12, borderRadius: 4 }} />
+                        <div className="skeleton" style={{ width: 80, height: 12, borderRadius: 4 }} />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : filteredPaymentEmployees.length === 0 ? (
                 <div className="sal-pay-empty" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '80px 20px', color: 'var(--text-secondary)', gap: '10px', textAlign: 'center' }}>
@@ -1411,10 +1675,28 @@ export default function Salary() {
     </div>
   );
 
+  const handleAdminApprovePayment = async (paymentId) => {
+    setDialogProcessing(true);
+    try {
+      await api.approveSalaryPayment(paymentId);
+      showToast('✅ Payment approved and marked as Paid!', 'success');
+      setShowPaymentDialog(null);
+      await Promise.all([loadPaymentEmployees(), load()]);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setDialogProcessing(false);
+    }
+  };
+
   function renderPaymentPanel() {
     if (!showPaymentDialog) return null;
     const dlgE = showPaymentDialog;
     const calc = dlgE.latestCalculation;
+    const lastPay = calc?.latestPayment;
+    const cardStatus = dlgE.cardStatus || 'idle';
+    const isPendingView = (cardStatus === 'processing' || cardStatus === 'waiting_approval') && lastPay;
+    const isPaidView = cardStatus === 'paid' && lastPay;
     const panelHasBank = dlgE.bankName || dlgE.bankAccount;
     const panelHasMobile = dlgE.mobileBank || dlgE.mobileAccount;
     const panelHasAny = panelHasBank || panelHasMobile;
@@ -1440,105 +1722,185 @@ export default function Salary() {
           <div className="sp-panel-body">
             {/* Net Salary Display */}
             <div className="sp-salary-display">
-              <div className="sp-salary-display-label">Net Salary to Disburse</div>
+              <div className="sp-salary-display-label">
+                {isPaidView ? 'Salary Paid' : isPendingView ? 'Pending Payment Amount' : 'Net Salary to Disburse'}
+              </div>
               <div className="sp-salary-display-amount">
-                ETB {calc?.netSalary?.toLocaleString() ?? dlgE.baseSalary?.toLocaleString()}
+                ETB {(isPaidView || isPendingView ? lastPay.amount : calc?.netSalary ?? dlgE.baseSalary)?.toLocaleString()}
               </div>
               {calc?.periodName && (
                 <div className="sp-salary-display-period">Period: {calc.periodName}</div>
               )}
             </div>
 
-            {/* Employee Payment Accounts */}
-            <div className="sp-section-header"><Building2 size={13} /> Payment Accounts</div>
-            {!panelHasAny ? (
-              <div className="sp-no-account">
-                <AlertCircle size={18} />
-                No payment account configured for this employee.
-              </div>
+            {(isPendingView || isPaidView) ? (
+              <>
+                <div className="sp-section-header"><Receipt size={13} /> Payment Record</div>
+                <div className="sp-account-box" style={{ borderLeft: `3px solid ${isPaidView ? '#22c55e' : '#f59e0b'}` }}>
+                  <div className="sp-account-row"><span>Status</span><strong>{lastPay.status}</strong></div>
+                  <div className="sp-account-row"><span>Receipt #</span><strong style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{lastPay.receiptNumber}</strong></div>
+                  <div className="sp-account-row"><span>Method</span><strong>{lastPay.paymentMethod}</strong></div>
+                  <div className="sp-account-row"><span>Date</span><strong>{lastPay.paymentDate?.split('T')[0] || '—'}</strong></div>
+                  {lastPay.notes && (
+                    <div className="sp-account-row"><span>Notes</span><strong>{lastPay.notes}</strong></div>
+                  )}
+                </div>
+
+                {/* Employee Payment Accounts */}
+                <div className="sp-section-header"><Building2 size={13} /> Payment Accounts</div>
+                {!panelHasAny ? (
+                  <div className="sp-no-account">
+                    <AlertCircle size={18} />
+                    No payment account configured for this employee.
+                  </div>
+                ) : (
+                  <div className="sp-accounts-grid">
+                    {panelHasBank && (
+                      <div className="sp-account-box bank">
+                        <div className="sp-account-box-title"><Building2 size={13} /> Bank Transfer</div>
+                        <div className="sp-account-row"><span>Bank</span><strong>{dlgE.bankName}</strong></div>
+                        <div className="sp-account-row"><span>Account</span><strong style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{dlgE.bankAccount}</strong></div>
+                        <div className="sp-account-row"><span>Holder</span><strong>{dlgE.fullName}</strong></div>
+                      </div>
+                    )}
+                    {panelHasMobile && (
+                      <div className="sp-account-box mobile">
+                        <div className="sp-account-box-title"><Smartphone size={13} /> Mobile Money</div>
+                        <div className="sp-account-row"><span>Provider</span><strong>{dlgE.mobileBank}</strong></div>
+                        <div className="sp-account-row"><span>Phone</span><strong style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{dlgE.mobileAccount}</strong></div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
             ) : (
-              <div className="sp-accounts-grid">
-                {panelHasBank && (
-                  <div className="sp-account-box bank">
-                    <div className="sp-account-box-title"><Building2 size={13} /> Bank Transfer</div>
-                    <div className="sp-account-row"><span>Bank</span><strong>{dlgE.bankName}</strong></div>
-                    <div className="sp-account-row"><span>Account</span><strong style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{dlgE.bankAccount}</strong></div>
-                    <div className="sp-account-row"><span>Holder</span><strong>{dlgE.fullName}</strong></div>
+              <>
+                {/* Employee Payment Accounts */}
+                <div className="sp-section-header"><Building2 size={13} /> Payment Accounts</div>
+                {!panelHasAny ? (
+                  <div className="sp-no-account">
+                    <AlertCircle size={18} />
+                    No payment account configured for this employee.
+                  </div>
+                ) : (
+                  <div className="sp-accounts-grid">
+                    {panelHasBank && (
+                      <div className="sp-account-box bank">
+                        <div className="sp-account-box-title"><Building2 size={13} /> Bank Transfer</div>
+                        <div className="sp-account-row"><span>Bank</span><strong>{dlgE.bankName}</strong></div>
+                        <div className="sp-account-row"><span>Account</span><strong style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{dlgE.bankAccount}</strong></div>
+                        <div className="sp-account-row"><span>Holder</span><strong>{dlgE.fullName}</strong></div>
+                      </div>
+                    )}
+                    {panelHasMobile && (
+                      <div className="sp-account-box mobile">
+                        <div className="sp-account-box-title"><Smartphone size={13} /> Mobile Money</div>
+                        <div className="sp-account-row"><span>Provider</span><strong>{dlgE.mobileBank}</strong></div>
+                        <div className="sp-account-row"><span>Phone</span><strong style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{dlgE.mobileAccount}</strong></div>
+                      </div>
+                    )}
                   </div>
                 )}
-                {panelHasMobile && (
-                  <div className="sp-account-box mobile">
-                    <div className="sp-account-box-title"><Smartphone size={13} /> Mobile Money</div>
-                    <div className="sp-account-row"><span>Provider</span><strong>{dlgE.mobileBank}</strong></div>
-                    <div className="sp-account-row"><span>Phone</span><strong style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{dlgE.mobileAccount}</strong></div>
-                  </div>
-                )}
-              </div>
+
+                {/* Payment Method */}
+                <div className="sp-section-header"><CreditCard size={13} /> Payment Method</div>
+                <div className="sp-method-tabs">
+                  {[
+                    { key: 'Cash', icon: '💵', label: 'Cash' },
+                    { key: 'Bank Transfer', icon: '🏦', label: 'Bank Transfer', disabled: !panelHasBank },
+                    { key: 'Mobile Banking', icon: '📱', label: 'Mobile', disabled: !panelHasMobile },
+                  ].map(m => (
+                    <button
+                      key={m.key}
+                      className={`sp-method-tab ${payDialogMethod === m.key ? 'active' : ''}`}
+                      onClick={() => !m.disabled && setPayDialogMethod(m.key)}
+                      disabled={m.disabled}
+                    >
+                      <span className="sp-method-icon">{m.icon}</span>
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Payment Details */}
+                <div className="sp-section-header"><FileText size={13} /> Payment Details</div>
+                <div className="sp-field">
+                  <label>Payment Date</label>
+                  <input
+                    type="date"
+                    value={payDialogDate}
+                    onChange={e => setPayDialogDate(e.target.value)}
+                  />
+                </div>
+                <div className="sp-field">
+                  <label>Transaction Reference Number</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. TXN-2026-0071 (optional)"
+                    value={payDialogReference}
+                    onChange={e => setPayDialogReference(e.target.value)}
+                  />
+                </div>
+                <div className="sp-field">
+                  <label>Payment Note (optional)</label>
+                  <textarea
+                    placeholder="Add any notes or remarks..."
+                    value={payDialogNotes}
+                    onChange={e => setPayDialogNotes(e.target.value)}
+                    rows={3}
+                  />
+                </div>
+              </>
             )}
-
-            {/* Payment Method */}
-            <div className="sp-section-header"><CreditCard size={13} /> Payment Method</div>
-            <div className="sp-method-tabs">
-              {[
-                { key: 'Cash', icon: '💵', label: 'Cash' },
-                { key: 'Bank Transfer', icon: '🏦', label: 'Bank Transfer', disabled: !panelHasBank },
-                { key: 'Mobile Banking', icon: '📱', label: 'Mobile', disabled: !panelHasMobile },
-              ].map(m => (
-                <button
-                  key={m.key}
-                  className={`sp-method-tab ${payDialogMethod === m.key ? 'active' : ''}`}
-                  onClick={() => !m.disabled && setPayDialogMethod(m.key)}
-                  disabled={m.disabled}
-                >
-                  <span className="sp-method-icon">{m.icon}</span>
-                  {m.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Payment Details */}
-            <div className="sp-section-header"><FileText size={13} /> Payment Details</div>
-            <div className="sp-field">
-              <label>Payment Date</label>
-              <input
-                type="date"
-                value={payDialogDate}
-                onChange={e => setPayDialogDate(e.target.value)}
-              />
-            </div>
-            <div className="sp-field">
-              <label>Transaction Reference Number</label>
-              <input
-                type="text"
-                placeholder="e.g. TXN-2026-0071 (optional)"
-                value={payDialogReference}
-                onChange={e => setPayDialogReference(e.target.value)}
-              />
-            </div>
-            <div className="sp-field">
-              <label>Payment Note (optional)</label>
-              <textarea
-                placeholder="Add any notes or remarks..."
-                value={payDialogNotes}
-                onChange={e => setPayDialogNotes(e.target.value)}
-                rows={3}
-              />
-            </div>
           </div>
 
           {/* Footer */}
           <div className="sp-panel-footer">
-            <button className="sp-btn-cancel" onClick={() => setShowPaymentDialog(null)}>Cancel</button>
-            <button
-              className="sp-btn-confirm"
-              onClick={handleDialogPay}
-              disabled={dialogProcessing}
-            >
-              {dialogProcessing
-                ? <><RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} /> Processing...</>
-                : <><Send size={14} /> Confirm Payment · ETB {(calc?.netSalary ?? dlgE.baseSalary)?.toLocaleString()}</>
-              }
-            </button>
+            <button className="sp-btn-cancel" onClick={() => setShowPaymentDialog(null)}>Close</button>
+            {isPendingView && (
+              <>
+                {calc?.id && (
+                  <button
+                    className="sp-btn-cancel"
+                    style={{ borderColor: 'var(--primary)', color: 'var(--primary)' }}
+                    onClick={() => handleViewSlip(calc.id)}
+                  >
+                    <Eye size={14} /> View Slip
+                  </button>
+                )}
+                <button
+                  className="sp-btn-confirm"
+                  style={{ background: 'linear-gradient(135deg, #22c55e, #16a34a)' }}
+                  onClick={() => handleAdminApprovePayment(lastPay.id)}
+                  disabled={dialogProcessing}
+                >
+                  {dialogProcessing
+                    ? <><RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} /> Approving...</>
+                    : <><ThumbsUp size={14} /> Approve Payment</>
+                  }
+                </button>
+              </>
+            )}
+            {isPaidView && calc?.id && (
+              <button
+                className="sp-btn-confirm"
+                onClick={() => handleViewSlip(calc.id)}
+              >
+                <FileText size={14} /> View Receipt
+              </button>
+            )}
+            {!isPendingView && !isPaidView && (
+              <button
+                className="sp-btn-confirm"
+                onClick={handleDialogPay}
+                disabled={dialogProcessing}
+              >
+                {dialogProcessing
+                  ? <><RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} /> Processing...</>
+                  : <><Send size={14} /> Confirm Payment · ETB {(calc?.netSalary ?? dlgE.baseSalary)?.toLocaleString()}</>
+                }
+              </button>
+            )}
           </div>
         </div>
       </>

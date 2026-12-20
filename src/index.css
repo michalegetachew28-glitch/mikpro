@@ -382,6 +382,13 @@ html {
   overflow: hidden;
 }
 
+.nav-item .nav-label {
+  background: linear-gradient(90deg, #4361ee 0%, #38bdf8 52%, #4cc9f0 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
 .nav-item::before {
   content: '';
   position: absolute;
@@ -412,7 +419,13 @@ html {
 }
 
 .nav-item .nav-icon {
-  transition: transform 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+
+.nav-item .nav-icon svg {
+  stroke: url(#sidebar-icon-gradient);
 }
 
 .nav-item:hover .nav-icon {
@@ -423,6 +436,32 @@ html {
   padding: 24px;
   border-top: 1px solid var(--border);
   margin-top: auto;
+}
+
+.sidebar-mobile-settings .nav-item {
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  margin-right: 0;
+  gap: 8px;
+}
+
+.sidebar-mobile-settings .nav-item:hover {
+  background: rgba(67, 97, 238, 0.08);
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.dark-theme .sidebar-mobile-settings .nav-item {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+}
+
+.dark-theme .sidebar-mobile-settings .nav-item:hover {
+  background: rgba(67, 97, 238, 0.16);
+  border-color: rgba(67, 97, 238, 0.4);
+  color: #ffffff;
 }
 
 .user-info {
@@ -1507,6 +1546,7 @@ canvas {
 }
 
 @media (max-width: 768px) {
+
   .form-row,
   .form-grid,
   .form-columns,
@@ -1520,9 +1560,9 @@ canvas {
     gap: 10px !important;
   }
 
-  .form-row > *,
-  .form-grid > *,
-  .form-columns > * {
+  .form-row>*,
+  .form-grid>*,
+  .form-columns>* {
     width: 100% !important;
     min-width: 0 !important;
   }
