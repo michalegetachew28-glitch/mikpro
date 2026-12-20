@@ -78,9 +78,10 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // ── Skip non-GET and chrome-extension requests ─────────────────────
+  // ── Skip non-GET, chrome-extension, and SEO metadata files ─────────
   if (request.method !== 'GET') return;
   if (url.protocol === 'chrome-extension:') return;
+  if (url.pathname === '/sitemap.xml' || url.pathname === '/robots.txt') return;
 
   // ── Navigation requests (page loads) → cache-first → fallback HTML ─
   if (request.mode === 'navigate') {

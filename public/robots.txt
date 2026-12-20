@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://mech.pro.et/sitemap.xml

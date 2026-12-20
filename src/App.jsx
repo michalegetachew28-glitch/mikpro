@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect, useState } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import NetworkStatusBar from './components/NetworkStatusBar';
 
@@ -61,6 +61,15 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
 
 function App() {
   const { currentUser, globalLoading, initializing, needsGarageSelection } = useAuth();
+  const { pathname } = useLocation();
+
+  // Keep the public landing page indexable while preventing login/private routes from being indexed
+  useEffect(() => {
+    const robotsMeta = document.querySelector('meta[name="robots"]');
+    if (robotsMeta) {
+      robotsMeta.setAttribute('content', pathname === '/' ? 'index, follow' : 'noindex, nofollow');
+    }
+  }, [pathname]);
 
   // ── Safety net: if initializing is still true after 10s, force it false.
   // This protects against any edge-case where the AuthContext cleanup doesn't fire.
