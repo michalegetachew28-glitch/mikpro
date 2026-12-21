@@ -19,9 +19,12 @@ const PWAHandler = () => {
     // Handle install prompt
     const handleBeforeInstallPrompt = (e) => {
       e.preventDefault();
+      try { localStorage.removeItem('mechpro_pwa_installed'); } catch {}
       setInstallPrompt(e);
-      // Check if user has already seen this session
-      if (!sessionStorage.getItem('pwa-prompt-seen')) {
+      // Check if user has already seen this session or already installed
+      let markedInstalled = false;
+      try { markedInstalled = localStorage.getItem('mechpro_pwa_installed') === '1'; } catch {}
+      if (!markedInstalled && !sessionStorage.getItem('pwa-prompt-seen')) {
         setShowInstallBanner(true);
       }
     };
@@ -37,7 +40,9 @@ const PWAHandler = () => {
     if (!installPrompt) return;
     installPrompt.prompt();
     const { outcome } = await installPrompt.userChoice;
-    console.log(`User response to the install prompt: ${outcome}`);
+    if (outcome === 'accepted') {
+      try { localStorage.setItem('mechpro_pwa_installed', '1'); } catch {}
+    }
     setInstallPrompt(null);
     setShowInstallBanner(false);
     sessionStorage.setItem('pwa-prompt-seen', 'true');

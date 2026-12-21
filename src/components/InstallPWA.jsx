@@ -11,11 +11,12 @@ const InstallPWA = ({ className = "" }) => {
   const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
-    // 1. Detect if already installed (standalone mode)
+    // 1. Detect if already installed (standalone mode or persisted install state)
+    let markedInstalled = false;
+    try { markedInstalled = localStorage.getItem('mechpro_pwa_installed') === '1'; } catch {}
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
-    if (isStandalone) {
+    if (isStandalone || markedInstalled) {
       setIsVisible(false);
-      return;
     }
 
     // 2. Detect Safari/iOS
@@ -33,6 +34,7 @@ const InstallPWA = ({ className = "" }) => {
     // 3. Listen for Chrome's install prompt
     const handleBeforeInstallPrompt = (e) => {
       e.preventDefault();
+      try { localStorage.removeItem('mechpro_pwa_installed'); } catch {}
       setDeferredPrompt(e);
       setIsVisible(true);
     };
@@ -46,6 +48,7 @@ const InstallPWA = ({ className = "" }) => {
       deferredPrompt.prompt();
       const { outcome } = await deferredPrompt.userChoice;
       if (outcome === 'accepted') {
+        try { localStorage.setItem('mechpro_pwa_installed', '1'); } catch {}
         setDeferredPrompt(null);
         setIsVisible(false);
       }

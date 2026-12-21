@@ -357,10 +357,12 @@ export const AppProvider = ({ children }) => {
     }
     const handleBeforeInstallPrompt = (e) => {
       e.preventDefault();
+      try { localStorage.removeItem('mechpro_pwa_installed'); } catch {}
       window.__deferredInstallPrompt = e;
       setDeferredPrompt(e);
     };
     const handleAppInstalled = () => {
+      try { localStorage.setItem('mechpro_pwa_installed', '1'); } catch {}
       window.__deferredInstallPrompt = null;
       setDeferredPrompt(null);
     };

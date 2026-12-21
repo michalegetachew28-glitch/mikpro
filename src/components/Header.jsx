@@ -236,6 +236,8 @@ const Header = () => {
               deferredPrompt.prompt();
               const { outcome } = await deferredPrompt.userChoice;
               if (outcome === 'accepted') {
+                try { localStorage.setItem('mechpro_pwa_installed', '1'); } catch {}
+                window.__deferredInstallPrompt = null;
                 setDeferredPrompt(null);
               }
             }}

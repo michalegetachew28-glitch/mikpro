@@ -16,24 +16,52 @@ const LandingPage = () => {
   const { language, setLanguage, deferredPrompt, setDeferredPrompt } = useAppContext();
   const [isScrolled, setIsScrolled] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
-  const [isAppInstalled, setIsAppInstalled] = useState(() => (
-    typeof window !== 'undefined' && (
+  const [isAppInstalled, setIsAppInstalled] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const isStandalone =
       window.matchMedia?.('(display-mode: standalone)').matches ||
-      window.navigator?.standalone === true
-    )
-  ));
+      window.navigator?.standalone === true;
+    let markedInstalled = false;
+    try {
+      markedInstalled = localStorage.getItem('mechpro_pwa_installed') === '1';
+    } catch {}
+    return isStandalone || markedInstalled;
+  });
   const pendingInstallRef = useRef(false);
   const containerRef = useRef(null);
 
   useEffect(() => {
+    let cancelled = false;
+    if (typeof navigator !== 'undefined' && typeof navigator.getInstalledRelatedApps === 'function') {
+      navigator.getInstalledRelatedApps()
+        .then((apps) => {
+          if (!cancelled && Array.isArray(apps) && apps.length > 0) {
+            try { localStorage.setItem('mechpro_pwa_installed', '1'); } catch {}
+            setIsAppInstalled(true);
+            setDeferredPrompt(null);
+            window.__deferredInstallPrompt = null;
+          }
+        })
+        .catch(() => {});
+    }
+    const onBeforeInstall = () => {
+      try { localStorage.removeItem('mechpro_pwa_installed'); } catch {}
+      setIsAppInstalled(false);
+    };
     const onInstalled = () => {
+      try { localStorage.setItem('mechpro_pwa_installed', '1'); } catch {}
       setIsAppInstalled(true);
       setDeferredPrompt(null);
       window.__deferredInstallPrompt = null;
       pendingInstallRef.current = false;
     };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onInstalled);
-    return () => window.removeEventListener('appinstalled', onInstalled);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
   }, [setDeferredPrompt]);
 
   useEffect(() => {
@@ -43,6 +71,7 @@ const LandingPage = () => {
       promptEvent.prompt();
       promptEvent.userChoice.then(({ outcome }) => {
         if (outcome === 'accepted') {
+          try { localStorage.setItem('mechpro_pwa_installed', '1'); } catch {}
           setDeferredPrompt(null);
           window.__deferredInstallPrompt = null;
           setIsAppInstalled(true);
@@ -59,6 +88,7 @@ const LandingPage = () => {
         await promptEvent.prompt();
         const { outcome } = await promptEvent.userChoice;
         if (outcome === 'accepted') {
+          try { localStorage.setItem('mechpro_pwa_installed', '1'); } catch {}
           setDeferredPrompt(null);
           window.__deferredInstallPrompt = null;
           setIsAppInstalled(true);
@@ -167,7 +197,7 @@ const LandingPage = () => {
             <Globe size={18} />
             <span>{language === 'am' ? 'English' : 'አማርኛ'}</span>
           </button>
-          {!isAppInstalled && (
+          {!isAppInstalled && Boolean(deferredPrompt || (typeof window !== 'undefined' && window.__deferredInstallPrompt)) && (
             <button
               type="button"
               className="btn-install-pwa"
