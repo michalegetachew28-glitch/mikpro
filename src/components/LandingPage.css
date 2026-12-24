@@ -108,7 +108,8 @@
   gap: 0.75rem;
 }
 
-.landing-header .logo-container h2 {
+.landing-header .logo-container h2,
+.landing-header .logo-container .brand-wordmark {
   margin: 0;
   font-size: 1.35rem;
   font-weight: 800;
@@ -1224,7 +1225,8 @@
   gap: 0.65rem;
 }
 
-.footer-logo h3 {
+.footer-logo h3,
+.footer-logo .footer-brand-name {
   margin: 0;
   font-size: 1.25rem;
   font-weight: 800;
@@ -1237,6 +1239,202 @@
 .landing-footer p {
   color: var(--text-secondary);
   font-size: 0.92rem;
+}
+
+/* Brand SEO additions: Hero eyebrow, About link, Footer links, About Page */
+.hero-brand-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.9rem;
+  margin: 0 0 1rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #8fb0ff;
+  background: rgba(67, 97, 238, 0.14);
+  border: 1px solid rgba(76, 201, 240, 0.25);
+}
+
+.about-learn-more-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 1.25rem;
+  font-weight: 600;
+  color: #4cc9f0;
+  text-decoration: none;
+  transition: gap 0.2s ease, color 0.2s ease;
+}
+
+.about-learn-more-link:hover {
+  gap: 0.7rem;
+  color: #8fb0ff;
+}
+
+.nav-link-active {
+  color: #4cc9f0 !important;
+}
+
+.footer-content {
+  flex-wrap: wrap;
+  gap: 1.25rem;
+}
+
+.footer-brand-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.footer-brand-meta {
+  margin: 0;
+  font-size: 0.85rem !important;
+  color: var(--text-secondary);
+}
+
+.footer-brand-meta a {
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+.footer-brand-meta a:hover {
+  color: #4cc9f0;
+}
+
+.footer-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  align-items: center;
+}
+
+.footer-nav a {
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 0.9rem;
+  font-weight: 500;
+  transition: color 0.2s ease;
+}
+
+.footer-nav a:hover {
+  color: #ffffff;
+}
+
+.footer-copyright {
+  margin: 0;
+}
+
+/* Dedicated About MechPro Page */
+.about-page-main {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 8.5rem 2rem 3rem;
+}
+
+.about-page-hero {
+  text-align: center;
+  max-width: 840px;
+  margin: 0 auto 4rem;
+}
+
+.about-page-h1 {
+  font-size: clamp(2rem, 4vw, 3.1rem);
+  font-weight: 800;
+  line-height: 1.15;
+  margin: 0 0 1.25rem;
+  color: #ffffff;
+}
+
+.about-page-lead {
+  font-size: 1.125rem;
+  line-height: 1.7;
+  color: var(--text-secondary);
+  margin: 0 0 2rem;
+}
+
+.about-page-section {
+  margin-bottom: 4rem;
+}
+
+.about-page-grid-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 1.75rem;
+}
+
+.about-page-grid-two .about-text {
+  padding: 2rem;
+}
+
+.about-page-grid-two h2 {
+  margin: 0 0 1rem;
+  font-size: 1.4rem;
+  color: #ffffff;
+}
+
+.about-official-card {
+  padding: 2.25rem;
+  border-radius: 20px;
+}
+
+.about-official-card h2 {
+  margin: 0 0 1.5rem;
+  font-size: 1.5rem;
+  color: #ffffff;
+}
+
+.about-official-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 1.25rem;
+  margin-bottom: 1.5rem;
+}
+
+.about-official-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1rem 1.15rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.about-official-label {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.about-official-value {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #ffffff;
+  text-decoration: none;
+  word-break: break-word;
+}
+
+a.about-official-value:hover {
+  color: #4cc9f0;
+}
+
+.about-official-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.75rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+}
+
+.about-official-badges span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
 }
 
 /* Keyframes */

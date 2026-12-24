@@ -1,7 +1,7 @@
 {
-  "name": "MechPro Management",
+  "name": "MechPro — Garage Management Software",
   "short_name": "MechPro",
-  "description": "Modern & Powerful Platform for Garage Management",
+  "description": "MechPro is an Ethiopian garage management software platform for auto repair shops.",
   "id": "/",
   "start_url": "/",
   "display": "standalone",

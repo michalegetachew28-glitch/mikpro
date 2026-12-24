@@ -7,6 +7,7 @@ import NetworkStatusBar from './components/NetworkStatusBar';
 import Login from './components/Login';
 import Layout from './components/Layout';
 import LandingPage from './components/LandingPage';
+import AboutPage from './components/AboutPage';
 
 // Page components - Regular imports for maximum stability during debugging
 import Dashboard from './components/Dashboard';
@@ -63,20 +64,53 @@ function App() {
   const { currentUser, globalLoading, initializing, needsGarageSelection } = useAuth();
   const { pathname } = useLocation();
 
-  // Keep the public landing page indexable while preventing login/private routes from being indexed
+  // Keep public pages (/ and /about) indexable while preventing login/private routes from being indexed
   useEffect(() => {
     const isHome = pathname === '/';
-    const robotsMeta = document.querySelector('meta[name="robots"]');
-    if (robotsMeta) {
-      robotsMeta.setAttribute('content', isHome ? 'index, follow' : 'noindex, nofollow');
-    }
-    if (isHome) {
-      document.title = 'Mech Pro (MechPro) — Garage Management System & Software Ethiopia';
-    } else if (pathname === '/login') {
-      document.title = 'Sign In — Mech Pro';
-    } else {
-      document.title = 'Mech Pro — Garage Management System';
-    }
+    const isAbout = pathname === '/about';
+    const isPublicIndexable = isHome || isAbout;
+
+    const metaByRoute = isHome
+      ? {
+          title: 'MechPro — Ethiopian Garage Management Software Platform | MechPro Ethiopia',
+          description:
+            'MechPro (mech.pro.et) is an Ethiopian garage management software platform for auto repair shops. Manage vehicle repairs, spare parts inventory, staff attendance, billing, and live roadside tracking.',
+          canonical: 'https://mech.pro.et/',
+        }
+      : isAbout
+        ? {
+            title: 'About MechPro — Ethiopian Garage Management Software Platform',
+            description:
+              'Learn about MechPro (mech.pro.et), an Ethiopian garage management software platform built for auto repair shops, mechanics, inventory managers, and vehicle owners in Ethiopia.',
+            canonical: 'https://mech.pro.et/about',
+          }
+        : pathname === '/login'
+          ? {
+              title: 'Sign In — MechPro',
+              description: 'Sign in to MechPro, the Ethiopian garage management software platform.',
+              canonical: 'https://mech.pro.et/login',
+            }
+          : {
+              title: 'MechPro — Garage Management Software',
+              description: 'MechPro Ethiopian garage management software platform.',
+              canonical: `https://mech.pro.et${pathname}`,
+            };
+
+    document.title = metaByRoute.title;
+
+    const setMeta = (selector, attr, value) => {
+      const el = document.querySelector(selector);
+      if (el) el.setAttribute(attr, value);
+    };
+
+    setMeta('meta[name="robots"]', 'content', isPublicIndexable ? 'index, follow' : 'noindex, nofollow');
+    setMeta('meta[name="description"]', 'content', metaByRoute.description);
+    setMeta('link[rel="canonical"]', 'href', metaByRoute.canonical);
+    setMeta('meta[property="og:title"]', 'content', metaByRoute.title);
+    setMeta('meta[property="og:description"]', 'content', metaByRoute.description);
+    setMeta('meta[property="og:url"]', 'content', metaByRoute.canonical);
+    setMeta('meta[name="twitter:title"]', 'content', metaByRoute.title);
+    setMeta('meta[name="twitter:description"]', 'content', metaByRoute.description);
   }, [pathname]);
 
   // ── Safety net: if initializing is still true after 10s, force it false.
@@ -89,8 +123,8 @@ function App() {
   }, [initializing]);
 
   // Block protected/auth routes until the session check (JWT validation) is complete,
-  // while allowing the public landing page (/) to render immediately for visitors & crawlers.
-  if (initializing && !forceReady && pathname !== '/') {
+  // while allowing public pages (/ and /about) to render immediately for visitors & crawlers.
+  if (initializing && !forceReady && pathname !== '/' && pathname !== '/about') {
     return (
       <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 16, background: 'var(--bg-main, #f4f7fe)' }}>
         <div className="loader-spinner" style={{ width: 48, height: 48 }} />
@@ -132,8 +166,9 @@ function App() {
           }
         />
 
-        {/* Public Landing Page */}
+        {/* Public Landing & About Pages */}
         <Route path="/" element={<LandingPage />} />
+        <Route path="/about" element={<AboutPage />} />
 
         {/* Protected app routes */}
         <Route

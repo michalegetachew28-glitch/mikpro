@@ -415,7 +415,7 @@ const InternalMessaging = () => {
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <h3>{t('Mech Pro Support Center')}</h3>
+                <h3>{t('MechPro Support Center')}</h3>
                 {activeConversation && (
                   <span className={`support-status-badge ${statusInfo.className}`}>
                     {statusInfo.label}

@@ -106,6 +106,16 @@ const LandingPage = () => {
 
   const t = translations[language] || translations.en;
 
+  // Scroll to hash target when navigating from /about to /#services or /#features
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!hash) return;
+    const target = document.querySelector(hash);
+    if (target) {
+      setTimeout(() => target.scrollIntoView({ behavior: 'smooth' }), 60);
+    }
+  }, []);
+
   // Scroll-driven header state, progress bar, and subtle CSS parallax variable
   useEffect(() => {
     let rafId = null;
@@ -177,12 +187,12 @@ const LandingPage = () => {
           <div className="logo-icon">
             <Wrench size={20} />
           </div>
-          <h2>MechPro</h2>
+          <span className="brand-wordmark">MechPro</span>
         </div>
 
         <nav className="header-nav" aria-label="Primary navigation">
           <a href="#home" className="nav-link">{t.landingHome}</a>
-          <a href="#about" className="nav-link">{t.landingAbout}</a>
+          <Link to="/about" className="nav-link">{t.landingAbout}</Link>
           <a href="#services" className="nav-link">{t.landingServices}</a>
           <a href="#features" className="nav-link">{t.landingFeatures}</a>
         </nav>
@@ -265,6 +275,9 @@ const LandingPage = () => {
             <p>
               {t.aboutP2}
             </p>
+            <Link to="/about" className="about-learn-more-link">
+              {t.aboutLearnMore} <ArrowRight size={16} />
+            </Link>
           </div>
           <div className="about-image-container reveal-on-scroll reveal-delay-2">
             <AboutGarageBayGraphic />
@@ -402,13 +415,25 @@ const LandingPage = () => {
       </main>
       <footer className="landing-footer">
         <div className="footer-content">
-          <div className="footer-logo">
-            <div className="logo-icon">
-              <Wrench size={16} />
+          <div className="footer-brand-block">
+            <div className="footer-logo">
+              <div className="logo-icon">
+                <Wrench size={16} />
+              </div>
+              <span className="footer-brand-name">MechPro</span>
             </div>
-            <h3>MechPro</h3>
+            <p className="footer-brand-meta">
+              MechPro Ethiopia • <a href="https://mech.pro.et/">mech.pro.et</a> • <a href="tel:+251906875688">+251 906 875 688</a> • <a href="mailto:mechproet@gmail.com">mechproet@gmail.com</a>
+            </p>
           </div>
-          <p>&copy; {new Date().getFullYear()} {t.landingFooterText}</p>
+          <nav className="footer-nav" aria-label="Footer navigation">
+            <a href="#home">{t.landingHome}</a>
+            <Link to="/about">{t.landingAbout}</Link>
+            <a href="#services">{t.landingServices}</a>
+            <a href="#features">{t.landingFeatures}</a>
+            <Link to="/login">{t.landingLogin}</Link>
+          </nav>
+          <p className="footer-copyright">&copy; {new Date().getFullYear()} {t.landingFooterText}</p>
         </div>
       </footer>
     </div>
