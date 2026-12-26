@@ -453,15 +453,19 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
 
       const descriptorArr = Array.from(detection.descriptor);
       const photo = captureFrameSnapshot(enrollVideoRef.current, 320);
-      await api.enrollFaceBiometrics({
+      const res = await api.enrollFaceBiometrics({
         employeeId: todayData.employee.id,
         descriptor: descriptorArr,
         photoUrl: photo,
-        reason: 'Authorized face biometric enrollment'
+        reason: 'Self-service biometric face registration'
       });
 
-      enrolledDescriptorRef.current = descriptorArr;
-      showToast(`${t('Face enrolled successfully for')} ${todayData.employee.fullName}!`, 'success');
+      if (res?.status === 'pending_approval') {
+        showToast(t('Face registration submitted! Waiting for Admin approval.'), 'info');
+      } else {
+        enrolledDescriptorRef.current = descriptorArr;
+        showToast(`${t('Face enrolled successfully for')} ${todayData.employee.fullName}!`, 'success');
+      }
       stopEnrollCamera();
       setShowEnrollModal(false);
       await loadTodayStatus(true);
@@ -538,6 +542,10 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
               <span className="staff-badge-dept">{t(emp?.department || currentUser?.role)}</span>
               {emp?.faceEnrolled ? (
                 <span className="staff-badge-success"><CheckCircle2 size={12} /> {t('Biometrics Active')}</span>
+              ) : emp?.faceStatus === 'pending_approval' ? (
+                <span className="staff-badge-warning"><Clock size={12} /> {t('Pending Admin Approval')}</span>
+              ) : emp?.faceStatus === 'rejected' ? (
+                <span className="staff-badge-warning" style={{ color: '#ef4444' }}><XCircle size={12} /> {t('Face Rejected')}</span>
               ) : (
                 <span className="staff-badge-warning"><AlertTriangle size={12} /> {t('Biometrics Not Enrolled')}</span>
               )}
@@ -600,22 +608,43 @@ export default function StaffAttendancePortal({ selectedEmployeeId, onRefreshAdm
               <div className="staff-camera-placeholder">
                 <Camera size={48} className="staff-camera-idle-icon" />
                 {!emp?.faceEnrolled ? (
-                  <>
-                    <p style={{ fontWeight: 600, color: '#f8fafc', margin: 0 }}>
-                      {t('Step 1: Save Your Face Profile First')}
-                    </p>
-                    <p style={{ fontSize: '0.85rem', margin: 0 }}>
-                      {t('Register your face once before clocking in or out.')}
-                    </p>
-                    <button
-                      type="button"
-                      className="staff-btn-camera-start"
-                      onClick={() => { setShowEnrollModal(true); startEnrollCamera(); }}
-                    >
-                      <Camera size={16} />
-                      <span>{t('Start Camera & Save Face')}</span>
-                    </button>
-                  </>
+                  emp?.faceStatus === 'pending_approval' ? (
+                    <>
+                      <p style={{ fontWeight: 600, color: '#fbbf24', margin: 0 }}>
+                        {t('Face Registration Pending Admin Approval')}
+                      </p>
+                      <p style={{ fontSize: '0.85rem', margin: 0 }}>
+                        {t('Your face photo has been submitted. An administrator will view and approve it before you can clock in.')}
+                      </p>
+                      <button
+                        type="button"
+                        className="staff-btn-secondary"
+                        onClick={() => { setShowEnrollModal(true); startEnrollCamera(); }}
+                      >
+                        <Camera size={16} />
+                        <span>{t('Re-capture Face')}</span>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <p style={{ fontWeight: 600, color: '#f8fafc', margin: 0 }}>
+                        {emp?.faceStatus === 'rejected'
+                          ? t('Face Registration Rejected — Please Re-register')
+                          : t('Step 1: Save Your Face Profile First')}
+                      </p>
+                      <p style={{ fontSize: '0.85rem', margin: 0 }}>
+                        {t('Register your face once before clocking in or out.')}
+                      </p>
+                      <button
+                        type="button"
+                        className="staff-btn-camera-start"
+                        onClick={() => { setShowEnrollModal(true); startEnrollCamera(); }}
+                      >
+                        <Camera size={16} />
+                        <span>{t('Start Camera & Save Face')}</span>
+                      </button>
+                    </>
+                  )
                 ) : (
                   <>
                     <p>{t('Start live camera verification to clock in or out.')}</p>

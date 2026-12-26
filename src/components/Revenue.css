@@ -71,15 +71,6 @@
   box-shadow: 0 8px 24px rgba(0,0,0,0.1);
 }
 
-.rev-summary-card::before {
-  content: '';
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 3px;
-  background: var(--card-accent, var(--primary));
-  border-radius: 16px 16px 0 0;
-}
-
 .rev-summary-card.today   { --card-accent: #10b981; }
 .rev-summary-card.week    { --card-accent: #3b82f6; }
 .rev-summary-card.month   { --card-accent: #8b5cf6; }

@@ -19,7 +19,7 @@ const Settings = () => {
     setStaff, setAppointments, setNotifications, setMessages, requestConfirmation,
     mechanicPaymentDetails, addItem, deleteItem, isSyncing, isInitialLoadComplete, materialRequests
   } = useAppContext();
-  const { currentUser, updateAccountInfo, updateGarageInfo, verifyPassword } = useAuth();
+  const { currentUser, updateAccountInfo, verifyPassword } = useAuth();
   const isAdmin = currentUser?.role === 'admin';
   const isMechanic = currentUser?.role === 'mechanic';
   const isSpareParts = ['storekeeper', 'inventorymanager'].includes((currentUser?.role || '').toLowerCase());
@@ -81,7 +81,17 @@ const Settings = () => {
     e.preventDefault();
     setGarageProfileSaving(true);
     try {
-      await api.updateGarageProfile(garageProfile);
+      const updated = await api.updateGarageProfile(garageProfile);
+      updateAccountInfo({
+        garageName: updated?.name || garageProfile.name,
+        garage: {
+          ...(currentUser?.garage || {}),
+          name: updated?.name || garageProfile.name,
+          logoUrl: updated?.logoUrl ?? garageProfile.logoUrl,
+          address: updated?.address ?? garageProfile.address,
+          phone: updated?.phone ?? garageProfile.phone
+        }
+      });
       alert(t('Garage profile updated successfully!'));
     } catch (err) {
       alert('Error: ' + err.message);
@@ -465,25 +475,53 @@ const Settings = () => {
         </h2>
         {isAdmin ? (
           <form onSubmit={handleSaveGarageProfile} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {/* Logo preview + URL */}
-            <div className="settings-logo-row" style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '12px 16px', background: 'var(--bg-main)', borderRadius: 12, border: '1px solid var(--border)' }}>
+            {/* Logo preview + Image Upload */}
+            <div className="settings-logo-row" style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '12px 16px', background: 'var(--bg-main)', borderRadius: 12, border: '1px solid var(--border)', flexWrap: 'wrap' }}>
               {garageProfile.logoUrl ? (
                 <img src={garageProfile.logoUrl} alt="Garage Logo" style={{ width: 64, height: 64, borderRadius: 12, objectFit: 'cover', border: '2px solid var(--primary)' }} />
               ) : (
                 <div style={{ width: 64, height: 64, borderRadius: 12, background: 'var(--primary-subtle, rgba(99,102,241,0.12))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary)', fontSize: '1.5rem', border: '2px dashed var(--primary)' }}>
-                  🏢
+                  <Image size={26} />
                 </div>
               )}
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '0.8rem', opacity: 0.7, marginBottom: 4 }}>{t("Logo URL")}</label>
-                <input
-                  type="url"
-                  className="auth-input"
-                  style={{ margin: 0 }}
-                  value={garageProfile.logoUrl}
-                  onChange={e => setGarageProfile(p => ({ ...p, logoUrl: e.target.value }))}
-                  placeholder="https://your-logo-url.com/logo.png"
-                />
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, marginBottom: 6 }}>{t("Garage Logo Image")}</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <label className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', padding: '8px 14px', fontSize: '0.84rem' }}>
+                    <Upload size={15} />
+                    <span>{garageProfile.logoUrl ? t('Change Logo Image') : t('Upload Logo Image')}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const dataUrl = await new Promise((resolve) => {
+                          const reader = new FileReader();
+                          reader.onloadend = () => resolve(reader.result);
+                          reader.readAsDataURL(file);
+                        });
+                        const compressed = await compressImage(dataUrl);
+                        setGarageProfile(p => ({ ...p, logoUrl: compressed }));
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {garageProfile.logoUrl && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      style={{ padding: '8px 12px', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                      onClick={() => setGarageProfile(p => ({ ...p, logoUrl: '' }))}
+                    >
+                      <Trash2 size={14} /> {t('Remove')}
+                    </button>
+                  )}
+                </div>
+                <small style={{ display: 'block', opacity: 0.65, fontSize: '0.75rem', marginTop: 6 }}>
+                  {t("Shown to customers choosing your garage and in the left navigation.")}
+                </small>
               </div>
             </div>
 

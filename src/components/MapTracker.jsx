@@ -5,10 +5,11 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { rtdb } from '../services/firebase';
 import { ref, set, update } from 'firebase/database';
-import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
+import { MapContainer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import { Navigation, MapPin, Truck, AlertTriangle, CheckCircle2, User, Wrench, Clock, Check, Trash2, Edit2 } from 'lucide-react';
+import { SatelliteTileLayer, SatelliteMapControls } from './SatelliteMapControls';
 import './MapTracker.css';
 
 // Fix for default Leaflet icons in Webpack/Vite
@@ -22,15 +23,6 @@ L.Icon.Default.mergeOptions({
 // Custom Icons
 const customerIcon = new L.Icon({
   iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-red.png',
-  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
-  iconSize: [30, 46],
-  iconAnchor: [15, 46],
-  popupAnchor: [1, -34],
-  shadowSize: [41, 41]
-});
-
-const mechanicIcon = new L.Icon({
-  iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-blue.png',
   shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
   iconSize: [30, 46],
   iconAnchor: [15, 46],
@@ -70,12 +62,43 @@ const getMechanicCoords = (tracker) => {
     const lng = parseFloat(tracker.mechanicLocation[1]);
     if (!Number.isNaN(lat) && !Number.isNaN(lng)) return [lat, lng];
   }
-  if (tracker.mechanicLat != null && tracker.mechanicLng != null) {
-    const lat = parseFloat(tracker.mechanicLat);
-    const lng = parseFloat(tracker.mechanicLng);
-    if (!Number.isNaN(lat) && !Number.isNaN(lng)) return [lat, lng];
+  const lat = tracker.mechanicLat != null ? parseFloat(tracker.mechanicLat) : null;
+  const lng = tracker.mechanicLng != null ? parseFloat(tracker.mechanicLng) : null;
+  if (lat != null && lng != null && !Number.isNaN(lat) && !Number.isNaN(lng)) {
+    return [lat, lng];
   }
   return null;
+};
+
+const startPointIcon = new L.DivIcon({
+  className: 'sat-start-pin-wrap',
+  html: '<div class="sat-start-pin"></div>',
+  iconSize: [16, 16],
+  iconAnchor: [8, 8],
+});
+
+const getInitials = (name) => {
+  const parts = String(name || 'M').trim().split(/\s+/);
+  return ((parts[0]?.[0] || '') + (parts[1]?.[0] || '')).toUpperCase() || 'M';
+};
+
+const createEmployeeAvatarIcon = (employee, status) => {
+  const photo = employee?.photo || employee?.avatar || employee?.profilePhoto || '';
+  const safeStatus = String(status || 'assigned').replace(/[^a-z-]/gi, '').toLowerCase();
+  const safeName = String(employee?.name || 'Mechanic').replace(/["'<>&]/g, '');
+  const initials = getInitials(safeName);
+
+  const inner = photo
+    ? `<img src="${String(photo).replace(/"/g, '&quot;')}" alt="${safeName}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><span style="display:none">${initials}</span>`
+    : `<span>${initials}</span>`;
+
+  return new L.DivIcon({
+    className: 'sat-emp-marker-wrap',
+    html: `<div class="sat-emp-avatar-pin status-${safeStatus}">${inner}</div>`,
+    iconSize: [42, 42],
+    iconAnchor: [21, 21],
+    popupAnchor: [0, -22],
+  });
 };
 
 // Auto-center map component
@@ -127,7 +150,16 @@ const MapTracker = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [editingTrackerId, setEditingTrackerId] = useState(null);
   const [gpsAccuracy, setGpsAccuracy] = useState(null);
+  const [mapType, setMapType] = useState(() => {
+    try { return localStorage.getItem('mechpro_map_layer') || 'street'; } catch { return 'street'; }
+  });
+  const [routeHistory, setRouteHistory] = useState({});
   const gpsWatchId = useRef(null);
+
+  const handleMapTypeChange = useCallback((nextType) => {
+    setMapType(nextType);
+    try { localStorage.setItem('mechpro_map_layer', nextType); } catch {}
+  }, []);
 
   // Fetch latest active trackers on mount so loading state & assigned jobs are always fresh
   useEffect(() => {
@@ -249,6 +281,28 @@ const MapTracker = () => {
   const selectedTracker = useMemo(() => {
     return myTrackers.find(t => t.id === selectedTrackerId) || myTrackers[0];
   }, [myTrackers, selectedTrackerId]);
+
+  // Record real GPS movement breadcrumbs per tracker for route polylines
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setRouteHistory(prev => {
+        let changed = false;
+        const next = { ...prev };
+        myTrackers.forEach(tr => {
+          const coords = getMechanicCoords(tr);
+          if (!coords) return;
+          const existing = next[tr.id] || [];
+          const last = existing[existing.length - 1];
+          if (!last || Math.abs(coords[0] - last[0]) > 0.00004 || Math.abs(coords[1] - last[1]) > 0.00004) {
+            next[tr.id] = [...existing.slice(-200), coords];
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
+      });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [myTrackers]);
 
   const handleSelectTracker = useCallback((tracker) => {
     setSelectedTrackerId(tracker.id);
@@ -864,12 +918,18 @@ const MapTracker = () => {
           <MapContainer
             center={[9.03, 38.74]}
             zoom={12}
+            zoomControl={false}
             scrollWheelZoom={true}
             className="leaflet-main-map"
           >
-            <TileLayer
-              attribution='&copy; OpenStreetMap'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            <SatelliteTileLayer mapType={mapType} />
+            <SatelliteMapControls
+              mapType={mapType}
+              onMapTypeChange={handleMapTypeChange}
+              containerRef={mapContainerRef}
+              defaultCenter={[9.03, 38.74]}
+              defaultZoom={12}
+              t={t}
             />
 
             {isSelectingLocation && (
@@ -896,8 +956,32 @@ const MapTracker = () => {
             {myTrackers.map(tracker => {
               const custCoords = getCustomerCoords(tracker);
               const mechCoords = getMechanicCoords(tracker);
+              const assignedMech = staff.find(s => String(s.id) === String(tracker.mechanicId));
+              const trail = routeHistory[tracker.id] || (mechCoords ? [mechCoords] : []);
+              const startCoords = trail[0] || mechCoords;
+              const mechAvatarIcon = createEmployeeAvatarIcon(assignedMech, tracker.status);
               return (
               <React.Fragment key={tracker.id}>
+                {startCoords && trail.length > 1 && (
+                  <Marker position={startCoords} icon={startPointIcon}>
+                    <Popup>
+                      <div className="popup-info">
+                        <strong>{t("Start Location")}</strong><br />
+                        <small>{startCoords[0].toFixed(5)}, {startCoords[1].toFixed(5)}</small>
+                      </div>
+                    </Popup>
+                  </Marker>
+                )}
+
+                {trail.length > 1 && (
+                  <Polyline
+                    positions={trail}
+                    color="#10b981"
+                    weight={4}
+                    opacity={0.9}
+                  />
+                )}
+
                 {custCoords && (
                   <Marker
                     position={custCoords}
@@ -905,8 +989,9 @@ const MapTracker = () => {
                   >
                     <Popup>
                       <div className="popup-info">
-                        <strong>{t("Customer")}: {customers.find(c => String(c.id) === String(tracker.customerId))?.name || t("Guest")}</strong><br />
+                        <strong>{t("Destination")}: {customers.find(c => String(c.id) === String(tracker.customerId))?.name || t("Guest")}</strong><br />
                         <span>{t("Status")}: <span className={`badge-${tracker.status}`}>{t(tracker.status)}</span></span><br />
+                        <small>{custCoords[0].toFixed(5)}, {custCoords[1].toFixed(5)}</small><br />
                         <small>{new Date(tracker.timestamp).toLocaleString()}</small>
                       </div>
                     </Popup>
@@ -914,10 +999,14 @@ const MapTracker = () => {
                 )}
 
                 {mechCoords && (
-                  <Marker position={mechCoords} icon={mechanicIcon}>
+                  <Marker position={mechCoords} icon={mechAvatarIcon}>
                     <Popup>
-                      <strong>{t("Mechanic")}: {staff.find(s => s.id === tracker.mechanicId)?.name}</strong><br />
-                      {t("Live Tracking Active")}
+                      <div className="popup-info">
+                        <strong>{assignedMech?.name || t("Mechanic")}</strong><br />
+                        <span>{t("Status")}: <span className={`badge-${tracker.status}`}>{t(tracker.status)}</span></span><br />
+                        <small>{t("Current Location")}: {mechCoords[0].toFixed(5)}, {mechCoords[1].toFixed(5)}</small><br />
+                        <small>{t("Live Tracking Active")}</small>
+                      </div>
                     </Popup>
                   </Marker>
                 )}
@@ -925,8 +1014,8 @@ const MapTracker = () => {
                 {custCoords && mechCoords && (
                   <Polyline
                     positions={[mechCoords, custCoords]}
-                    color={tracker.id === selectedTrackerId ? "var(--primary)" : "rgba(67, 97, 238, 0.3)"}
-                    dashArray="5, 10"
+                    color={tracker.id === selectedTrackerId ? "#4361ee" : "rgba(67, 97, 238, 0.45)"}
+                    dashArray="6, 10"
                     weight={tracker.id === selectedTrackerId ? 4 : 2}
                   />
                 )}

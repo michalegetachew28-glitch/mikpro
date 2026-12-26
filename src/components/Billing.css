@@ -783,12 +783,10 @@
 
 /* ── Payment Settings Cards & Colorful Account Styling ─────────────────── */
 .settings-card-bank {
-  border-top: 4px solid #4361ee;
   box-shadow: 0 8px 24px rgba(67, 97, 238, 0.08);
 }
 
 .settings-card-phone {
-  border-top: 4px solid #10b981;
   box-shadow: 0 8px 24px rgba(16, 185, 129, 0.08);
 }
 

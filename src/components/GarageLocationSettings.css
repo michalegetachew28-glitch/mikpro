@@ -523,7 +523,7 @@ input:checked + .loc-slider:before {
 
 
 /* ── Dark Theme Overrides for Garage Location Map ───────────────────────── */
-.dark-theme .loc-map-wrapper .leaflet-tile-pane {
+.dark-theme .loc-map-wrapper:not([data-map-type="satellite"]) .leaflet-tile-pane {
   filter: brightness(0.75) invert(1) contrast(1.08) hue-rotate(200deg) saturate(0.45);
 }
 

@@ -88,7 +88,7 @@ const Sidebar = () => {
         { path: '/repairs', label: t('repairs'), icon: <Wrench size={20} />, roles: ['admin', 'mechanic', 'receptionist', 'manager', 'coder', 'cashier'] },
         { path: '/my-vehicles', label: t('My Vehicles'), icon: <Car size={20} />, roles: ['customer'] },
         { path: '/my-repairs', label: t('My Repairs'), icon: <Wrench size={20} />, roles: ['customer'] },
-        { path: '/attendance', label: t('Attendance'), icon: <ClipboardList size={20} />, roles: ['admin', 'manager', 'coder', 'mechanic', 'cashier', 'receptionist', 'storekeeper', 'inventoryManager'] },
+        { path: '/attendance', label: t('Attendance'), icon: <ClipboardList size={20} />, roles: ['admin', 'manager', 'coder', 'mechanic', 'cashier', 'receptionist'] },
         { path: '/bonus', label: t("Bonus"), icon: <Landmark size={20} />, roles: ['mechanic', 'coder'] },
       ]
     },
@@ -188,7 +188,17 @@ const Sidebar = () => {
       <aside className={`sidebar ${isSidebarOpen ? 'open' : ''}`}>
         <div className="sidebar-header">
           <div className="logo-container">
-            <div className="logo-icon"><Wrench size={24} /></div>
+            <div className="logo-icon" style={{ overflow: 'hidden' }}>
+              {(currentUser?.garage?.logoUrl || currentUser?.garageLogoUrl) ? (
+                <img
+                  src={currentUser?.garage?.logoUrl || currentUser?.garageLogoUrl}
+                  alt={currentUser?.garageName || 'Garage'}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'inherit' }}
+                />
+              ) : (
+                <Wrench size={24} />
+              )}
+            </div>
             <div>
               <h2 style={{ marginBottom: 2 }}>{currentUser?.garageName || 'Miky Garage'}</h2>
               <div style={{ fontSize: '10px', opacity: 0.6, letterSpacing: '0.5px', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>

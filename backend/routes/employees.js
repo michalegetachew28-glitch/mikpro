@@ -105,15 +105,79 @@ router.post('/sync-from-staff', authenticate, async (req, res) => {
   }
 });
 
+// Resolve garageId and auto-link/create Employee record for logged-in staff user
+async function resolveUserEmployee(req) {
+  let gId = req.user?.garageId;
+  const user = await prisma.user.findUnique({
+    where: { id: req.user.id },
+    select: { id: true, name: true, email: true, phone: true, role: true, garageId: true, ownerId: true }
+  });
+  if (!user) return { gId: null, employee: null };
+
+  if (!gId) {
+    gId = user.garageId;
+    if (!gId) {
+      const garage = await prisma.garage.findFirst({
+        where: { OR: [{ ownerId: user.email }, { ownerId: user.ownerId }, { email: user.email }] },
+        select: { id: true }
+      });
+      if (garage) gId = garage.id;
+    }
+  }
+  if (!gId) return { gId: null, employee: null };
+
+  let employee = await prisma.employee.findFirst({
+    where: { userId: user.id, garageId: gId, isDeleted: false },
+    include: { salaryStructures: { where: { active: true, isDeleted: false }, take: 1 } }
+  });
+
+  if (!employee && (user.email || user.phone)) {
+    const existingByContact = await prisma.employee.findFirst({
+      where: {
+        garageId: gId,
+        isDeleted: false,
+        OR: [
+          ...(user.email ? [{ email: user.email }] : []),
+          ...(user.phone ? [{ phone: user.phone }] : [])
+        ]
+      },
+      include: { salaryStructures: { where: { active: true, isDeleted: false }, take: 1 } }
+    });
+    if (existingByContact) {
+      employee = await prisma.employee.update({
+        where: { id: existingByContact.id },
+        data: { userId: user.id },
+        include: { salaryStructures: { where: { active: true, isDeleted: false }, take: 1 } }
+      });
+    }
+  }
+
+  if (!employee) {
+    const empCount = await prisma.employee.count({ where: { garageId: gId } });
+    const empNum = `EMP-${String(empCount + 1).padStart(3, '0')}-${Date.now().toString().slice(-3)}`;
+    employee = await prisma.employee.create({
+      data: {
+        garageId: gId,
+        userId: user.id,
+        employeeNumber: empNum,
+        fullName: user.name || 'Staff Member',
+        phone: user.phone || `000-${Date.now()}`,
+        email: user.email || null,
+        roleId: user.role || 'mechanic',
+        department: user.role || 'Workshop',
+        status: 'active'
+      },
+      include: { salaryStructures: { where: { active: true, isDeleted: false }, take: 1 } }
+    });
+  }
+
+  return { gId, employee };
+}
+
 // GET /api/employees/me/salary-dashboard
 router.get('/me/salary-dashboard', authenticate, async (req, res) => {
   try {
-    const employee = await prisma.employee.findFirst({
-      where: { userId: req.user.id, garageId: req.user.garageId, isDeleted: false },
-      include: {
-        salaryStructures: { where: { active: true, isDeleted: false }, take: 1 }
-      }
-    });
+    const { employee } = await resolveUserEmployee(req);
 
     if (!employee) {
       return res.status(404).json({ error: 'Employee record not found for logged-in user' });
@@ -231,9 +295,7 @@ router.get('/me/salary-dashboard', authenticate, async (req, res) => {
 router.put('/me/bank-info', authenticate, async (req, res) => {
   try {
     const { bankName, bankAccount, mobileBank, mobileAccount } = req.body;
-    const employee = await prisma.employee.findFirst({
-      where: { userId: req.user.id, garageId: req.user.garageId, isDeleted: false }
-    });
+    const { gId, employee } = await resolveUserEmployee(req);
     if (!employee) {
       return res.status(404).json({ error: 'Employee record not found for logged-in user' });
     }
@@ -251,7 +313,7 @@ router.put('/me/bank-info', authenticate, async (req, res) => {
     // Write to activity log
     await prisma.activityLog.create({
       data: {
-        garageId: req.user.garageId,
+        garageId: gId,
         userId: req.user.id,
         action: 'UPDATE_OWN_BANK_INFO',
         details: `Updated own bank/mobile payment accounts information.`

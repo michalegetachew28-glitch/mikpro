@@ -1,16 +1,17 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { api } from '../services/api';
 import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import {
-  MapContainer, TileLayer, Marker, Popup, Circle, useMap
+  MapContainer, Marker, Popup, Circle, Polyline, useMap
 } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import {
-  MapPin, Navigation, Calendar, RefreshCw, Filter, Search,
-  CheckCircle2, AlertTriangle, XCircle, Clock, User, Compass, Layers
+  MapPin, Navigation, Calendar, RefreshCw, Search,
+  CheckCircle2, Clock, Compass
 } from 'lucide-react';
+import { SatelliteTileLayer, SatelliteMapControls } from './SatelliteMapControls';
 import './AttendanceMap.css';
 
 // Fix default Leaflet icon paths
@@ -106,6 +107,15 @@ export default function AttendanceMap() {
   const [searchEmp, setSearchEmp] = useState('');
   const [filterType, setFilterType] = useState('all'); // 'all' | 'verified' | 'flagged' | 'clockOut'
   const [selectedPoint, setSelectedPoint] = useState(null);
+  const [mapType, setMapType] = useState(() => {
+    try { return localStorage.getItem('mechpro_map_layer') || 'street'; } catch { return 'street'; }
+  });
+  const mapWrapperRef = useRef(null);
+
+  const handleMapTypeChange = useCallback((nextType) => {
+    setMapType(nextType);
+    try { localStorage.setItem('mechpro_map_layer', nextType); } catch {}
+  }, []);
 
   useEffect(() => {
     loadMapData(selectedDate);
@@ -155,6 +165,24 @@ export default function AttendanceMap() {
   const activeCenter = selectedPoint
     ? [selectedPoint.latitude, selectedPoint.longitude]
     : garagePos;
+
+  // Pair clock-in and clock-out points per employee for route lines
+  const employeePairs = useMemo(() => {
+    const byEmp = {};
+    filteredPoints.forEach((p) => {
+      if (!byEmp[p.employeeId]) byEmp[p.employeeId] = {};
+      byEmp[p.employeeId][p.type] = p;
+    });
+    return Object.values(byEmp)
+      .filter((pair) => pair.clockIn && pair.clockOut)
+      .map((pair) => ({
+        id: `${pair.clockIn.id}-${pair.clockOut.id}`,
+        positions: [
+          [pair.clockIn.latitude, pair.clockIn.longitude],
+          [pair.clockOut.latitude, pair.clockOut.longitude],
+        ],
+      }));
+  }, [filteredPoints]);
 
   return (
     <div className="att-map-container">
@@ -227,16 +255,22 @@ export default function AttendanceMap() {
       {/* Main Map View Area */}
       <div className="att-map-view-wrapper">
         {/* Interactive Map */}
-        <div className="att-leaflet-wrapper">
+        <div ref={mapWrapperRef} className="att-leaflet-wrapper" data-map-type={mapType}>
           <MapContainer
             center={garagePos}
             zoom={15}
+            zoomControl={false}
             scrollWheelZoom={true}
             className="att-leaflet-map"
           >
-            <TileLayer
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            <SatelliteTileLayer mapType={mapType} />
+            <SatelliteMapControls
+              mapType={mapType}
+              onMapTypeChange={handleMapTypeChange}
+              containerRef={mapWrapperRef}
+              defaultCenter={garagePos}
+              defaultZoom={15}
+              t={t}
             />
             <MapFlyTo center={activeCenter} zoom={selectedPoint ? 17 : 15} />
 
@@ -266,6 +300,32 @@ export default function AttendanceMap() {
                   }}
                 />
               </>
+            )}
+
+            {/* Clock-In to Clock-Out connecting lines */}
+            {employeePairs.map((pair) => (
+              <Polyline
+                key={pair.id}
+                positions={pair.positions}
+                color="#38bdf8"
+                weight={2.5}
+                dashArray="5, 8"
+                opacity={0.75}
+              />
+            ))}
+
+            {/* Selected point GPS accuracy radius */}
+            {selectedPoint && selectedPoint.accuracy > 0 && (
+              <Circle
+                center={[selectedPoint.latitude, selectedPoint.longitude]}
+                radius={selectedPoint.accuracy}
+                pathOptions={{
+                  color: '#0ea5e9',
+                  fillColor: '#38bdf8',
+                  fillOpacity: 0.14,
+                  weight: 1.5,
+                }}
+              />
             )}
 
             {/* Employee Attendance Markers */}
@@ -299,16 +359,24 @@ export default function AttendanceMap() {
                       <div className="popup-details">
                         <div className="popup-detail-row">
                           <Clock size={12} />
-                          <span>{point.timestamp ? new Date(point.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</span>
+                          <span>
+                            {point.timestamp
+                              ? `${new Date(point.timestamp).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })} • ${new Date(point.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                              : '—'}
+                          </span>
+                        </div>
+                        <div className="popup-detail-row">
+                          <MapPin size={12} />
+                          <span>{Number(point.latitude).toFixed(6)}, {Number(point.longitude).toFixed(6)}</span>
                         </div>
                         <div className="popup-detail-row">
                           <Navigation size={12} />
                           <span>{t('Distance')}: <strong>{point.distance !== null ? `${point.distance}m` : '—'}</strong></span>
                         </div>
-                        {point.accuracy && (
+                        {point.accuracy != null && (
                           <div className="popup-detail-row">
                             <Compass size={12} />
-                            <span>{t('GPS Accuracy')}: ±{point.accuracy}m</span>
+                            <span>{t('GPS Accuracy')}: ±{Math.round(point.accuracy)}m</span>
                           </div>
                         )}
                         <div className="popup-detail-row">
@@ -366,6 +434,15 @@ export default function AttendanceMap() {
                     <span>{p.timestamp ? new Date(p.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</span>
                     <span>•</span>
                     <span>{p.distance !== null ? `${p.distance}m ${t('away')}` : t('No dist')}</span>
+                    {p.accuracy != null && (
+                      <>
+                        <span>•</span>
+                        <span>±{Math.round(p.accuracy)}m</span>
+                      </>
+                    )}
+                  </div>
+                  <div className="point-card-coords" style={{ fontSize: '0.73rem', opacity: 0.78, marginTop: '2px' }}>
+                    {Number(p.latitude).toFixed(5)}, {Number(p.longitude).toFixed(5)}
                   </div>
                   <div className="point-card-badges">
                     {p.status === 'outside' ? (

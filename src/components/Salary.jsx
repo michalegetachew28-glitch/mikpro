@@ -67,8 +67,8 @@ export default function Salary() {
   const { showToast } = useAppContext();
   const { currentUser } = useAuth();
   
-  const userRole = currentUser?.role || 'mechanic';
-  const isEmployee = userRole === 'mechanic' || userRole === 'manager';
+  const userRole = String(currentUser?.role || 'mechanic').toLowerCase();
+  const isEmployee = !['admin', 'coder', 'cashier'].includes(userRole);
   const cacheKey = `${currentUser?.garageId || ''}:${currentUser?.id || ''}`;
   const cachedAdmin = salaryCache.adminKey === cacheKey ? salaryCache.admin : null;
   const cachedPersonal = salaryCache.personalKey === cacheKey ? salaryCache.personal : null;
@@ -88,6 +88,7 @@ export default function Salary() {
   // My Salary (Employee) states
   const [personalDash, setPersonalDash] = useState(() => cachedPersonal);
   const [personalLoading, setPersonalLoading] = useState(false);
+  const [personalError, setPersonalError] = useState(null);
   const [bankForm, setBankForm] = useState(() => ({
     bankName: cachedPersonal?.employee?.bankName || '',
     bankAccount: cachedPersonal?.employee?.bankAccount || '',
@@ -186,10 +187,11 @@ export default function Salary() {
     } finally { setLoading(false); }
   }, [showToast, cacheKey]);
 
-  // Personal Load for Employees (Mechanic & Manager)
+  // Personal Load for Employees
   const loadPersonalDashboard = useCallback(async () => {
     const hasCache = salaryCache.personalKey === cacheKey && salaryCache.personal;
     if (!hasCache) setPersonalLoading(true);
+    setPersonalError(null);
     try {
       const data = await api.getPersonalSalaryDashboard();
       setPersonalDash(data);
@@ -204,6 +206,7 @@ export default function Salary() {
         });
       }
     } catch (err) {
+      setPersonalError(err.message || 'Failed to load salary data');
       showToast('Failed to load personal salary dashboard: ' + err.message, 'error');
     } finally {
       setPersonalLoading(false);
@@ -500,8 +503,23 @@ export default function Salary() {
     idle:           { cls: 'payable',    label: 'Payable' },
   };
 
-  // 1. Mechanic / Manager Dashboard view
+  // 1. Employee My Salary Dashboard view
   if (isEmployee) {
+    if (personalError && !personalDash) {
+      return (
+        <div className="salary-page">
+          <div className="sal-card" style={{ padding: 32, textAlign: 'center', maxWidth: 520, margin: '40px auto' }}>
+            <AlertCircle size={36} color="#ef4444" style={{ marginBottom: 12 }} />
+            <h3 style={{ margin: '0 0 8px' }}>Unable to Load Salary Data</h3>
+            <p style={{ color: 'var(--text-secondary)', marginBottom: 18 }}>{personalError}</p>
+            <button type="button" className="sal-btn sal-btn-primary" onClick={loadPersonalDashboard}>
+              <RefreshCw size={15} /> Retry
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     if (personalLoading || !personalDash) {
       return (
         <div className="salary-page" aria-label="Loading my salary..." aria-busy="true">
@@ -516,8 +534,8 @@ export default function Salary() {
 
           {/* 5 summary cards skeleton */}
           <div className="sal-cards">
-            {['#4361ee', '#22c55e', '#f59e0b', '#ec4899', '#ef4444'].map((color, i) => (
-              <div key={i} className="sal-card sal-skel-card" style={{ borderTop: `3px solid ${color}` }}>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="sal-card sal-skel-card">
                 <div className="sal-card-body" style={{ gap: 10 }}>
                   <div className="skeleton" style={{ width: '70%', height: 22, borderRadius: 6 }} />
                   <div className="skeleton" style={{ width: '55%', height: 12, borderRadius: 4 }} />
@@ -627,7 +645,7 @@ export default function Salary() {
             { label: 'Total Bonuses',             value: `ETB ${(totalBonuses||0).toLocaleString()}`,    color: '#ec4899' },
             { label: 'Total Deductions',          value: `ETB ${(totalDeductions||0).toLocaleString()}`, color: '#ef4444' }
           ].map(c => (
-            <div key={c.label} className="sal-card" style={{ borderTop: `3px solid ${c.color}` }}>
+            <div key={c.label} className="sal-card">
               <div className="sal-card-body">
                 <div className="sal-card-value">{c.value}</div>
                 <div className="sal-card-label">{c.label}</div>
@@ -985,8 +1003,8 @@ export default function Salary() {
 
         {/* 8 stat cards skeleton */}
         <div className="sal-cards">
-          {['#4361ee', '#22c55e', '#6366f1', '#f59e0b', '#06b6d4', '#8b5cf6', '#ec4899', '#ef4444'].map((color, i) => (
-            <div key={i} className="sal-card sal-skel-card" style={{ borderTop: `3px solid ${color}` }}>
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+            <div key={i} className="sal-card sal-skel-card">
               <div className="skeleton" style={{ width: 44, height: 44, borderRadius: 12, flexShrink: 0 }} />
               <div className="sal-card-body" style={{ gap: 8 }}>
                 <div className="skeleton" style={{ width: '68%', height: 20, borderRadius: 6 }} />
@@ -1074,7 +1092,7 @@ export default function Salary() {
               { label: 'Total Bonuses Distributed', value: `ETB ${(dashData.totalBonuses || 0).toLocaleString()}`, icon: <TrendingUp size={22} />, color: '#ec4899' },
               { label: 'Total Deductions', value: `ETB ${(dashData.totalDeductions || 0).toLocaleString()}`, icon: <AlertCircle size={22} />, color: '#ef4444' }
             ].map(card => (
-              <div key={card.label} className="sal-card" style={{ borderTop: `3px solid ${card.color}` }}>
+              <div key={card.label} className="sal-card">
                 <div className="sal-card-icon" style={{ background: card.color + '20', color: card.color }}>{card.icon}</div>
                 <div className="sal-card-body">
                   <div className="sal-card-value">{loading ? '—' : card.value}</div>

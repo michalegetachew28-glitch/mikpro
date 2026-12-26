@@ -296,7 +296,9 @@ router.get('/admin/live', authenticate, async (req, res) => {
           employeeNumber: emp.employeeNumber,
           department: emp.department || 'Staff',
           facePhoto: emp.faceEnrollment?.photoUrl || null,
-          faceEnrolled: Boolean(emp.faceEnrollment && emp.faceEnrollment.status === 'active')
+          faceEnrolled: Boolean(emp.faceEnrollment && emp.faceEnrollment.status === 'active'),
+          faceStatus: emp.faceEnrollment?.status || 'none',
+          faceEnrolledAt: emp.faceEnrollment?.enrolledAt || null
         },
         attendance: a,
         status: a ? a.status : 'Absent',
@@ -531,7 +533,9 @@ router.get('/today-status', authenticate, async (req, res) => {
         employeeNumber: employee.employeeNumber,
         department: employee.department,
         roleId: employee.roleId,
-        faceEnrolled: Boolean(employee.faceEnrollment && employee.faceEnrollment.status === 'active')
+        facePhoto: employee.faceEnrollment?.photoUrl || null,
+        faceEnrolled: Boolean(employee.faceEnrollment && employee.faceEnrollment.status === 'active'),
+        faceStatus: employee.faceEnrollment?.status || 'none'
       },
       todayRecord,
       garageSettings: effectiveSettings,
@@ -716,7 +720,8 @@ router.post('/clock-out', authenticate, async (req, res) => {
 // POST /api/attendances/face/enroll
 router.post('/face/enroll', authenticate, async (req, res) => {
   try {
-    const gId = req.user.garageId;
+    const gId = await resolveGarageId(req);
+    if (!gId) return res.status(400).json({ error: 'No garage assigned to your account.' });
     const { employeeId, descriptor, photo, photoUrl, reason } = req.body;
     const resolvedPhoto = photo || photoUrl || null;
 
@@ -731,6 +736,10 @@ router.post('/face/enroll', authenticate, async (req, res) => {
       return res.status(404).json({ error: 'Employee not found' });
     }
 
+    const role = (req.user?.role || '').toLowerCase();
+    const isAdmin = ['admin', 'coder', 'superadmin'].includes(role);
+    const nextStatus = isAdmin ? 'active' : 'pending_approval';
+
     const enrollment = await prisma.faceEnrollment.upsert({
       where: { employeeId },
       create: {
@@ -740,21 +749,24 @@ router.post('/face/enroll', authenticate, async (req, res) => {
         photoUrl: resolvedPhoto,
         enrolledBy: req.user.id,
         reEnrollReason: reason || null,
-        status: 'active'
+        status: nextStatus
       },
       update: {
         descriptor,
         photoUrl: resolvedPhoto || undefined,
         enrolledBy: req.user.id,
         reEnrollReason: reason || undefined,
-        status: 'active',
+        status: nextStatus,
         updatedAt: new Date()
       }
     });
 
     res.json({
       success: true,
-      message: `Face enrolled successfully for ${employee.fullName}!`,
+      status: nextStatus,
+      message: isAdmin
+        ? `Face enrolled and activated for ${employee.fullName}!`
+        : `Face submitted for ${employee.fullName}. Pending admin review & approval.`,
       enrollment
     });
   } catch (err) {
@@ -762,19 +774,84 @@ router.post('/face/enroll', authenticate, async (req, res) => {
   }
 });
 
-// GET /api/attendances/face/status/:employeeId
-router.get('/face/status/:employeeId', authenticate, async (req, res) => {
+// GET /api/attendances/face/pending
+router.get('/face/pending', authenticate, async (req, res) => {
   try {
-    const gId = req.user.garageId;
-    const { employeeId } = req.params;
+    const gId = await resolveGarageId(req);
+    if (!gId) return res.status(400).json({ error: 'No garage assigned to your account.' });
+    const pending = await prisma.faceEnrollment.findMany({
+      where: { garageId: gId, status: 'pending_approval' },
+      include: {
+        employee: {
+          select: { id: true, fullName: true, employeeNumber: true, department: true, roleId: true }
+        }
+      },
+      orderBy: { updatedAt: 'desc' }
+    });
+    res.json(pending);
+  } catch (err) {
+    handleRouteError(err, 'GET /attendances/face/pending', res);
+  }
+});
 
-    const enrollment = await prisma.faceEnrollment.findFirst({
-      where: { employeeId, garageId: gId, status: 'active' }
+// PUT /api/attendances/face/:employeeId/approve
+router.put('/face/:employeeId/approve', authenticate, async (req, res) => {
+  try {
+    const role = (req.user?.role || '').toLowerCase();
+    if (!['admin', 'coder', 'superadmin'].includes(role)) {
+      return res.status(403).json({ error: 'Only administrators can approve or reject face registrations.' });
+    }
+    const gId = await resolveGarageId(req);
+    if (!gId) return res.status(400).json({ error: 'No garage assigned to your account.' });
+
+    const { employeeId } = req.params;
+    const { action, reason } = req.body; // 'approve' | 'reject'
+    const nextStatus = action === 'reject' ? 'rejected' : 'active';
+
+    const existing = await prisma.faceEnrollment.findFirst({
+      where: { employeeId, garageId: gId },
+      include: { employee: { select: { fullName: true } } }
+    });
+    if (!existing) {
+      return res.status(404).json({ error: 'Face registration not found.' });
+    }
+
+    const updated = await prisma.faceEnrollment.update({
+      where: { id: existing.id },
+      data: {
+        status: nextStatus,
+        reEnrollReason: action === 'reject' ? (reason || 'Rejected by administrator') : null,
+        updatedAt: new Date()
+      }
     });
 
     res.json({
-      enrolled: Boolean(enrollment),
+      success: true,
+      message: action === 'reject'
+        ? `Face registration rejected for ${existing.employee?.fullName || 'employee'}.`
+        : `Face registration approved for ${existing.employee?.fullName || 'employee'}!`,
+      enrollment: updated
+    });
+  } catch (err) {
+    handleRouteError(err, 'PUT /attendances/face/:employeeId/approve', res);
+  }
+});
+
+// GET /api/attendances/face/status/:employeeId
+router.get('/face/status/:employeeId', authenticate, async (req, res) => {
+  try {
+    const gId = await resolveGarageId(req);
+    const { employeeId } = req.params;
+
+    const enrollment = await prisma.faceEnrollment.findFirst({
+      where: { employeeId, garageId: gId }
+    });
+
+    res.json({
+      enrolled: Boolean(enrollment && enrollment.status === 'active'),
+      pendingApproval: Boolean(enrollment && enrollment.status === 'pending_approval'),
       status: enrollment ? enrollment.status : 'none',
+      photoUrl: enrollment ? enrollment.photoUrl : null,
       enrolledAt: enrollment ? enrollment.enrolledAt : null
     });
   } catch (err) {
@@ -924,26 +1001,110 @@ router.put('/:id/adjust', authenticate, async (req, res) => {
 // 6. GENERAL ATTENDANCE RECORDS & REPORTING
 // ─────────────────────────────────────────────────────────────
 
-// GET /api/attendances?employeeId=&date=&month=&year=
+// GET /api/attendances?employeeId=&date=&startDate=&endDate=&month=&year=&status=&department=&search=&checkType=
 router.get('/', authenticate, async (req, res) => {
   try {
-    const { employeeId, date, month, year, status } = req.query;
-    const where = { garageId: req.user.garageId, isDeleted: false };
-    if (employeeId) where.employeeId = employeeId;
-    if (status) where.status = status;
+    const gId = await resolveGarageId(req);
+    if (!gId) return res.status(400).json({ error: 'No garage associated with this account.' });
+
+    const {
+      employeeId,
+      date,
+      startDate,
+      endDate,
+      month,
+      year,
+      status,
+      department,
+      search,
+      checkType
+    } = req.query;
+
+    const where = { garageId: gId, isDeleted: false };
+    const role = (req.user?.role || '').toLowerCase();
+    const isPrivileged = ['admin', 'manager', 'hr', 'coder'].includes(role);
+
+    if (!isPrivileged) {
+      const ownEmp = await prisma.employee.findFirst({
+        where: { garageId: gId, userId: req.user.id, isDeleted: false },
+        select: { id: true }
+      });
+      if (!ownEmp) return res.json([]);
+      where.employeeId = ownEmp.id;
+    } else if (employeeId) {
+      where.employeeId = employeeId;
+    }
+
+    if (status) {
+      if (status === 'Late') {
+        where.OR = [{ status: 'Late' }, { lateMinutes: { gt: 0 } }];
+      } else if (status === 'On Leave' || status === 'Leave') {
+        where.status = { in: ['Leave', 'On Leave'] };
+      } else {
+        where.status = status;
+      }
+    }
+
+    if (checkType === 'hasCheckIn') {
+      where.checkIn = { not: null };
+    } else if (checkType === 'hasCheckOut') {
+      where.checkOut = { not: null };
+    } else if (checkType === 'missingCheckOut') {
+      where.checkIn = { not: null };
+      where.checkOut = null;
+    }
+
     if (date) {
       const d = new Date(date);
+      d.setHours(0, 0, 0, 0);
       const next = new Date(d);
       next.setDate(d.getDate() + 1);
       where.attendanceDate = { gte: d, lt: next };
+    } else if (startDate || endDate) {
+      const range = {};
+      if (startDate) {
+        const s = new Date(startDate);
+        s.setHours(0, 0, 0, 0);
+        range.gte = s;
+      }
+      if (endDate) {
+        const e = new Date(endDate);
+        e.setHours(23, 59, 59, 999);
+        range.lte = e;
+      }
+      where.attendanceDate = range;
     } else if (month && year) {
       const start = new Date(parseInt(year, 10), parseInt(month, 10) - 1, 1);
       const end = new Date(parseInt(year, 10), parseInt(month, 10), 1);
       where.attendanceDate = { gte: start, lt: end };
     }
+
+    const employeeWhere = {};
+    if (department) employeeWhere.department = department;
+    if (search && search.trim()) {
+      const q = search.trim();
+      employeeWhere.OR = [
+        { fullName: { contains: q, mode: 'insensitive' } },
+        { employeeNumber: { contains: q, mode: 'insensitive' } }
+      ];
+    }
+    if (Object.keys(employeeWhere).length > 0) {
+      where.employee = employeeWhere;
+    }
+
     const records = await prisma.attendance.findMany({
       where,
-      include: { employee: { select: { fullName: true, employeeNumber: true, roleId: true, department: true } } },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            fullName: true,
+            employeeNumber: true,
+            roleId: true,
+            department: true
+          }
+        }
+      },
       orderBy: { attendanceDate: 'desc' }
     });
     res.json(records);

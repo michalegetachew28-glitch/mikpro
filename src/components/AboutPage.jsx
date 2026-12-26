@@ -213,7 +213,6 @@ const AboutPage = () => {
 
       <main className="about-page-main">
         <section className="about-page-hero">
-          <p className="hero-brand-eyebrow">{copy.eyebrow}</p>
           <h1 className="about-page-h1">{copy.h1}</h1>
           <p className="about-page-lead">{copy.lead}</p>
           <div className="hero-cta" style={{ justifyContent: 'center' }}>

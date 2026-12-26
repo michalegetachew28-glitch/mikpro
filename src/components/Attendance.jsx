@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '../services/api';
 import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
+import { detectFace, captureFrameSnapshot } from '../utils/faceRecognition';
 import {
   Users, CheckCircle, XCircle, Clock, CalendarCheck, BarChart2,
   Plus, Edit2, Trash2, RefreshCw, ChevronDown, Download, Search, Filter,
@@ -12,6 +13,7 @@ import { SkeletonStatsGrid, SkeletonListPage, SkeletonCardGrid } from './Skeleto
 import ErrorState from './ErrorState';
 import StaffAttendancePortal from './StaffAttendancePortal';
 import AttendanceMap from './AttendanceMap';
+import AttendanceHistory from './AttendanceHistory';
 import './Attendance.css';
 
 const STATUS_COLORS = {
@@ -26,7 +28,8 @@ export default function Attendance() {
   const { showToast, isSyncing, isInitialLoadComplete, t } = useAppContext();
   const { currentUser } = useAuth();
 
-  const isStaffOnly = !['admin', 'manager', 'coder'].includes(currentUser?.role);
+  const isStaffOnly = !['admin', 'manager', 'coder', 'hr'].includes((currentUser?.role || '').toLowerCase());
+  const isAdminRole = ['admin', 'coder', 'superadmin'].includes((currentUser?.role || '').toLowerCase());
   const [activeTab, setActiveTab] = useState('live'); // 'live' | 'map' | 'portal' | 'records' | 'mark' | 'leaves'
 
   // Admin Live State
@@ -62,6 +65,38 @@ export default function Attendance() {
   const [draftAttendances, setDraftAttendances] = useState({});
   const [savingDaily, setSavingDaily] = useState(false);
 
+  const dirtyCount = useMemo(
+    () => Object.values(draftAttendances).filter(d => d?.isDirty && d?.status).length,
+    [draftAttendances]
+  );
+
+  const handleSaveManualCards = async () => {
+    const entries = Object.entries(draftAttendances).filter(([, d]) => d?.isDirty && d?.status);
+    if (entries.length === 0) {
+      showToast(t('Please select a status on at least one card before saving.'), 'warning');
+      return;
+    }
+    setSavingDaily(true);
+    try {
+      const payload = entries.map(([employeeId, d]) => ({
+        employeeId,
+        attendanceDate: markDate,
+        status: d.status,
+        checkIn: d.checkIn ? `${markDate}T${d.checkIn}:00.000Z` : null,
+        checkOut: d.checkOut ? `${markDate}T${d.checkOut}:00.000Z` : null,
+        remarks: d.remarks || 'Manual card attendance'
+      }));
+      const res = await api.bulkAttendance(payload);
+      showToast(res?.message || `${t('Saved attendance for')} ${entries.length} ${t('employees!')}`, 'success');
+      setDraftAttendances({});
+      await Promise.all([loadLiveData(liveDate), load(true)]);
+    } catch (err) {
+      showToast(`${t('Failed to save attendance')}: ${err.message}`, 'error');
+    } finally {
+      setSavingDaily(false);
+    }
+  };
+
   // Correction / Adjustment Modal (with Mandatory Audit Reason)
   const [showAdjustModal, setShowAdjustModal] = useState(false);
   const [adjustTarget, setAdjustTarget] = useState(null);
@@ -77,6 +112,98 @@ export default function Attendance() {
   // Leave Modal
   const [showLeaveModal, setShowLeaveModal] = useState(false);
   const [leaveForm, setLeaveForm] = useState({ employeeId: '', leaveType: 'Annual', startDate: '', endDate: '', reason: '' });
+
+  // Admin Face Registration & Approval Modals
+  const [faceReviewTarget, setFaceReviewTarget] = useState(null);
+  const [faceRejectReason, setFaceRejectReason] = useState('');
+  const [faceActionLoading, setFaceActionLoading] = useState(false);
+  const [adminEnrollTarget, setAdminEnrollTarget] = useState(null);
+  const [adminEnrollCamActive, setAdminEnrollCamActive] = useState(false);
+  const [adminEnrollSaving, setAdminEnrollSaving] = useState(false);
+  const adminEnrollVideoRef = useRef(null);
+  const adminEnrollStreamRef = useRef(null);
+
+  const stopAdminEnrollCamera = useCallback(() => {
+    if (adminEnrollStreamRef.current) {
+      adminEnrollStreamRef.current.getTracks().forEach(tr => tr.stop());
+      adminEnrollStreamRef.current = null;
+    }
+    if (adminEnrollVideoRef.current && adminEnrollVideoRef.current.srcObject) {
+      adminEnrollVideoRef.current.srcObject.getTracks().forEach(tr => tr.stop());
+      adminEnrollVideoRef.current.srcObject = null;
+    }
+    setAdminEnrollCamActive(false);
+  }, []);
+
+  const openAdminFaceEnroll = async (emp) => {
+    setAdminEnrollTarget(emp);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 480, height: 480, facingMode: 'user' } });
+      adminEnrollStreamRef.current = stream;
+      setAdminEnrollCamActive(true);
+    } catch (err) {
+      showToast(`${t('Cannot access camera')}: ${err.message}`, 'error');
+    }
+  };
+
+  useEffect(() => {
+    if (adminEnrollTarget && adminEnrollCamActive && adminEnrollVideoRef.current && adminEnrollStreamRef.current) {
+      adminEnrollVideoRef.current.srcObject = adminEnrollStreamRef.current;
+      adminEnrollVideoRef.current.play().catch(() => {});
+    }
+  }, [adminEnrollTarget, adminEnrollCamActive]);
+
+  useEffect(() => {
+    return () => stopAdminEnrollCamera();
+  }, [stopAdminEnrollCamera]);
+
+  const handleAdminSaveFace = async () => {
+    if (!adminEnrollVideoRef.current || !adminEnrollTarget || adminEnrollSaving) return;
+    setAdminEnrollSaving(true);
+    try {
+      const detection = await detectFace(adminEnrollVideoRef.current);
+      if (!detection) {
+        showToast(t('No clear face detected. Ensure good lighting and face the camera.'), 'error');
+        setAdminEnrollSaving(false);
+        return;
+      }
+      const descriptorArr = Array.from(detection.descriptor);
+      const photo = captureFrameSnapshot(adminEnrollVideoRef.current, 320);
+      const res = await api.enrollFaceBiometrics({
+        employeeId: adminEnrollTarget.id,
+        descriptor: descriptorArr,
+        photoUrl: photo,
+        reason: 'Admin biometric face registration'
+      });
+      showToast(res?.message || t('Face registered and approved!'), 'success');
+      stopAdminEnrollCamera();
+      setAdminEnrollTarget(null);
+      await loadLiveData(liveDate);
+    } catch (err) {
+      showToast(`${t('Face registration failed')}: ${err.message}`, 'error');
+    } finally {
+      setAdminEnrollSaving(false);
+    }
+  };
+
+  const handleFaceApprovalAction = async (action) => {
+    if (!faceReviewTarget || faceActionLoading) return;
+    setFaceActionLoading(true);
+    try {
+      const res = await api.reviewFaceEnrollment(faceReviewTarget.id, {
+        action,
+        reason: faceRejectReason.trim() || undefined
+      });
+      showToast(res?.message || (action === 'approve' ? t('Face approved!') : t('Face rejected.')), 'success');
+      setFaceReviewTarget(null);
+      setFaceRejectReason('');
+      await loadLiveData(liveDate);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setFaceActionLoading(false);
+    }
+  };
 
   // Load Live Data
   const loadLiveData = useCallback(async (dateStr) => {
@@ -321,12 +448,14 @@ export default function Attendance() {
           <Compass size={16} /> {t('Attendance Map')}
         </button>
 
-        <button
-          className={`att-tab ${activeTab === 'portal' ? 'active' : ''}`}
-          onClick={() => setActiveTab('portal')}
-        >
-          <Camera size={16} /> {t('Staff Clock In / Portal')}
-        </button>
+        {!isAdminRole && (
+          <button
+            className={`att-tab ${activeTab === 'portal' ? 'active' : ''}`}
+            onClick={() => setActiveTab('portal')}
+          >
+            <Camera size={16} /> {t('Staff Clock In / Portal')}
+          </button>
+        )}
 
         <button
           className={`att-tab ${activeTab === 'records' ? 'active' : ''}`}
@@ -547,6 +676,10 @@ export default function Attendance() {
                             </span>
                           ) : emp.faceEnrolled ? (
                             <span className="att-face-enrolled">{t('Enrolled')}</span>
+                          ) : emp.faceStatus === 'pending_approval' ? (
+                            <span className="att-review-pending">{t('Pending Approval')}</span>
+                          ) : emp.faceStatus === 'rejected' ? (
+                            <span className="att-review-rejected">{t('Rejected')}</span>
                           ) : (
                             <span className="att-face-missing">{t('Not Enrolled')}</span>
                           )}
@@ -566,6 +699,26 @@ export default function Attendance() {
 
                         <td style={{ textAlign: 'right' }}>
                           <div className="att-row-actions">
+                            {isAdminRole && emp.faceStatus === 'pending_approval' && (
+                              <button
+                                type="button"
+                                className="att-btn-action review"
+                                onClick={() => { setFaceReviewTarget(emp); setFaceRejectReason(''); }}
+                                title={t('View and approve employee face registration')}
+                              >
+                                <Eye size={13} /> {t('Approve Face')}
+                              </button>
+                            )}
+                            {isAdminRole && (
+                              <button
+                                type="button"
+                                className="att-btn-action adjust"
+                                onClick={() => openAdminFaceEnroll(emp)}
+                                title={t('Register or update face biometrics for this employee')}
+                              >
+                                <Camera size={13} /> {emp.faceEnrolled ? t('Update Face') : t('Register Face')}
+                              </button>
+                            )}
                             {a?.verificationStatus === 'pending_review' && (
                               <button
                                 type="button"
@@ -603,8 +756,8 @@ export default function Attendance() {
         </div>
       )}
 
-      {/* ── 3. STAFF CLOCK IN / PORTAL TAB ── */}
-      {activeTab === 'portal' && (
+      {/* ── 3. STAFF CLOCK IN / PORTAL TAB (Excluded for Admin) ── */}
+      {activeTab === 'portal' && !isAdminRole && (
         <div className="att-tab-content">
           <StaffAttendancePortal
             onRefreshAdminData={() => loadLiveData(liveDate)}
@@ -615,63 +768,7 @@ export default function Attendance() {
       {/* ── 4. HISTORICAL RECORDS TAB ── */}
       {activeTab === 'records' && (
         <div className="att-tab-content">
-          <div className="att-filters">
-            <select className="att-select" value={filterMonth} onChange={e => setFilterMonth(Number(e.target.value))}>
-              {['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].map((m, i) => (
-                <option key={m} value={i + 1}>{t(m)}</option>
-              ))}
-            </select>
-            <select className="att-select" value={filterYear} onChange={e => setFilterYear(Number(e.target.value))}>
-              {[2024, 2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
-            </select>
-            <select className="att-select" value={filterEmp} onChange={e => setFilterEmp(e.target.value)}>
-              <option value="">{t('All Employees')}</option>
-              {employees.map(e => <option key={e.id} value={e.id}>{e.fullName}</option>)}
-            </select>
-            <select className="att-select" value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
-              <option value="">{t('All Statuses')}</option>
-              {STATUS_LIST.map(s => <option key={s} value={s}>{t(s)}</option>)}
-            </select>
-            <div className="att-search">
-              <Search size={15} />
-              <input placeholder={t('Search employee...')} value={search} onChange={e => setSearch(e.target.value)} />
-            </div>
-            <button className="att-btn att-btn-outline" onClick={exportCSV}><Download size={15} /> {t('CSV')}</button>
-          </div>
-
-          <div className="att-table-wrap">
-            <table className="att-table">
-              <thead>
-                <tr>
-                  <th>{t('Employee')}</th><th>{t('Date')}</th><th>{t('Status')}</th>
-                  <th>{t('Check In')}</th><th>{t('Check Out')}</th>
-                  <th>{t('GPS Dist')}</th><th>{t('Face Verified')}</th><th>{t('Working Hrs')}</th><th>{t('Late Min')}</th><th>{t('Remarks')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  <tr><td colSpan={10} style={{ textAlign: 'center', padding: 32 }}>{t('Loading records...')}</td></tr>
-                ) : attendances.length === 0 ? (
-                  <tr><td colSpan={10} style={{ textAlign: 'center', padding: 32, opacity: 0.6 }}>{t('No records found for this period.')}</td></tr>
-                ) : (
-                  attendances.map(a => (
-                    <tr key={a.id}>
-                      <td><strong>{a.employee?.fullName}</strong><div style={{ fontSize: '0.75rem', opacity: 0.6 }}>{a.employee?.employeeNumber}</div></td>
-                      <td>{a.attendanceDate?.split('T')[0]}</td>
-                      <td><span className={`att-badge ${a.status.toLowerCase().replace(' ', '-')}`}>{t(a.status)}</span></td>
-                      <td>{a.checkIn ? new Date(a.checkIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
-                      <td>{a.checkOut ? new Date(a.checkOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
-                      <td>{a.clockInDistance !== null && a.clockInDistance !== undefined ? `${a.clockInDistance}m` : '—'}</td>
-                      <td>{a.clockInFaceVerified ? `✓ ${t('Verified')}` : '—'}</td>
-                      <td><strong>{a.workingHours || 0} {t('hrs')}</strong></td>
-                      <td>{a.lateMinutes > 0 ? <span style={{ color: '#f59e0b', fontWeight: 600 }}>{a.lateMinutes} {t('min')}</span> : '0'}</td>
-                      <td style={{ maxWidth: 180, fontSize: '0.8rem', opacity: 0.75 }}>{a.remarks || '—'}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+          <AttendanceHistory />
         </div>
       )}
 
@@ -694,9 +791,22 @@ export default function Attendance() {
                 }}
               />
             </div>
-            <div>
-              <button className="att-btn att-btn-outline" onClick={() => load(true)}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <button className="att-btn att-btn-outline" onClick={() => load(true)} disabled={savingDaily}>
                 <RefreshCw size={15} /> {t('Sync Cards')}
+              </button>
+              <button
+                type="button"
+                className="att-btn att-btn-primary"
+                onClick={handleSaveManualCards}
+                disabled={savingDaily || dirtyCount === 0}
+              >
+                <Check size={15} />
+                <span>
+                  {savingDaily
+                    ? t('Saving...')
+                    : `${t('Save Attendance')}${dirtyCount > 0 ? ` (${dirtyCount})` : ''}`}
+                </span>
               </button>
             </div>
           </div>
@@ -938,6 +1048,107 @@ export default function Attendance() {
                   {t('Approve Attendance')}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL: ADMIN FACE REVIEW & APPROVAL ── */}
+      {faceReviewTarget && (
+        <div className="att-modal-overlay" onClick={() => setFaceReviewTarget(null)}>
+          <div className="att-modal" style={{ maxWidth: 460 }} onClick={e => e.stopPropagation()}>
+            <div className="att-modal-header">
+              <h3>{t('Review Employee Face Registration')}</h3>
+              <button className="att-modal-close" onClick={() => setFaceReviewTarget(null)}>✕</button>
+            </div>
+            <div className="att-modal-body" style={{ textAlign: 'center' }}>
+              {faceReviewTarget.facePhoto ? (
+                <img
+                  src={faceReviewTarget.facePhoto}
+                  alt={faceReviewTarget.fullName}
+                  style={{ width: 180, height: 180, borderRadius: '50%', objectFit: 'cover', border: '3px solid #f59e0b', marginBottom: 14 }}
+                />
+              ) : (
+                <div style={{ padding: 24, border: '1px dashed var(--border)', borderRadius: 12, marginBottom: 14 }}>
+                  {t('No face preview photo available.')}
+                </div>
+              )}
+              <h4 style={{ margin: '0 0 4px' }}>{faceReviewTarget.fullName}</h4>
+              <p style={{ margin: '0 0 14px', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                {faceReviewTarget.employeeNumber} • {faceReviewTarget.department}
+              </p>
+              <div className="att-form-row" style={{ textAlign: 'left' }}>
+                <label>{t('Rejection Reason (if rejecting)')}</label>
+                <input
+                  className="att-input"
+                  placeholder={t('e.g., Blurry photo, poor lighting, wrong person...')}
+                  value={faceRejectReason}
+                  onChange={e => setFaceRejectReason(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="att-modal-footer">
+              <button
+                type="button"
+                className="att-btn att-btn-danger"
+                onClick={() => handleFaceApprovalAction('reject')}
+                disabled={faceActionLoading}
+              >
+                {t('Reject')}
+              </button>
+              <button
+                type="button"
+                className="att-btn att-btn-primary"
+                onClick={() => handleFaceApprovalAction('approve')}
+                disabled={faceActionLoading}
+              >
+                {faceActionLoading ? t('Saving...') : t('Approve Face')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL: ADMIN DIRECT FACE REGISTRATION ── */}
+      {adminEnrollTarget && (
+        <div className="att-modal-overlay" onClick={() => { stopAdminEnrollCamera(); setAdminEnrollTarget(null); }}>
+          <div className="att-modal" style={{ maxWidth: 460 }} onClick={e => e.stopPropagation()}>
+            <div className="att-modal-header">
+              <h3>{t('Register Face')}: {adminEnrollTarget.fullName}</h3>
+              <button className="att-modal-close" onClick={() => { stopAdminEnrollCamera(); setAdminEnrollTarget(null); }}>✕</button>
+            </div>
+            <div className="att-modal-body" style={{ textAlign: 'center' }}>
+              <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: 12 }}>
+                {t('Position the employee face in the camera frame. Admin registrations are activated immediately.')}
+              </p>
+              <div style={{ position: 'relative', borderRadius: 14, overflow: 'hidden', background: '#0f172a', aspectRatio: '1 / 1', maxHeight: 320, margin: '0 auto' }}>
+                <video
+                  ref={adminEnrollVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              </div>
+            </div>
+            <div className="att-modal-footer">
+              <button
+                type="button"
+                className="att-btn att-btn-outline"
+                onClick={() => { stopAdminEnrollCamera(); setAdminEnrollTarget(null); }}
+                disabled={adminEnrollSaving}
+              >
+                {t('Cancel')}
+              </button>
+              <button
+                type="button"
+                className="att-btn att-btn-primary"
+                onClick={handleAdminSaveFace}
+                disabled={!adminEnrollCamActive || adminEnrollSaving}
+              >
+                <Camera size={15} />
+                <span>{adminEnrollSaving ? t('Saving...') : t('Capture & Activate Face')}</span>
+              </button>
             </div>
           </div>
         </div>

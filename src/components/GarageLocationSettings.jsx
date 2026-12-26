@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { api } from '../services/api';
 import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import {
-  MapContainer, TileLayer, Marker, Circle, useMap, useMapEvents
+  MapContainer, Marker, Circle, useMap, useMapEvents
 } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
@@ -11,6 +11,7 @@ import {
   MapPin, Navigation, Search, Save, ShieldCheck, CheckCircle2,
   AlertTriangle, RefreshCw, Layers, Clock, Camera, Compass, Sliders
 } from 'lucide-react';
+import { SatelliteTileLayer, SatelliteMapControls } from './SatelliteMapControls';
 import './GarageLocationSettings.css';
 
 // Fix Leaflet icons
@@ -71,7 +72,7 @@ const DEFAULT_LOCATION_SETTINGS = {
 export default function GarageLocationSettings() {
   const { showToast, t } = useAppContext();
   const { currentUser } = useAuth();
-  const isAdmin = ['admin', 'coder', 'superadmin'].includes(currentUser?.role);
+  const isAdmin = ['admin', 'coder', 'superadmin', 'manager'].includes((currentUser?.role || '').toLowerCase());
   const cacheKey = `mechpro_garage_location_${currentUser?.garageId || currentUser?.ownerId || 'default'}`;
 
   const readCachedSettings = () => {
@@ -98,6 +99,17 @@ export default function GarageLocationSettings() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [detectingGps, setDetectingGps] = useState(false);
+  const locMapWrapperRef = useRef(null);
+  const userEditedRef = useRef(false);
+  const gpsWatchRef = useRef(null);
+  const [mapType, setMapType] = useState(() => {
+    try { return localStorage.getItem('mechpro_map_layer') || 'street'; } catch { return 'street'; }
+  });
+
+  const handleMapTypeChange = useCallback((nextType) => {
+    setMapType(nextType);
+    try { localStorage.setItem('mechpro_map_layer', nextType); } catch {}
+  }, []);
 
   // Settings State — hydrate from localStorage cache immediately if available
   const [settings, setSettings] = useState(initialCached || DEFAULT_LOCATION_SETTINGS);
@@ -135,8 +147,8 @@ export default function GarageLocationSettings() {
           const lat = hasLat ? parseFloat(data.latitude) : (cached?.latitude ?? 9.0227);
           const lng = hasLng ? parseFloat(data.longitude) : (cached?.longitude ?? 38.7469);
           const next = {
-            latitude: lat,
-            longitude: lng,
+            latitude: userEditedRef.current ? undefined : lat,
+            longitude: userEditedRef.current ? undefined : lng,
             address: data.address || data.garageAddress || cached?.address || '',
             geofenceRadius: data.geofenceRadius || cached?.geofenceRadius || 100,
             geofenceEnabled: data.geofenceEnabled !== false,
@@ -149,11 +161,17 @@ export default function GarageLocationSettings() {
             allowSelfRegistration: Boolean(data.allowSelfRegistration),
             garageName: data.garageName || ''
           };
-          setSettings(next);
-          setMapCenter([lat, lng]);
+          setSettings(prev => ({
+            ...next,
+            latitude: userEditedRef.current ? prev.latitude : lat,
+            longitude: userEditedRef.current ? prev.longitude : lng,
+          }));
+          if (!userEditedRef.current) {
+            setMapCenter([lat, lng]);
+          }
           // Cache only if backend actually had saved coords or we didn't regress cached coords
-          if (data.hasSavedLocation !== false || !cached) {
-            writeCachedSettings(next);
+          if ((data.hasSavedLocation !== false || !cached) && !userEditedRef.current) {
+            writeCachedSettings({ ...next, latitude: lat, longitude: lng });
           }
           setLoading(false);
           setLoadFailed(false);
@@ -175,34 +193,86 @@ export default function GarageLocationSettings() {
   };
 
   // Move location pin
-  const handleLocationSelect = (lat, lng) => {
+  const handleLocationSelect = useCallback((lat, lng) => {
+    userEditedRef.current = true;
     setUserEditedCoords(true);
     setLoadFailed(false);
+    const fixedLat = parseFloat(Number(lat).toFixed(6));
+    const fixedLng = parseFloat(Number(lng).toFixed(6));
     setSettings(prev => ({
       ...prev,
-      latitude: parseFloat(lat.toFixed(6)),
-      longitude: parseFloat(lng.toFixed(6))
+      latitude: fixedLat,
+      longitude: fixedLng
     }));
-    setMapCenter([lat, lng]);
-  };
+    setMapCenter([fixedLat, fixedLng]);
+  }, []);
 
-  // Detect current GPS position
+  // Cleanup any active GPS watch on unmount
+  useEffect(() => {
+    return () => {
+      if (gpsWatchRef.current != null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(gpsWatchRef.current);
+        gpsWatchRef.current = null;
+      }
+    };
+  }, []);
+
+  // Detect current GPS position using high-accuracy refinement
   const handleDetectGps = () => {
     if (!navigator.geolocation) {
       showToast(t('Geolocation is not supported by your browser'), 'error');
       return;
     }
+    if (gpsWatchRef.current != null) {
+      navigator.geolocation.clearWatch(gpsWatchRef.current);
+      gpsWatchRef.current = null;
+    }
     setDetectingGps(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude, longitude, accuracy } = pos.coords;
+
+    let bestPos = null;
+    let settled = false;
+
+    const finish = (finalPos, err) => {
+      if (settled) return;
+      settled = true;
+      if (gpsWatchRef.current != null) {
+        navigator.geolocation.clearWatch(gpsWatchRef.current);
+        gpsWatchRef.current = null;
+      }
+      setDetectingGps(false);
+      if (finalPos) {
+        const { latitude, longitude, accuracy } = finalPos.coords;
         handleLocationSelect(latitude, longitude);
-        showToast(`${t('Garage coordinates detected via GPS (accuracy')}: ±${Math.round(accuracy)}m)`, 'success');
-        setDetectingGps(false);
+        showToast(
+          `${t('Garage coordinates detected via GPS (accuracy')}: ±${Math.round(accuracy)}m). ${t('Click Save Settings to persist.')}`,
+          'success'
+        );
+      } else if (err) {
+        showToast(`${t('GPS Detection failed')}: ${err.message}`, 'error');
+      }
+    };
+
+    const timeoutId = setTimeout(() => {
+      finish(bestPos, bestPos ? null : { message: 'GPS timeout' });
+    }, 6500);
+
+    gpsWatchRef.current = navigator.geolocation.watchPosition(
+      (pos) => {
+        if (!bestPos || pos.coords.accuracy < bestPos.coords.accuracy) {
+          bestPos = pos;
+          handleLocationSelect(pos.coords.latitude, pos.coords.longitude);
+        }
+        // Stop early once we have a high-precision lock (<= 25m)
+        if (pos.coords.accuracy <= 25) {
+          clearTimeout(timeoutId);
+          finish(pos, null);
+        }
       },
       (err) => {
-        showToast(`${t('GPS Detection failed')}: ${err.message}`, 'error');
-        setDetectingGps(false);
+        if (!bestPos) {
+          clearTimeout(timeoutId);
+          finish(null, err);
+        }
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
@@ -240,7 +310,7 @@ export default function GarageLocationSettings() {
 
   // Save Settings
   const handleSave = async (e) => {
-    e.preventDefault();
+    if (e?.preventDefault) e.preventDefault();
     if (!isAdmin) {
       showToast(t('Only authorized administrators can modify garage attendance settings'), 'error');
       return;
@@ -267,15 +337,17 @@ export default function GarageLocationSettings() {
       });
       const persisted = {
         ...settings,
-        latitude: saved?.latitude ?? settings.latitude,
-        longitude: saved?.longitude ?? settings.longitude,
+        latitude: saved?.latitude != null ? parseFloat(saved.latitude) : settings.latitude,
+        longitude: saved?.longitude != null ? parseFloat(saved.longitude) : settings.longitude,
         address: saved?.address ?? settings.address,
         geofenceRadius: saved?.geofenceRadius ?? settings.geofenceRadius
       };
       setSettings(persisted);
+      setMapCenter([persisted.latitude, persisted.longitude]);
       writeCachedSettings(persisted);
       setLoadFailed(false);
       setUserEditedCoords(false);
+      userEditedRef.current = false;
       showToast(t('Official garage location & attendance rules updated successfully!'), 'success');
     } catch (err) {
       showToast(`${t('Failed to save settings')}: ${err.message}`, 'error');
@@ -371,16 +443,29 @@ export default function GarageLocationSettings() {
           </div>
 
           {/* Interactive Leaflet Map */}
-          <div className="loc-map-wrapper">
+          <div ref={locMapWrapperRef} className="loc-map-wrapper" data-map-type={mapType}>
             <MapContainer
               center={mapCenter}
               zoom={16}
+              zoomControl={false}
               scrollWheelZoom={true}
               className="loc-leaflet-container"
             >
-              <TileLayer
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              <SatelliteTileLayer mapType={mapType} />
+              <SatelliteMapControls
+                mapType={mapType}
+                onMapTypeChange={handleMapTypeChange}
+                containerRef={locMapWrapperRef}
+                defaultCenter={mapCenter}
+                defaultZoom={16}
+                onLocationDetected={(lat, lng, acc) => {
+                  handleLocationSelect(lat, lng);
+                  showToast(
+                    `${t('Garage coordinates detected via GPS (accuracy')}: ±${acc}m). ${t('Click Save Settings to persist.')}`,
+                    'success'
+                  );
+                }}
+                t={t}
               />
               <MapViewController center={mapCenter} zoom={16} />
               <MapClickHandler onLocationSelect={handleLocationSelect} />
