@@ -485,31 +485,31 @@ export default function Attendance() {
           {/* 7 Counter Stat Cards */}
           <div className="att-stats-row-7">
             <div className="att-stat-metric total">
-              <div className="metric-val">{stats.total ?? 0}</div>
+              <div className="metric-val">{liveLoading && stats.total == null ? '—' : (stats.total ?? 0)}</div>
               <div className="metric-label">{t('Total Employees')}</div>
             </div>
             <div className="att-stat-metric present">
-              <div className="metric-val">{stats.present ?? 0}</div>
+              <div className="metric-val">{liveLoading && stats.present == null ? '—' : (stats.present ?? 0)}</div>
               <div className="metric-label">{t('Present')}</div>
             </div>
             <div className="att-stat-metric absent">
-              <div className="metric-val">{stats.absent ?? 0}</div>
+              <div className="metric-val">{liveLoading && stats.absent == null ? '—' : (stats.absent ?? 0)}</div>
               <div className="metric-label">{t('Absent')}</div>
             </div>
             <div className="att-stat-metric late">
-              <div className="metric-val">{stats.late ?? 0}</div>
+              <div className="metric-val">{liveLoading && stats.late == null ? '—' : (stats.late ?? 0)}</div>
               <div className="metric-label">{t('Late')}</div>
             </div>
             <div className="att-stat-metric working">
-              <div className="metric-val">{stats.currentlyWorking ?? 0}</div>
+              <div className="metric-val">{liveLoading && stats.currentlyWorking == null ? '—' : (stats.currentlyWorking ?? 0)}</div>
               <div className="metric-label">{t('Working Now')}</div>
             </div>
             <div className="att-stat-metric clockedout">
-              <div className="metric-val">{stats.clockedOut ?? 0}</div>
+              <div className="metric-val">{liveLoading && stats.clockedOut == null ? '—' : (stats.clockedOut ?? 0)}</div>
               <div className="metric-label">{t('Clocked Out')}</div>
             </div>
             <div className="att-stat-metric pending">
-              <div className="metric-val">{stats.pendingReviews ?? 0}</div>
+              <div className="metric-val">{liveLoading && stats.pendingReviews == null ? '—' : (stats.pendingReviews ?? 0)}</div>
               <div className="metric-label">{t('Pending Reviews')}</div>
             </div>
           </div>

@@ -303,9 +303,9 @@ router.patch('/:id/approve', authenticate, async (req, res) => {
     }
 
     // Employee can only approve their own payment
-    const isEmployee = req.user.role === 'mechanic' || req.user.role === 'manager';
+    const isEmployee = !['admin', 'coder', 'cashier'].includes(String(req.user.role || '').toLowerCase());
     if (isEmployee) {
-      const emp = await prisma.employee.findFirst({ where: { userId: req.user.id, garageId: req.user.garageId } });
+      const emp = await prisma.employee.findFirst({ where: { userId: req.user.id, garageId: req.user.garageId, isDeleted: false } });
       if (!emp || emp.id !== payment.employeeId) {
         return res.status(403).json({ error: 'You can only approve your own salary payment' });
       }

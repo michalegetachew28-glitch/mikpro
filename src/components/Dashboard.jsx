@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
+import { api } from '../services/api';
 import {
   Users, Car, Wrench, DollarSign, TrendingUp, AlertTriangle,
   CheckCircle2, Clock, Trash2, CalendarClock, Package, Receipt, FileText, MessageSquare, Navigation, History, ClipboardList, Plus, Briefcase
@@ -19,19 +20,46 @@ const StatNumber = ({ value, loading }) => (
    ADMIN DASHBOARD
 ───────────────────────────────────────────── */
 const AdminDashboard = ({ navigate, context, user, isStatsLoading }) => {
-  const { customers, vehicles, repairs, inventory, t, language, formatDate } = context;
+  const { customers, vehicles, repairs, inventory, invoices, t, language, formatDate } = context;
   const activeRepairs = (repairs || []).filter(r => r.status === 'in-progress' || r.status === 'pending').length;
   const lowStockItems = (inventory || []).filter(i => i.quantity <= i.threshold);
   const todayDate = new Date().toISOString().split('T')[0];
-  const dailyRevenue = (repairs || [])
+
+  const [todayRevenueFromApi, setTodayRevenueFromApi] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    api.getRevenueSummary()
+      .then((res) => {
+        if (active && res && typeof res.today === 'number') {
+          setTodayRevenueFromApi(res.today);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [invoices?.length, repairs?.length]);
+
+  const localInvoiceToday = (invoices || [])
+    .filter(inv => {
+      if (String(inv.status || '').toLowerCase() !== 'paid') return false;
+      const rawDate = inv.date || inv.updatedAt || inv.createdAt;
+      if (!rawDate) return false;
+      return new Date(rawDate).toISOString().split('T')[0] === todayDate;
+    })
+    .reduce((sum, inv) => sum + (Number(inv.total ?? inv.amount ?? inv.subtotal) || 0), 0);
+
+  const localRepairToday = (repairs || [])
     .filter(r => {
       if (r.status !== 'completed') return false;
       const rawDate = r.completedAt || r.updatedAt || r.date || r.createdAt;
       if (!rawDate) return false;
-      const dStr = new Date(rawDate).toISOString().split('T')[0];
-      return dStr === todayDate;
+      return new Date(rawDate).toISOString().split('T')[0] === todayDate;
     })
-    .reduce((sum, r) => sum + (Number(r.laborCost) || 0), 0);
+    .reduce((sum, r) => sum + (Number(r.total ?? r.laborCost) || 0), 0);
+
+  const dailyRevenue = todayRevenueFromApi !== null
+    ? todayRevenueFromApi
+    : (localInvoiceToday > 0 ? localInvoiceToday : localRepairToday);
 
   const { attendance, salaries } = context;
   const todayAttendance = (attendance || []).filter(r => r.date === todayDate);

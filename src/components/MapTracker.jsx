@@ -102,19 +102,27 @@ const createEmployeeAvatarIcon = (employee, status) => {
 };
 
 // Auto-center map component
-const MapUpdater = ({ center, zoom, focusRequest }) => {
+const MapUpdater = ({ center, zoom, focusRequest, routeBounds }) => {
   const map = useMap();
   useEffect(() => {
+    if (focusRequest?.bounds && Array.isArray(focusRequest.bounds) && focusRequest.bounds.length === 2) {
+      map.fitBounds(focusRequest.bounds, { padding: [60, 60], maxZoom: 16 });
+      return;
+    }
     if (focusRequest?.coords) {
       map.flyTo(focusRequest.coords, focusRequest.zoom || 15);
     }
   }, [focusRequest, map]);
 
   useEffect(() => {
+    if (routeBounds && Array.isArray(routeBounds) && routeBounds.length === 2 && !focusRequest) {
+      map.fitBounds(routeBounds, { padding: [60, 60], maxZoom: 16 });
+      return;
+    }
     if (center && !focusRequest) {
       map.flyTo(center, zoom || map.getZoom());
     }
-  }, [center, zoom, focusRequest, map]);
+  }, [center, zoom, routeBounds, focusRequest, map]);
   return null;
 };
 
@@ -307,15 +315,20 @@ const MapTracker = () => {
   const handleSelectTracker = useCallback((tracker) => {
     setSelectedTrackerId(tracker.id);
     const custCoords = getCustomerCoords(tracker);
-    const mechCoords = getMechanicCoords(tracker);
-    const target = custCoords || mechCoords;
-    if (target) {
-      setFocusRequest({ coords: target, zoom: 15, ts: Date.now() });
+    const isMech = currentUser?.role?.toLowerCase() === 'mechanic' && String(tracker.mechanicId) === String(currentUser?.id);
+    const mechCoords = (isMech && mechanicCurrentPos) ? mechanicCurrentPos : getMechanicCoords(tracker);
+    if (custCoords && mechCoords) {
+      setFocusRequest({ bounds: [mechCoords, custCoords], ts: Date.now() });
+    } else {
+      const target = custCoords || mechCoords;
+      if (target) {
+        setFocusRequest({ coords: target, zoom: 15, ts: Date.now() });
+      }
     }
     if (typeof window !== 'undefined' && window.innerWidth <= 768) {
       mapContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-  }, []);
+  }, [currentUser?.id, currentUser?.role, mechanicCurrentPos]);
 
   const handleRequestAssistance = async () => {
     if (!pinningLocation) return;
@@ -446,6 +459,10 @@ const MapTracker = () => {
       mechanicLocation: startCoords,
       journeyStartTime: new Date().toISOString()
     });
+    const custCoords = getCustomerCoords(tracker);
+    if (custCoords && startCoords) {
+      setFocusRequest({ bounds: [startCoords, custCoords], ts: Date.now() });
+    }
     addNotification(t('Journey started! Tracking is live.'), 'info');
     setSimulating(true);
   };
@@ -929,6 +946,20 @@ const MapTracker = () => {
               containerRef={mapContainerRef}
               defaultCenter={[9.03, 38.74]}
               defaultZoom={12}
+              onLocationDetected={(lat, lng) => {
+                const coords = [lat, lng];
+                if (currentUser?.role?.toLowerCase() === 'mechanic') {
+                  setMechanicCurrentPos(coords);
+                  const activeJob = selectedTracker || myTrackers.find(tr => String(tr.mechanicId) === String(currentUser?.id) && ['assigned', 'started'].includes(tr.status));
+                  if (activeJob) {
+                    updateItem('trackers', activeJob.id, { mechanicLocation: coords });
+                    const custCoords = getCustomerCoords(activeJob);
+                    if (custCoords) {
+                      setFocusRequest({ bounds: [coords, custCoords], ts: Date.now() });
+                    }
+                  }
+                }
+              }}
               t={t}
             />
 
@@ -938,6 +969,14 @@ const MapTracker = () => {
 
             <MapUpdater
               focusRequest={focusRequest}
+              routeBounds={
+                !pinningLocation && selectedTracker && getCustomerCoords(selectedTracker) && ((currentUser?.role?.toLowerCase() === 'mechanic' ? mechanicCurrentPos : null) || getMechanicCoords(selectedTracker))
+                  ? [
+                      (currentUser?.role?.toLowerCase() === 'mechanic' ? mechanicCurrentPos : null) || getMechanicCoords(selectedTracker),
+                      getCustomerCoords(selectedTracker)
+                    ]
+                  : null
+              }
               center={
                 pinningLocation ||
                 (currentUser?.role?.toLowerCase() === 'mechanic'
@@ -952,76 +991,97 @@ const MapTracker = () => {
               </Marker>
             )}
 
-            {/* Render all trackers for Admins, or just relevant ones for others */}
-            {myTrackers.map(tracker => {
-              const custCoords = getCustomerCoords(tracker);
-              const mechCoords = getMechanicCoords(tracker);
-              const assignedMech = staff.find(s => String(s.id) === String(tracker.mechanicId));
-              const trail = routeHistory[tracker.id] || (mechCoords ? [mechCoords] : []);
-              const startCoords = trail[0] || mechCoords;
-              const mechAvatarIcon = createEmployeeAvatarIcon(assignedMech, tracker.status);
-              return (
-              <React.Fragment key={tracker.id}>
-                {startCoords && trail.length > 1 && (
-                  <Marker position={startCoords} icon={startPointIcon}>
-                    <Popup>
-                      <div className="popup-info">
-                        <strong>{t("Start Location")}</strong><br />
-                        <small>{startCoords[0].toFixed(5)}, {startCoords[1].toFixed(5)}</small>
-                      </div>
-                    </Popup>
-                  </Marker>
-                )}
+            {/* Render trackers without duplicating the same mechanic marker on the map */}
+            {(() => {
+              const prioritized = [...myTrackers].sort((a, b) => {
+                if (a.id === selectedTracker?.id) return -1;
+                if (b.id === selectedTracker?.id) return 1;
+                if (a.status === 'started' && b.status !== 'started') return -1;
+                if (b.status === 'started' && a.status !== 'started') return 1;
+                return 0;
+              });
+              const seenMechanics = new Set();
 
-                {trail.length > 1 && (
-                  <Polyline
-                    positions={trail}
-                    color="#10b981"
-                    weight={4}
-                    opacity={0.9}
-                  />
-                )}
+              return prioritized.map(tracker => {
+                const custCoords = getCustomerCoords(tracker);
+                const isSelfMech = currentUser?.role?.toLowerCase() === 'mechanic' && String(tracker.mechanicId) === String(currentUser?.id);
+                const mechCoords = (isSelfMech && mechanicCurrentPos) ? mechanicCurrentPos : getMechanicCoords(tracker);
+                const assignedMech = staff.find(s => String(s.id) === String(tracker.mechanicId));
+                const mechKey = tracker.mechanicId ? String(tracker.mechanicId) : null;
+                const shouldRenderMech = Boolean(
+                  mechCoords &&
+                  mechKey &&
+                  !['completed', 'cancelled'].includes(tracker.status) &&
+                  !seenMechanics.has(mechKey)
+                );
+                if (shouldRenderMech) seenMechanics.add(mechKey);
 
-                {custCoords && (
-                  <Marker
-                    position={custCoords}
-                    icon={customerIcon}
-                  >
-                    <Popup>
-                      <div className="popup-info">
-                        <strong>{t("Destination")}: {customers.find(c => String(c.id) === String(tracker.customerId))?.name || t("Guest")}</strong><br />
-                        <span>{t("Status")}: <span className={`badge-${tracker.status}`}>{t(tracker.status)}</span></span><br />
-                        <small>{custCoords[0].toFixed(5)}, {custCoords[1].toFixed(5)}</small><br />
-                        <small>{new Date(tracker.timestamp).toLocaleString()}</small>
-                      </div>
-                    </Popup>
-                  </Marker>
-                )}
+                const trail = routeHistory[tracker.id] || (mechCoords ? [mechCoords] : []);
+                const startCoords = trail[0] || mechCoords;
+                const mechAvatarIcon = createEmployeeAvatarIcon(assignedMech, tracker.status);
+                return (
+                <React.Fragment key={tracker.id}>
+                  {shouldRenderMech && startCoords && trail.length > 1 && (
+                    <Marker position={startCoords} icon={startPointIcon}>
+                      <Popup>
+                        <div className="popup-info">
+                          <strong>{t("Start Location")}</strong><br />
+                          <small>{startCoords[0].toFixed(5)}, {startCoords[1].toFixed(5)}</small>
+                        </div>
+                      </Popup>
+                    </Marker>
+                  )}
 
-                {mechCoords && (
-                  <Marker position={mechCoords} icon={mechAvatarIcon}>
-                    <Popup>
-                      <div className="popup-info">
-                        <strong>{assignedMech?.name || t("Mechanic")}</strong><br />
-                        <span>{t("Status")}: <span className={`badge-${tracker.status}`}>{t(tracker.status)}</span></span><br />
-                        <small>{t("Current Location")}: {mechCoords[0].toFixed(5)}, {mechCoords[1].toFixed(5)}</small><br />
-                        <small>{t("Live Tracking Active")}</small>
-                      </div>
-                    </Popup>
-                  </Marker>
-                )}
+                  {shouldRenderMech && trail.length > 1 && (
+                    <Polyline
+                      positions={trail}
+                      color="#10b981"
+                      weight={4}
+                      opacity={0.9}
+                    />
+                  )}
 
-                {custCoords && mechCoords && (
-                  <Polyline
-                    positions={[mechCoords, custCoords]}
-                    color={tracker.id === selectedTrackerId ? "#4361ee" : "rgba(67, 97, 238, 0.45)"}
-                    dashArray="6, 10"
-                    weight={tracker.id === selectedTrackerId ? 4 : 2}
-                  />
-                )}
-              </React.Fragment>
-              );
-            })}
+                  {custCoords && (
+                    <Marker
+                      position={custCoords}
+                      icon={customerIcon}
+                    >
+                      <Popup>
+                        <div className="popup-info">
+                          <strong>{t("Destination")}: {customers.find(c => String(c.id) === String(tracker.customerId))?.name || t("Guest")}</strong><br />
+                          <span>{t("Status")}: <span className={`badge-${tracker.status}`}>{t(tracker.status)}</span></span><br />
+                          <small>{custCoords[0].toFixed(5)}, {custCoords[1].toFixed(5)}</small><br />
+                          <small>{new Date(tracker.timestamp).toLocaleString()}</small>
+                        </div>
+                      </Popup>
+                    </Marker>
+                  )}
+
+                  {shouldRenderMech && (
+                    <Marker position={mechCoords} icon={mechAvatarIcon}>
+                      <Popup>
+                        <div className="popup-info">
+                          <strong>{assignedMech?.name || t("Mechanic")}</strong><br />
+                          <span>{t("Status")}: <span className={`badge-${tracker.status}`}>{t(tracker.status)}</span></span><br />
+                          <small>{t("Current Location")}: {mechCoords[0].toFixed(5)}, {mechCoords[1].toFixed(5)}</small><br />
+                          <small>{t("Live Tracking Active")}</small>
+                        </div>
+                      </Popup>
+                    </Marker>
+                  )}
+
+                  {custCoords && shouldRenderMech && (
+                    <Polyline
+                      positions={[mechCoords, custCoords]}
+                      color={tracker.id === selectedTracker?.id ? "#4361ee" : "rgba(67, 97, 238, 0.45)"}
+                      dashArray="6, 10"
+                      weight={tracker.id === selectedTracker?.id ? 4 : 2}
+                    />
+                  )}
+                </React.Fragment>
+                );
+              });
+            })()}
           </MapContainer>
         </main>
       </div>

@@ -9,7 +9,6 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useAppContext } from '../context/AppContext';
 import { api } from '../services/api';
-import { SkeletonStatsGrid, SkeletonTable } from './SkeletonLoader';
 import ErrorState from './ErrorState';
 import './Revenue.css';
 
@@ -421,11 +420,7 @@ const Revenue = () => {
       { key: 'unpaidInvoices',label: t('Total Unpaid Invoices'),type: 'unpaid', value: summary?.unpaidInvoices,icon: <XCircle size={18} />,    isAmount: false }
     ];
 
-    if (loading.summary) {
-      return <SkeletonStatsGrid count={7} />;
-    }
-
-    if (error.summary) {
+    if (error.summary && !summary) {
       return <ErrorState message={error.summary} onRetry={fetchSummary} inline />;
     }
 
@@ -436,9 +431,11 @@ const Revenue = () => {
             <div className="rev-card-icon">{c.icon}</div>
             <div className="rev-card-label">{c.label}</div>
             <div className="rev-card-value">
-              {c.isAmount
-                ? fmt(c.value, t('ETB'))
-                : <>{fmtCount(c.value)} <small>{t('invoices')}</small></>
+              {loading.summary && !summary
+                ? '—'
+                : c.isAmount
+                  ? fmt(c.value, t('ETB'))
+                  : <>{fmtCount(c.value)} <small>{t('invoices')}</small></>
               }
             </div>
           </div>

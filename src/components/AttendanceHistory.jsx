@@ -406,14 +406,14 @@ export default function AttendanceHistory() {
         <div className="ah-stat-card total">
           <div className="ah-stat-icon"><Users size={20} /></div>
           <div>
-            <div className="ah-stat-val">{statsCards.totalEmployees}</div>
+            <div className="ah-stat-val">{loading && records.length === 0 ? '—' : statsCards.totalEmployees}</div>
             <div className="ah-stat-label">{t('Total Employees')}</div>
           </div>
         </div>
         <div className="ah-stat-card present">
           <div className="ah-stat-icon"><CheckCircle2 size={20} /></div>
           <div>
-            <div className="ah-stat-val">{statsCards.present}</div>
+            <div className="ah-stat-val">{loading && records.length === 0 ? '—' : statsCards.present}</div>
             <div className="ah-stat-label">{t('Present Today')}</div>
             {statsCards.isFiltered && <div className="ah-stat-sub">{t('Filtered view')}</div>}
           </div>
@@ -421,7 +421,7 @@ export default function AttendanceHistory() {
         <div className="ah-stat-card absent">
           <div className="ah-stat-icon"><XCircle size={20} /></div>
           <div>
-            <div className="ah-stat-val">{statsCards.absent}</div>
+            <div className="ah-stat-val">{loading && records.length === 0 ? '—' : statsCards.absent}</div>
             <div className="ah-stat-label">{t('Absent Today')}</div>
             {statsCards.isFiltered && <div className="ah-stat-sub">{t('Filtered view')}</div>}
           </div>
@@ -429,7 +429,7 @@ export default function AttendanceHistory() {
         <div className="ah-stat-card late">
           <div className="ah-stat-icon"><Clock size={20} /></div>
           <div>
-            <div className="ah-stat-val">{statsCards.late}</div>
+            <div className="ah-stat-val">{loading && records.length === 0 ? '—' : statsCards.late}</div>
             <div className="ah-stat-label">{t('Late Today')}</div>
             {statsCards.isFiltered && <div className="ah-stat-sub">{t('Filtered view')}</div>}
           </div>
@@ -437,7 +437,7 @@ export default function AttendanceHistory() {
         <div className="ah-stat-card leave">
           <div className="ah-stat-icon"><CalendarOff size={20} /></div>
           <div>
-            <div className="ah-stat-val">{statsCards.onLeave}</div>
+            <div className="ah-stat-val">{loading && records.length === 0 ? '—' : statsCards.onLeave}</div>
             <div className="ah-stat-label">{t('On Leave')}</div>
             {statsCards.isFiltered && <div className="ah-stat-sub">{t('Filtered view')}</div>}
           </div>
