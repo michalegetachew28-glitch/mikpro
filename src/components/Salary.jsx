@@ -140,8 +140,8 @@ export default function Salary() {
   const [saving, setSaving] = useState(false);
 
   // Global load for admins & cashiers — prioritize dashboard data first
-  const load = useCallback(async () => {
-    const hasCache = salaryCache.adminKey === cacheKey && salaryCache.admin;
+  const load = useCallback(async (force = false) => {
+    const hasCache = !force && salaryCache.adminKey === cacheKey && salaryCache.admin;
     if (!hasCache) setLoading(true);
     try {
       const dashPromise = Promise.all([
@@ -188,8 +188,8 @@ export default function Salary() {
   }, [showToast, cacheKey]);
 
   // Personal Load for Employees
-  const loadPersonalDashboard = useCallback(async () => {
-    const hasCache = salaryCache.personalKey === cacheKey && salaryCache.personal;
+  const loadPersonalDashboard = useCallback(async (force = false) => {
+    const hasCache = !force && salaryCache.personalKey === cacheKey && salaryCache.personal;
     if (!hasCache) setPersonalLoading(true);
     setPersonalError(null);
     try {
@@ -206,12 +206,14 @@ export default function Salary() {
         });
       }
     } catch (err) {
-      setPersonalError(err.message || 'Failed to load salary data');
-      showToast('Failed to load personal salary dashboard: ' + err.message, 'error');
+      if (!salaryCache.personal) {
+        setPersonalError(err.message || 'Failed to load salary data');
+      }
+      showToast(`${t('Failed to load personal salary dashboard')}: ${err.message}`, 'error');
     } finally {
       setPersonalLoading(false);
     }
-  }, [showToast, cacheKey]);
+  }, [showToast, cacheKey, t]);
 
   const loadPaymentEmployees = useCallback(async () => {
     const hasCache = salaryCache.payableKey === cacheKey && salaryCache.payable;
@@ -528,7 +530,7 @@ export default function Salary() {
             <AlertCircle size={36} color="#ef4444" style={{ marginBottom: 12 }} />
             <h3 style={{ margin: '0 0 8px' }}>{t('Unable to Load Salary Data')}</h3>
             <p style={{ color: 'var(--text-secondary)', marginBottom: 18 }}>{personalError}</p>
-            <button type="button" className="sal-btn sal-btn-primary" onClick={loadPersonalDashboard}>
+            <button type="button" className="sal-btn sal-btn-primary" onClick={() => loadPersonalDashboard(true)}>
               <RefreshCw size={15} /> {t('Retry')}
             </button>
           </div>
@@ -576,7 +578,7 @@ export default function Salary() {
             <h1 className="salary-title">{t('My Salary')}</h1>
             <p className="salary-sub">{employee.fullName} &middot; {employee.employeeNumber} &middot; {t(employee.department) || employee.department}</p>
           </div>
-          <button className="sal-btn sal-btn-outline" onClick={loadPersonalDashboard} disabled={personalLoading}>
+          <button className="sal-btn sal-btn-outline" onClick={() => loadPersonalDashboard(true)} disabled={personalLoading}>
             <RefreshCw size={15} className={personalLoading ? 'att-spin' : ''} /> {personalLoading ? t('Loading...') : t('Refresh')}
           </button>
         </div>
@@ -927,7 +929,7 @@ export default function Salary() {
           <p className="salary-sub">{t('Process payment and sync employee calculations')}</p>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button className="sal-btn sal-btn-outline" onClick={load} disabled={loading}>
+          <button className="sal-btn sal-btn-outline" onClick={() => load(true)} disabled={loading}>
             <RefreshCw size={15} className={loading ? 'att-spin' : ''} /> {loading ? t('Loading...') : t('Refresh')}
           </button>
           {showStructuresTab && (

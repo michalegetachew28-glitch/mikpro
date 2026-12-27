@@ -491,10 +491,11 @@ const Revenue = () => {
         className="rev-export-btn"
         style={{ marginLeft: 'auto', color: 'var(--primary)', borderColor: 'var(--primary)' }}
         onClick={() => { fetchSummary(); fetchList(); fetchAnalytics(); }}
+        disabled={loading.summary || loading.list || loading.analytics}
         title={t('Refresh data')}
       >
-        <RefreshCw size={14} />
-        <span>{t('Refresh')}</span>
+        <RefreshCw size={14} className={loading.summary || loading.list || loading.analytics ? 'att-spin' : ''} />
+        <span>{loading.summary || loading.list ? t('Loading...') : t('Refresh')}</span>
       </button>
     </div>
   );

@@ -126,32 +126,44 @@ async function resolveUserEmployee(req) {
   }
   if (!gId) return { gId: null, employee: null };
 
+  const includeStruct = { salaryStructures: { where: { active: true, isDeleted: false }, take: 1 } };
+
+  // 1. Check by userId + garageId (including soft-deleted so we restore instead of violating @@unique([garageId, userId]))
   let employee = await prisma.employee.findFirst({
-    where: { userId: user.id, garageId: gId, isDeleted: false },
-    include: { salaryStructures: { where: { active: true, isDeleted: false }, take: 1 } }
+    where: { userId: user.id, garageId: gId },
+    include: includeStruct
   });
 
+  if (employee && employee.isDeleted) {
+    employee = await prisma.employee.update({
+      where: { id: employee.id },
+      data: { isDeleted: false, deletedAt: null, status: 'active' },
+      include: includeStruct
+    });
+  }
+
+  // 2. Fallback: match by email/phone if not yet linked to another user
   if (!employee && (user.email || user.phone)) {
     const existingByContact = await prisma.employee.findFirst({
       where: {
         garageId: gId,
-        isDeleted: false,
         OR: [
           ...(user.email ? [{ email: user.email }] : []),
           ...(user.phone ? [{ phone: user.phone }] : [])
         ]
       },
-      include: { salaryStructures: { where: { active: true, isDeleted: false }, take: 1 } }
+      include: includeStruct
     });
     if (existingByContact) {
       employee = await prisma.employee.update({
         where: { id: existingByContact.id },
-        data: { userId: user.id },
-        include: { salaryStructures: { where: { active: true, isDeleted: false }, take: 1 } }
+        data: { userId: user.id, isDeleted: false, deletedAt: null, status: 'active' },
+        include: includeStruct
       });
     }
   }
 
+  // 3. Create new Employee record if none exists
   if (!employee) {
     const empCount = await prisma.employee.count({ where: { garageId: gId } });
     const empNum = `EMP-${String(empCount + 1).padStart(3, '0')}-${Date.now().toString().slice(-3)}`;
@@ -167,7 +179,7 @@ async function resolveUserEmployee(req) {
         department: user.role || 'Workshop',
         status: 'active'
       },
-      include: { salaryStructures: { where: { active: true, isDeleted: false }, take: 1 } }
+      include: includeStruct
     });
   }
 
