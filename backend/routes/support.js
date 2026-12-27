@@ -12,6 +12,8 @@ const router = express.Router();
 const prisma = require('../db');
 const { authenticate } = require('../middleware/auth');
 
+const { createPlatformNotification } = require('../utils/platformControls');
+
 const SUPER_ADMIN_ROLES = ['coder', 'superadmin'];
 const GARAGE_SUPPORT_ROLES = [
   'admin',
@@ -22,7 +24,8 @@ const GARAGE_SUPPORT_ROLES = [
   'storekeeper',
   'inventorymanager'
 ];
-const VALID_STATUSES = ['open', 'in_progress', 'resolved'];
+const VALID_STATUSES = ['open', 'in_progress', 'waiting_for_garage', 'resolved', 'closed'];
+const VALID_PRIORITIES = ['low', 'normal', 'high', 'urgent'];
 const VALID_MSG_TYPES = ['text', 'image', 'file', 'audio'];
 
 function isSuperAdmin(user) {
@@ -129,11 +132,21 @@ router.get('/conversations', authenticate, async (req, res) => {
       return res.status(403).json({ error: 'You do not have access to Support Center' });
     }
 
-    const { status, search } = req.query;
+    const { status, search, archived, priority } = req.query;
     const where = {};
 
     if (!superAdmin) {
       where.userId = String(req.user.id);
+    }
+
+    if (archived === 'true') {
+      where.isArchived = true;
+    } else if (archived === 'false') {
+      where.isArchived = false;
+    }
+
+    if (priority && priority !== 'all' && VALID_PRIORITIES.includes(String(priority))) {
+      where.priority = String(priority);
     }
 
     if (status && status !== 'all' && VALID_STATUSES.includes(String(status))) {
@@ -214,7 +227,7 @@ router.post('/conversations', authenticate, async (req, res) => {
       return res.status(403).json({ error: 'You do not have access to Support Center' });
     }
 
-    const { subject, forceNew, userId: targetUserId } = req.body || {};
+    const { subject, category, priority, forceNew, userId: targetUserId } = req.body || {};
 
     let ownerUser;
     if (superAdmin && targetUserId) {
@@ -255,6 +268,8 @@ router.post('/conversations', authenticate, async (req, res) => {
         garageId,
         garageName,
         subject: subject && String(subject).trim() ? String(subject).trim() : 'Platform Support',
+        category: category ? String(category).trim() : 'general',
+        priority: VALID_PRIORITIES.includes(String(priority)) ? String(priority) : 'normal',
         status: 'open'
       }
     });
@@ -525,6 +540,28 @@ router.post('/conversations/:id/messages', authenticate, async (req, res) => {
     }
 
     res.status(201).json({ message: finalMessage, conversation: updatedConv });
+
+    // Persist centralized notification for the recipient
+    if (superAdmin) {
+      await createPlatformNotification(req.app, {
+        recipientId: conversation.userId,
+        garageId: conversation.garageId,
+        type: 'support',
+        title: `Reply from MechPro Support`,
+        message: previewText,
+        link: '/support'
+      });
+    } else {
+      await createPlatformNotification(req.app, {
+        recipientId: 'devroot',
+        recipientRole: 'coder',
+        garageId: senderGarageId,
+        type: 'support',
+        title: `New Support Message (${senderGarageName})`,
+        message: previewText,
+        link: '/coder-portal'
+      });
+    }
   } catch (err) {
     console.error('[Support] POST /conversations/:id/messages error:', err);
     res.status(500).json({ error: 'Failed to send support message' });
@@ -533,7 +570,7 @@ router.post('/conversations/:id/messages', authenticate, async (req, res) => {
 
 /**
  * PATCH /api/support/conversations/:id/status
- * Super Admin only: update conversation status (open | in_progress | resolved).
+ * Super Admin only: update conversation status, priority, or archive state.
  */
 router.patch('/conversations/:id/status', authenticate, async (req, res) => {
   try {
@@ -542,9 +579,12 @@ router.patch('/conversations/:id/status', authenticate, async (req, res) => {
     }
 
     const { id } = req.params;
-    const { status } = req.body || {};
-    if (!VALID_STATUSES.includes(String(status))) {
-      return res.status(400).json({ error: 'Invalid status. Must be open, in_progress, or resolved.' });
+    const { status, priority, isArchived } = req.body || {};
+    if (status !== undefined && !VALID_STATUSES.includes(String(status))) {
+      return res.status(400).json({ error: 'Invalid status.' });
+    }
+    if (priority !== undefined && !VALID_PRIORITIES.includes(String(priority))) {
+      return res.status(400).json({ error: 'Invalid priority.' });
     }
 
     const existing = await prisma.supportConversation.findUnique({ where: { id } });
@@ -552,9 +592,14 @@ router.patch('/conversations/:id/status', authenticate, async (req, res) => {
       return res.status(404).json({ error: 'Conversation not found' });
     }
 
+    const updateData = {};
+    if (status !== undefined) updateData.status = String(status);
+    if (priority !== undefined) updateData.priority = String(priority);
+    if (typeof isArchived === 'boolean') updateData.isArchived = isArchived;
+
     const updated = await prisma.supportConversation.update({
       where: { id },
-      data: { status: String(status) }
+      data: updateData
     });
 
     const sendToUser = req.app.get('sendToUser');

@@ -754,5 +754,14 @@ module.exports = function(server) {
   // Expose sendToUser & sendToRole so REST routes (e.g. messages.js, support.js) can push to specific users/roles
   server.sendToUser = sendToUser;
   server.sendToRole = sendToRole;
+  server.broadcastAll = (msgPayload) => {
+    const msg = JSON.stringify(msgPayload);
+    wss.clients.forEach((client) => {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(msg);
+      }
+    });
+  };
+  server.sendToRole = sendToRole;
 };
 

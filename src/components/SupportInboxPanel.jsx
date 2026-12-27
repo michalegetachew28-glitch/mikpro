@@ -10,14 +10,18 @@ import {
 const STATUS_OPTIONS = [
   { value: 'open', label: 'Open', className: 'sap-sup-status-open' },
   { value: 'in_progress', label: 'In Progress', className: 'sap-sup-status-progress' },
-  { value: 'resolved', label: 'Resolved', className: 'sap-sup-status-resolved' }
+  { value: 'waiting_for_garage', label: 'Waiting for Garage', className: 'sap-sup-status-progress' },
+  { value: 'resolved', label: 'Resolved', className: 'sap-sup-status-resolved' },
+  { value: 'closed', label: 'Closed', className: 'sap-sup-status-resolved' }
 ];
 
 const STATUS_FILTERS = [
   { value: 'all', label: 'All' },
   { value: 'open', label: 'Open' },
   { value: 'in_progress', label: 'In Progress' },
-  { value: 'resolved', label: 'Resolved' }
+  { value: 'waiting_for_garage', label: 'Waiting' },
+  { value: 'resolved', label: 'Resolved' },
+  { value: 'closed', label: 'Closed' }
 ];
 
 const formatBytes = (bytes) => {

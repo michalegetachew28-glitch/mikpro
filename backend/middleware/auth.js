@@ -102,6 +102,18 @@ const authenticate = async (req, res, next) => {
     }
 
     if (activeMembership && activeMembership.garage) {
+      if (activeMembership.garage.isDeleted || activeMembership.garage.status === 'archived') {
+        return res.status(403).json({
+          error: 'This garage account has been deleted or archived. Please contact MechPro support.',
+          garageDeleted: true
+        });
+      }
+      if (activeMembership.garage.status === 'suspended') {
+        return res.status(403).json({
+          error: 'This garage account is suspended. Please contact MechPro support.',
+          suspended: true
+        });
+      }
       req.garageId = activeMembership.garageId;
       req.membership = activeMembership;
       req.garageRole = activeMembership.role;

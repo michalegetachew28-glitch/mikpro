@@ -60,6 +60,11 @@ model Garage {
   latitude        Float?
   longitude       Float?
   geofenceRadius  Float            @default(100)
+  isDeleted       Boolean          @default(false)
+  deletedAt       DateTime?
+  deletedBy       String?
+  archivedAt      DateTime?
+  suspendedAt     DateTime?
   createdAt       DateTime         @default(now())
   
   // Relations
@@ -383,22 +388,52 @@ model MaterialRequest {
 }
 
 model PlatformSettings {
-  id             String @id @default("singleton")
-  plans          Json // Store plans as JSON: [{id, name, price, duration}]
-  paymentMethods Json // Store bank accounts as JSON: [{id, type, provider, accountName, ...}]
-  taxRate        Float  @default(15.0)
-  platformFees   Float  @default(0.0)
-  trialDays      Int    @default(7)
-  garageIdCounter Int   @default(0)
+  id                        String   @id @default("singleton")
+  plans                     Json     // Store plans as JSON: [{id, name, price, duration}]
+  paymentMethods            Json     // Store bank accounts as JSON: [{id, type, provider, accountName, ...}]
+  taxRate                   Float    @default(15.0)
+  platformFees              Float    @default(0.0)
+  trialDays                 Int      @default(7)
+  garageIdCounter           Int      @default(0)
+  maintenanceMode           Boolean  @default(false)
+  maintenanceMessage        String?  @db.Text
+  maintenanceEta            String?
+  registrationOpen          Boolean  @default(true)
+  registrationClosedMessage String?  @db.Text
+  updatedBy                 String?
+  updatedAt                 DateTime @default(now()) @updatedAt
 }
 
 model ActivityLog {
-  id        String   @id @default(cuid())
-  garageId  String?
-  userId    String
-  action    String
-  details   String?
-  timestamp DateTime @default(now())
+  id            String   @id @default(cuid())
+  garageId      String?
+  userId        String
+  action        String
+  details       String?
+  previousValue Json?
+  newValue      Json?
+  result        String   @default("success")
+  timestamp     DateTime @default(now())
+
+  @@index([garageId, timestamp])
+  @@index([userId, timestamp])
+}
+
+model PlatformNotification {
+  id            String    @id @default(cuid())
+  recipientId   String
+  recipientRole String?
+  garageId      String?
+  type          String    @default("info") // message | support | garage | subscription | announcement | maintenance
+  title         String
+  message       String    @db.Text
+  link          String?
+  isRead        Boolean   @default(false)
+  readAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([recipientId, isRead, createdAt])
+  @@index([garageId, createdAt])
 }
 
 model Tracker {
@@ -787,7 +822,10 @@ model SupportConversation {
   garageId        String?
   garageName      String?
   subject         String?          @default("Platform Support")
-  status          String           @default("open") // open | in_progress | resolved
+  category        String           @default("general") // general | technical | billing | account | complaint | announcement
+  priority        String           @default("normal") // low | normal | high | urgent
+  status          String           @default("open") // open | in_progress | waiting_for_garage | resolved | closed
+  isArchived      Boolean          @default(false)
   lastMessageText String?          @db.Text
   lastMessageType String?
   lastMessageAt   DateTime?

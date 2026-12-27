@@ -91,6 +91,9 @@ const request = async (method, path, body = null, options = {}) => {
     }
 
     const data = await res.json();
+    if (res.status === 503 && data?.maintenanceMode && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mechpro:maintenance', { detail: data }));
+    }
     if (!res.ok) throw new Error(data.error || 'Request failed');
     return data;
   } finally {
@@ -128,9 +131,16 @@ export const api = {
   getMySubscription: () => request('GET', '/subscriptions/my', null, { silent: true, timeout: 8000 }),
   submitPayment: (payload) => request('POST', '/subscriptions/submit', payload),
 
-  // SETTINGS (platform plans & bank accounts)
+  // SETTINGS (platform plans, bank accounts & platform controls)
   getSettings: () => request('GET', '/settings', null, { silent: true, timeout: 8000 }),
   updateSettings: (data) => request('PATCH', '/settings', data),
+  updatePlatformControls: (data) => request('PATCH', '/settings/platform-controls', data),
+
+  // NOTIFICATIONS (centralized database-backed notifications)
+  getPlatformNotifications: (limit = 40) => request('GET', `/notifications?limit=${limit}`, null, { silent: true }),
+  markPlatformNotificationRead: (id) => request('PATCH', `/notifications/${id}/read`, null, { silent: true }),
+  markAllPlatformNotificationsRead: () => request('PATCH', '/notifications/read-all', null, { silent: true }),
+  deletePlatformNotification: (id) => request('DELETE', `/notifications/${id}`, null, { silent: true }),
 
   // GARAGE PROFILE (admin)
   getGarageProfile: () => request('GET', '/settings/garage'),
@@ -147,7 +157,14 @@ export const api = {
   getPlatformStats: () => request('GET', '/super-admin/platform-stats'),
   grantUnlimited: (id) => request('PATCH', `/super-admin/users/${id}/grant-unlimited`),
   revokeUnlimited: (id) => request('PATCH', `/super-admin/users/${id}/revoke-unlimited`),
-  deleteClient: (garageId) => request('DELETE', `/super-admin/clients/${garageId}`),
+  deleteClient: (garageId, permanent = false) =>
+    request('DELETE', `/super-admin/clients/${garageId}${permanent ? '?permanent=true&confirm=PERMANENTLY_DELETE' : ''}`),
+  restoreClient: (garageId) => request('PATCH', `/super-admin/clients/${garageId}/restore`),
+  updateClientGarage: (garageId, data) => request('PATCH', `/super-admin/clients/${garageId}`, data),
+  updateClientStatus: (garageId, status, reason) => request('PATCH', `/super-admin/clients/${garageId}/status`, { status, reason }),
+  getClientActivity: (garageId) => request('GET', `/super-admin/clients/${garageId}/activity`),
+  getPlatformAuditLogs: () => request('GET', '/super-admin/audit-logs'),
+  sendPlatformBroadcast: (data) => request('POST', '/super-admin/broadcast', data),
   platformPurge: () => request('DELETE', '/super-admin/platform-purge'),
 
   // CORE DATA (per garage)

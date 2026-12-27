@@ -53,6 +53,10 @@ const Login = () => {
   const [garageSearch, setGarageSearch] = useState('');
   const [selectedGarageId, setSelectedGarageId] = useState('');
   const selectedGarageObj = garages.find(g => g.id === selectedGarageId) || null;
+  const [registrationStatus, setRegistrationStatus] = useState({
+    open: true,
+    closedMessage: 'Garage registration is temporarily closed. Please try again later.',
+  });
 
   // Account form
   const [name, setName] = useState('');
@@ -70,6 +74,16 @@ const Login = () => {
     const savedMethod = localStorage.getItem('garage_remembered_method') || 'email';
     if (savedMethod === 'email') { if (savedId) setLoginEmail(savedId); }
     else { if (savedId) setLoginPhone(savedId); }
+    api.getSettings()
+      .then((s) => {
+        if (s && s.registrationOpen === false) {
+          setRegistrationStatus({
+            open: false,
+            closedMessage: s.registrationClosedMessage || 'Garage registration is temporarily closed. Please try again later.',
+          });
+        }
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -130,6 +144,10 @@ const Login = () => {
   const handleSignupNext = () => {
     setError('');
     if (signupStep === SIGNUP_STEP.ROLE) {
+      if (signupRole === 'admin' && !registrationStatus.open) {
+        setError(registrationStatus.closedMessage);
+        return;
+      }
       setSignupStep(signupRole === 'admin' ? SIGNUP_STEP.FORM : SIGNUP_STEP.GARAGE);
     } else if (signupStep === SIGNUP_STEP.GARAGE) {
       if (!selectedGarageId) { setError(t('Please select a garage to continue.')); return; }
@@ -515,8 +533,17 @@ const Login = () => {
                     </button>
                   ))}
                 </div>
+                {signupRole === 'admin' && !registrationStatus.open && (
+                  <div className="lp-alert" style={{ marginBottom: 12 }}>
+                    {registrationStatus.closedMessage}
+                  </div>
+                )}
                 {error && <div className="lp-alert" style={{ marginBottom: 12 }}>{error}</div>}
-                <button className="lp-submit" onClick={handleSignupNext}>
+                <button
+                  className="lp-submit"
+                  onClick={handleSignupNext}
+                  disabled={signupRole === 'admin' && !registrationStatus.open}
+                >
                   {t('Continue')} <ChevronRight size={18} />
                 </button>
               </>

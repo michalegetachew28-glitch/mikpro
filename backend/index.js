@@ -33,6 +33,8 @@ const userRoutes = require('./routes/users');
 const messageRoutes = require('./routes/messages');
 const garageRoutes = require('./routes/garages');
 const supportRoutes = require('./routes/support');
+const notificationRoutes = require('./routes/notifications');
+const maintenanceMiddleware = require('./middleware/maintenance');
 
 const { globalErrorHandler } = require('./middleware/errorHandler');
 
@@ -89,6 +91,9 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+// Platform-wide Maintenance Mode enforcement (allows health, settings, super-admin, and coder tokens)
+app.use(maintenanceMiddleware);
+
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/subscriptions', subscriptionRoutes);
@@ -119,6 +124,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/messages', messageRoutes);
 app.use('/api/garages', garageRoutes);
 app.use('/api/support', supportRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 // Global error handler — logs full error server-side, returns safe generic message to client
 app.use(globalErrorHandler);
@@ -134,6 +140,8 @@ initWebsocket(server);
 app.set('broadcastTrackerUpdate', server.broadcastTrackerUpdate);
 app.set('broadcastNewTracker', server.broadcastNewTracker);
 app.set('sendToUser', server.sendToUser);
+app.set('sendToRole', server.sendToRole);
+app.set('broadcastAll', server.broadcastAll);
 app.set('sendToRole', server.sendToRole);
 
 const PORT = process.env.PORT || 5000;

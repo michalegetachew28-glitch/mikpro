@@ -1,6 +1,7 @@
 const express = require('express');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { handleRouteError } = require('../middleware/errorHandler');
+const { recordAuditLog, createPlatformNotification } = require('../utils/platformControls');
 
 const router = express.Router();
 const prisma = require('../db');
@@ -153,7 +154,7 @@ router.patch('/users/:id/revoke-unlimited', authenticate, requireRole('superadmi
   }
 });
 
-// GET /api/super-admin/clients - All unique garages
+// GET /api/super-admin/clients - All unique garages (including soft-deleted/archived for management)
 router.get('/clients', authenticate, requireRole('superadmin', 'coder'), async (req, res) => {
   try {
     const garages = await prisma.garage.findMany({
@@ -165,19 +166,274 @@ router.get('/clients', authenticate, requireRole('superadmin', 'coder'), async (
           }
         },
         _count: {
-          select: { users: true, repairs: true, customers: true }
+          select: { users: true, repairs: true, customers: true, vehicles: true, invoices: true }
         }
-      }
+      },
+      orderBy: { createdAt: 'desc' }
     });
-    // Expose users as 'accounts' to match frontend expectations
-    const result = garages.map(g => ({
-      ...g,
-      accounts: g.users || [],
-      admin: (g.users || []).find(u => u.role === 'admin')?.name || 'N/A'
-    }));
+    const result = garages.map(g => {
+      const adminUser = (g.users || []).find(u => u.role === 'admin') || null;
+      return {
+        ...g,
+        accounts: g.users || [],
+        admin: adminUser?.name || g.ownerName || 'N/A',
+        adminUser
+      };
+    });
     res.json(result);
   } catch (err) {
     handleRouteError(err, 'GET /super-admin/clients', res);
+  }
+});
+
+// PATCH /api/super-admin/clients/:garageId - Edit garage info
+router.patch('/clients/:garageId', authenticate, requireRole('superadmin', 'coder'), async (req, res) => {
+  try {
+    const { garageId } = req.params;
+    const existing = await prisma.garage.findUnique({ where: { id: garageId } });
+    if (!existing) return res.status(404).json({ error: 'Garage not found' });
+
+    const { name, address, phone, email, ownerName, description, services } = req.body || {};
+    const updateData = {
+      ...(name !== undefined && name.trim() ? { name: name.trim() } : {}),
+      ...(address !== undefined ? { address } : {}),
+      ...(phone !== undefined ? { phone } : {}),
+      ...(email !== undefined ? { email } : {}),
+      ...(ownerName !== undefined ? { ownerName } : {}),
+      ...(description !== undefined ? { description } : {}),
+      ...(services !== undefined ? { services } : {})
+    };
+
+    const updated = await prisma.garage.update({
+      where: { id: garageId },
+      data: updateData
+    });
+
+    if (updateData.name) {
+      await prisma.user.updateMany({
+        where: { garageId },
+        data: { garageName: updateData.name }
+      });
+    }
+
+    await recordAuditLog({
+      garageId,
+      userId: req.user.id,
+      action: 'EDIT_GARAGE',
+      details: `Updated garage "${updated.name}"`,
+      previousValue: { name: existing.name, address: existing.address, phone: existing.phone, email: existing.email },
+      newValue: { name: updated.name, address: updated.address, phone: updated.phone, email: updated.email }
+    });
+
+    res.json(updated);
+  } catch (err) {
+    handleRouteError(err, 'PATCH /super-admin/clients/:garageId', res);
+  }
+});
+
+// PATCH /api/super-admin/clients/:garageId/status - Activate, Suspend, or Archive a garage
+router.patch('/clients/:garageId/status', authenticate, requireRole('superadmin', 'coder'), async (req, res) => {
+  try {
+    const { garageId } = req.params;
+    const { status, reason } = req.body || {};
+    if (!['active', 'suspended', 'archived'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid status. Must be active, suspended, or archived.' });
+    }
+
+    const existing = await prisma.garage.findUnique({
+      where: { id: garageId },
+      include: { users: { where: { role: 'admin' }, select: { id: true } } }
+    });
+    if (!existing) return res.status(404).json({ error: 'Garage not found' });
+
+    const now = new Date();
+    const updated = await prisma.$transaction(async (tx) => {
+      const g = await tx.garage.update({
+        where: { id: garageId },
+        data: {
+          status,
+          isDeleted: status === 'archived' ? existing.isDeleted : false,
+          suspendedAt: status === 'suspended' ? now : null,
+          archivedAt: status === 'archived' ? now : null
+        }
+      });
+
+      // Update users whose primary garage is this garage (and have no other active garage)
+      if (status === 'suspended' || status === 'archived') {
+        await tx.user.updateMany({
+          where: { garageId, role: { not: 'coder' } },
+          data: { status: 'suspended' }
+        });
+      } else if (status === 'active') {
+        await tx.user.updateMany({
+          where: { garageId, role: { not: 'coder' } },
+          data: { status: 'active' }
+        });
+      }
+      return g;
+    });
+
+    await recordAuditLog({
+      garageId,
+      userId: req.user.id,
+      action: `GARAGE_STATUS_${status.toUpperCase()}`,
+      details: reason || `Changed garage "${existing.name}" status from ${existing.status} to ${status}`,
+      previousValue: { status: existing.status },
+      newValue: { status }
+    });
+
+    for (const adm of existing.users || []) {
+      await createPlatformNotification(req.app, {
+        recipientId: adm.id,
+        garageId,
+        type: 'garage',
+        title: `Garage ${status === 'active' ? 'Activated' : status === 'suspended' ? 'Suspended' : 'Archived'}`,
+        message: reason || `Your garage "${existing.name}" status was updated to ${status}.`
+      });
+    }
+
+    res.json({ success: true, garage: updated });
+  } catch (err) {
+    handleRouteError(err, 'PATCH /super-admin/clients/:garageId/status', res);
+  }
+});
+
+// PATCH /api/super-admin/clients/:garageId/restore - Restore a soft-deleted or archived garage
+router.patch('/clients/:garageId/restore', authenticate, requireRole('superadmin', 'coder'), async (req, res) => {
+  try {
+    const { garageId } = req.params;
+    const existing = await prisma.garage.findUnique({
+      where: { id: garageId },
+      include: { users: { where: { role: 'admin' }, select: { id: true } } }
+    });
+    if (!existing) return res.status(404).json({ error: 'Garage not found' });
+
+    const restored = await prisma.$transaction(async (tx) => {
+      const g = await tx.garage.update({
+        where: { id: garageId },
+        data: {
+          status: 'active',
+          isDeleted: false,
+          deletedAt: null,
+          deletedBy: null,
+          archivedAt: null,
+          suspendedAt: null
+        }
+      });
+
+      await tx.garageMembership.updateMany({
+        where: { garageId, status: 'removed' },
+        data: { status: 'active', removedAt: null, removedBy: null }
+      });
+
+      await tx.user.updateMany({
+        where: { garageId, role: { not: 'coder' } },
+        data: { status: 'active' }
+      });
+
+      return g;
+    });
+
+    await recordAuditLog({
+      garageId,
+      userId: req.user.id,
+      action: 'RESTORE_GARAGE',
+      details: `Restored garage "${existing.name}"`,
+      previousValue: { status: existing.status, isDeleted: existing.isDeleted },
+      newValue: { status: 'active', isDeleted: false }
+    });
+
+    for (const adm of existing.users || []) {
+      await createPlatformNotification(req.app, {
+        recipientId: adm.id,
+        garageId,
+        type: 'garage',
+        title: 'Garage Restored',
+        message: `Your garage "${existing.name}" has been restored and is now active.`
+      });
+    }
+
+    res.json({ success: true, message: `Garage "${existing.name}" restored successfully.`, garage: restored });
+  } catch (err) {
+    handleRouteError(err, 'PATCH /super-admin/clients/:garageId/restore', res);
+  }
+});
+
+// GET /api/super-admin/clients/:garageId/activity - View garage activity history
+router.get('/clients/:garageId/activity', authenticate, requireRole('superadmin', 'coder'), async (req, res) => {
+  try {
+    const { garageId } = req.params;
+    const logs = await prisma.activityLog.findMany({
+      where: { garageId },
+      orderBy: { timestamp: 'desc' },
+      take: 100
+    });
+    res.json(logs);
+  } catch (err) {
+    handleRouteError(err, 'GET /super-admin/clients/:garageId/activity', res);
+  }
+});
+
+// GET /api/super-admin/audit-logs - Platform-wide audit logs
+router.get('/audit-logs', authenticate, requireRole('superadmin', 'coder'), async (req, res) => {
+  try {
+    const logs = await prisma.activityLog.findMany({
+      orderBy: { timestamp: 'desc' },
+      take: 150
+    });
+    res.json(logs);
+  } catch (err) {
+    handleRouteError(err, 'GET /super-admin/audit-logs', res);
+  }
+});
+
+// POST /api/super-admin/broadcast - Send announcement to selected or all active garages
+router.post('/broadcast', authenticate, requireRole('superadmin', 'coder'), async (req, res) => {
+  try {
+    const { title, message, garageIds } = req.body || {};
+    if (!message || !String(message).trim()) {
+      return res.status(400).json({ error: 'Announcement message is required' });
+    }
+
+    const whereGarage = { isDeleted: false, status: 'active' };
+    if (Array.isArray(garageIds) && garageIds.length > 0) {
+      whereGarage.id = { in: garageIds.map(String) };
+    }
+
+    const garages = await prisma.garage.findMany({
+      where: whereGarage,
+      include: {
+        users: {
+          where: { role: 'admin' },
+          select: { id: true, name: true, role: true, garageId: true, garageName: true }
+        }
+      }
+    });
+
+    let notifiedCount = 0;
+    for (const g of garages) {
+      for (const adm of g.users || []) {
+        await createPlatformNotification(req.app, {
+          recipientId: adm.id,
+          garageId: g.id,
+          type: 'announcement',
+          title: title?.trim() || 'MechPro Platform Announcement',
+          message: String(message).trim(),
+          link: '/support'
+        });
+        notifiedCount++;
+      }
+    }
+
+    await recordAuditLog({
+      userId: req.user.id,
+      action: 'SEND_PLATFORM_ANNOUNCEMENT',
+      details: `Sent announcement "${title || 'Announcement'}" to ${garages.length} garage(s) (${notifiedCount} admin recipients)`
+    });
+
+    res.json({ success: true, garagesCount: garages.length, notifiedCount });
+  } catch (err) {
+    handleRouteError(err, 'POST /super-admin/broadcast', res);
   }
 });
 
@@ -193,7 +449,11 @@ router.get('/platform-stats', authenticate, requireRole('superadmin', 'coder'), 
       inventoryCount,
       userCount,
       adminUsers,
-      allPaymentRequests
+      allPaymentRequests,
+      unreadMessagesCount,
+      openTicketsCount,
+      suspendedGaragesCount,
+      archivedGaragesCount
     ] = await Promise.all([
       prisma.garage.count(),
       prisma.repair.count(),
@@ -207,7 +467,20 @@ router.get('/platform-stats', authenticate, requireRole('superadmin', 'coder'), 
       }),
       prisma.paymentRequest.findMany({
         select: { id: true, status: true, amount: true, adminId: true }
-      })
+      }),
+      prisma.supportMessage.count({
+        where: {
+          isDeleted: false,
+          status: { not: 'read' },
+          senderRole: { notIn: ['coder', 'superadmin', 'CODER', 'SUPERADMIN'] },
+          senderId: { not: 'devroot' }
+        }
+      }),
+      prisma.supportConversation.count({
+        where: { status: { in: ['open', 'in_progress', 'waiting_for_garage'] } }
+      }),
+      prisma.garage.count({ where: { isDeleted: false, status: 'suspended' } }),
+      prisma.garage.count({ where: { OR: [{ isDeleted: true }, { status: 'archived' }] } })
     ]);
 
     // --- Client type counts ---
@@ -271,6 +544,10 @@ router.get('/platform-stats', authenticate, requireRole('superadmin', 'coder'), 
       // Subscription activity
       pendingSubscriptions,
       approvedSubscriptions,
+      unreadMessages: unreadMessagesCount,
+      openSupportTickets: openTicketsCount,
+      suspendedGarages: suspendedGaragesCount,
+      archivedGarages: archivedGaragesCount,
       // Client type breakdown
       subscriptionStats: {
         totalClients: garageCount,
@@ -289,64 +566,97 @@ router.get('/platform-stats', authenticate, requireRole('superadmin', 'coder'), 
 });
 
 
-// DELETE /api/super-admin/clients/:garageId — Permanently delete a garage + all related data
+// DELETE /api/super-admin/clients/:garageId — Soft-delete by default; permanent delete only with ?permanent=true&confirm=PERMANENTLY_DELETE
 router.delete('/clients/:garageId', authenticate, requireRole('superadmin', 'coder'), async (req, res) => {
   const { garageId } = req.params;
+  const isPermanent = req.query.permanent === 'true' && req.query.confirm === 'PERMANENTLY_DELETE';
   try {
     const garage = await prisma.garage.findUnique({ where: { id: garageId } });
     if (!garage) return res.status(404).json({ error: 'Garage not found' });
 
-    // Cascade delete in FK-safe order inside a transaction
+    if (!isPermanent) {
+      const now = new Date();
+      await prisma.$transaction(async (tx) => {
+        await tx.garage.update({
+          where: { id: garageId },
+          data: {
+            isDeleted: true,
+            status: 'archived',
+            deletedAt: now,
+            deletedBy: String(req.user.id),
+            archivedAt: now
+          }
+        });
+
+        // Mark memberships for this garage as removed without touching other garages' memberships
+        await tx.garageMembership.updateMany({
+          where: { garageId },
+          data: { status: 'removed', removedAt: now, removedBy: String(req.user.id) }
+        });
+
+        // Suspend users whose only active garage was this garage
+        const usersInGarage = await tx.user.findMany({
+          where: { garageId, role: { not: 'coder' } },
+          select: { id: true }
+        });
+        for (const u of usersInGarage) {
+          const otherActive = await tx.garageMembership.count({
+            where: {
+              userId: u.id,
+              garageId: { not: garageId },
+              status: 'active',
+              garage: { isDeleted: false, status: 'active' }
+            }
+          });
+          if (otherActive === 0) {
+            await tx.user.update({ where: { id: u.id }, data: { status: 'suspended' } });
+          }
+        }
+      });
+
+      await recordAuditLog({
+        garageId,
+        userId: req.user.id,
+        action: 'SOFT_DELETE_GARAGE',
+        details: `Archived & soft-deleted garage "${garage.name}" (financial and audit history preserved)`,
+        previousValue: { status: garage.status, isDeleted: garage.isDeleted },
+        newValue: { status: 'archived', isDeleted: true }
+      });
+
+      return res.json({
+        success: true,
+        softDeleted: true,
+        message: `Garage "${garage.name}" safely deleted & archived. Financial and audit records preserved.`
+      });
+    }
+
+    // Permanent deletion (only when explicitly confirmed)
     await prisma.$transaction(async (tx) => {
-      // 1. Delete repair parts (depends on Repair)
       const repairs = await tx.repair.findMany({ where: { garageId }, select: { id: true } });
       const repairIds = repairs.map(r => r.id);
       if (repairIds.length > 0) {
         await tx.repairPart.deleteMany({ where: { repairId: { in: repairIds } } });
       }
-
-      // 2. Delete appointments (depends on Vehicle, Customer)
       await tx.appointment.deleteMany({ where: { garageId } });
-
-      // 3. Delete repairs
       await tx.repair.deleteMany({ where: { garageId } });
-
-      // 4. Delete vehicles (depends on Customer)
       await tx.vehicle.deleteMany({ where: { garageId } });
-
-      // 5. Delete customers
       await tx.customer.deleteMany({ where: { garageId } });
-
-      // 6. Delete invoices
       await tx.invoice.deleteMany({ where: { garageId } });
-
-      // 7. Delete inventory
       await tx.inventory.deleteMany({ where: { garageId } });
-
-      // 8. Delete payment requests
       await tx.paymentRequest.deleteMany({ where: { garageId } });
 
-      // 9. Delete material requests + bonuses for users in this garage
       const garageUserIds = (await tx.user.findMany({ where: { garageId }, select: { id: true } })).map(u => u.id);
       if (garageUserIds.length > 0) {
         await tx.materialRequest.deleteMany({ where: { userId: { in: garageUserIds } } });
         await tx.bonus.deleteMany({ where: { userId: { in: garageUserIds } } });
       }
-
-      // 10. Delete staff records
       await tx.staff.deleteMany({ where: { garageId } });
-
-      // 11. Delete activity logs for this garage
       await tx.activityLog.deleteMany({ where: { garageId } });
-
-      // 12. Delete users belonging to this garage
       await tx.user.deleteMany({ where: { garageId } });
-
-      // 13. Finally delete the garage itself
       await tx.garage.delete({ where: { id: garageId } });
     });
 
-    res.json({ success: true, message: `Garage "${garage.name}" and all associated data permanently deleted.` });
+    res.json({ success: true, message: `Garage "${garage.name}" permanently deleted.` });
   } catch (err) {
     handleRouteError(err, 'DELETE /super-admin/clients/:garageId', res);
   }

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useAppContext } from '../context/AppContext';
+import { api } from '../services/api';
 import InstallPWA from './InstallPWA';
 import './InstallPWA.css';
 import {
@@ -85,6 +86,10 @@ const OverviewPanel = ({ accounts, garages, requests, onNavigate, stats }) => {
       pendingRevenue:        stats?.pendingRevenue         ?? 0,
       pendingSubscriptions:  stats?.pendingSubscriptions   ?? 0,
       approvedSubscriptions: stats?.approvedSubscriptions  ?? 0,
+      unreadMessages:        stats?.unreadMessages         ?? 0,
+      openSupportTickets:    stats?.openSupportTickets     ?? 0,
+      suspendedGarages:      stats?.suspendedGarages       ?? 0,
+      archivedGarages:       stats?.archivedGarages        ?? 0,
     };
   }, [accounts, requests, stats, garages]);
 
@@ -92,9 +97,10 @@ const OverviewPanel = ({ accounts, garages, requests, onNavigate, stats }) => {
     { label: 'Total Clients',           value: subscriptionStats.totalClients,                          icon: <Building2 size={22} />,    color: '#6366f1', nav: { tab: 'clients',       filter: 'all'      } },
     { label: 'Active Clients',           value: subscriptionStats.active,                                icon: <CheckCircle2 size={22} />, color: '#10b981', nav: { tab: 'clients',       filter: 'active'   } },
     { label: 'Pending Clients',          value: subscriptionStats.pending,                               icon: <Clock size={22} />,        color: '#f59e0b', nav: { tab: 'clients',       filter: 'pending'  } },
-    { label: 'Suspended Clients',        value: subscriptionStats.suspended,                             icon: <Activity size={22} />,     color: '#ef4444', nav: { tab: 'clients',       filter: 'suspended'} },
-    { label: 'Rejected Clients',         value: subscriptionStats.rejected,                              icon: <ShieldAlert size={22} />,  color: '#dc2626', nav: { tab: 'clients',       filter: 'rejected' } },
-    { label: 'Expired Clients',          value: subscriptionStats.expired,                               icon: <LogOut size={22} />,       color: '#7f1d1d', nav: { tab: 'clients',       filter: 'expired'  } },
+    { label: 'Suspended Clients',        value: subscriptionStats.suspendedGarages || subscriptionStats.suspended, icon: <Activity size={22} />, color: '#ef4444', nav: { tab: 'clients', filter: 'suspended'} },
+    { label: 'Archived / Deleted',       value: subscriptionStats.archivedGarages,                       icon: <Trash2 size={22} />,       color: '#64748b', nav: { tab: 'clients',       filter: 'archived' } },
+    { label: 'Unread Messages',          value: subscriptionStats.unreadMessages,                        icon: <MessageSquare size={22} />,color: '#06b6d4', nav: { tab: 'messages',      filter: 'all'      } },
+    { label: 'Open Support Tickets',     value: subscriptionStats.openSupportTickets,                    icon: <AlertTriangle size={22} />,color: '#f97316', nav: { tab: 'messages',      filter: 'all'      } },
     { label: 'Pending Subscriptions',    value: subscriptionStats.pendingSubscriptions,                  icon: <FileText size={22} />,     color: '#f87171', nav: { tab: 'subscriptions', filter: 'pending'  } },
     { label: 'Approved Subscriptions',   value: subscriptionStats.approvedSubscriptions,                 icon: <Check size={22} />,        color: '#34d399', nav: { tab: 'subscriptions', filter: 'approved' } },
     { label: 'Total Revenue',            value: `${fmt(subscriptionStats.totalRevenue)} ETB`,            icon: <Landmark size={22} />,     color: '#8b5cf6', nav: { tab: 'revenue',       filter: 'all'      } },
@@ -181,20 +187,81 @@ const ClientsPanel = ({ accounts, garages, onRefresh, filterStatus, setFilterSta
   const [onboardForm, setOnboardForm] = useState({ name: '', garageName: '', email: '', phone: '', password: '' });
   const [onboardErr, setOnboardErr] = useState('');
   const [confirmPurge, setConfirmPurge] = useState(null);
+  const [permanentConfirmText, setPermanentConfirmText] = useState('');
+  const [editGarage, setEditGarage] = useState(null);
+  const [editGarageForm, setEditGarageForm] = useState({ name: '', address: '', phone: '', email: '', ownerName: '' });
+  const [savingGarage, setSavingGarage] = useState(false);
+  const [garageLogs, setGarageLogs] = useState({});
 
   const enrichedGarages = garages;
 
   const filtered = enrichedGarages.filter(g => {
-    if (search && !g.name.toLowerCase().includes(search.toLowerCase()) &&
-      !g.id.toLowerCase().includes(search.toLowerCase())) return false;
+    const q = search.trim().toLowerCase();
+    if (q) {
+      const matchName = (g.name || '').toLowerCase().includes(q);
+      const matchId = (g.id || '').toLowerCase().includes(q) || (g.displayId || '').toLowerCase().includes(q);
+      const matchAdmin = (g.admin || '').toLowerCase().includes(q) || (g.ownerName || '').toLowerCase().includes(q);
+      const matchPhone = (g.phone || '').toLowerCase().includes(q) || (g.adminUser?.phone || '').toLowerCase().includes(q);
+      if (!matchName && !matchId && !matchAdmin && !matchPhone) return false;
+    }
 
-    if (filterStatus === 'all') return true;
-
-    if (filterStatus === 'active') return g.status === 'active';
-    if (filterStatus === 'suspended') return g.status === 'suspended';
-    
+    if (filterStatus === 'all') return !g.isDeleted;
+    if (filterStatus === 'active') return !g.isDeleted && g.status === 'active';
+    if (filterStatus === 'suspended') return !g.isDeleted && g.status === 'suspended';
+    if (filterStatus === 'archived' || filterStatus === 'deleted') return Boolean(g.isDeleted || g.status === 'archived');
     return true;
   });
+
+  const handleExpandGarage = async (garageId) => {
+    const next = expandedId === garageId ? null : garageId;
+    setExpandedId(next);
+    if (next && !garageLogs[next]) {
+      try {
+        const logs = await api.getClientActivity(next);
+        setGarageLogs(prev => ({ ...prev, [next]: Array.isArray(logs) ? logs : [] }));
+      } catch {
+        setGarageLogs(prev => ({ ...prev, [next]: [] }));
+      }
+    }
+  };
+
+  const handleSaveGarageEdit = async () => {
+    if (!editGarage) return;
+    setSavingGarage(true);
+    try {
+      await api.updateClientGarage(editGarage.id, editGarageForm);
+      showToast(`Updated "${editGarageForm.name || editGarage.name}" successfully.`, 'success');
+      setEditGarage(null);
+      onRefresh();
+    } catch (err) {
+      showToast(err.message || 'Failed to update garage.', 'danger');
+    } finally {
+      setSavingGarage(false);
+    }
+  };
+
+  const handleGarageStatusChange = async (g, nextStatus) => {
+    const label = nextStatus === 'active' ? 'Activate' : nextStatus === 'suspended' ? 'Suspend' : 'Archive';
+    if (!window.confirm(`${label} garage "${g.name}"?`)) return;
+    try {
+      await api.updateClientStatus(g.id, nextStatus);
+      showToast(`Garage "${g.name}" is now ${nextStatus}.`, 'success');
+      onRefresh();
+    } catch (err) {
+      showToast(err.message || 'Failed to update garage status.', 'danger');
+    }
+  };
+
+  const handleRestoreGarage = async (g) => {
+    if (!window.confirm(`Restore garage "${g.name}" and reactivate its access?`)) return;
+    try {
+      const res = await api.restoreClient(g.id);
+      showToast(res?.message || `Garage "${g.name}" restored.`, 'success');
+      onRefresh();
+    } catch (err) {
+      showToast(err.message || 'Failed to restore garage.', 'danger');
+    }
+  };
 
   const handleOnboard = async () => {
     setOnboardErr('');
@@ -217,18 +284,19 @@ const ClientsPanel = ({ accounts, garages, onRefresh, filterStatus, setFilterSta
     }
   };
 
-  const handlePurge = async (garageId) => {
+  const handlePurge = async (garageId, permanent = false) => {
     try {
-      const res = await deleteClientAsync(garageId);
+      const res = await api.deleteClient(garageId, permanent);
       if (res.success) {
-        showToast("Garage and all related data purged successfully.", "success");
+        showToast(res.message || (permanent ? 'Garage permanently deleted.' : 'Garage safely deleted & archived.'), 'success');
         setConfirmPurge(null);
+        setPermanentConfirmText('');
         onRefresh();
       } else {
-        showToast(res.message || "Failed to purge client.", "danger");
+        showToast(res.message || 'Failed to delete garage.', 'danger');
       }
     } catch (err) {
-      showToast(err.message || "Failed to purge client.", "danger");
+      showToast(err.message || 'Failed to delete garage.', 'danger');
     }
   };
 
@@ -266,16 +334,27 @@ const ClientsPanel = ({ accounts, garages, onRefresh, filterStatus, setFilterSta
         </button>
       </div>
 
-      <div className="sap-search-row" style={{ display: 'flex', gap: 15, alignItems: 'center' }}>
-        <div className="sap-search-wrap" style={{ flex: 1 }}>
+      <div className="sap-search-row" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="sap-search-wrap" style={{ flex: 1, minWidth: 220 }}>
           <Search size={16} className="sap-search-icon" />
-          <input className="sap-search" placeholder="Search by name, ID, owner…" value={search} onChange={e => setSearch(e.target.value)} />
+          <input className="sap-search" placeholder="Search by name, ID, owner, or phone…" value={search} onChange={e => setSearch(e.target.value)} />
         </div>
-        {filterStatus !== 'all' && (
-          <button className="sap-btn-danger sap-btn-outline" onClick={() => setFilterStatus('all')}>
-            Clear Filter: {filterStatus.toUpperCase()}
-          </button>
-        )}
+        <div className="sap-filter-row" style={{ margin: 0 }}>
+          {[
+            ['all', 'Active & Suspended'],
+            ['active', 'Active'],
+            ['suspended', 'Suspended'],
+            ['archived', 'Archived / Deleted'],
+          ].map(([k, label]) => (
+            <button
+              key={k}
+              className={`sap-btn-ghost ${filterStatus === k ? 'active' : ''}`}
+              onClick={() => setFilterStatus(k)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="sap-table-wrap">
@@ -310,18 +389,42 @@ const ClientsPanel = ({ accounts, garages, onRefresh, filterStatus, setFilterSta
                     <td>{g.admin}</td>
                     <td>{(g.accounts || []).filter(a => a.role !== 'customer').length}</td>
                     <td>{g._count?.repairs || 0}</td>
-                    <td><StatusBadge status={g.status || 'active'} /></td>
+                    <td><StatusBadge status={g.isDeleted ? 'deleted' : (g.status || 'active')} /></td>
                     <td>
                       <div className="sap-action-row">
-                        <button className="sap-icon-btn sap-icon-btn--blue" title="View details" onClick={() => setExpandedId(isExpanded ? null : g.id)}>
+                        <button className="sap-icon-btn sap-icon-btn--blue" title="View details & activity" onClick={() => handleExpandGarage(g.id)}>
                           {isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                         </button>
-                        {adminAcct && (
-                          <button className="sap-icon-btn sap-icon-btn--amber" title={adminAcct.status === 'inactive' ? 'Reinstate' : 'Suspend'} onClick={() => handleSuspendToggle(adminAcct)}>
+                        <button
+                          className="sap-icon-btn sap-icon-btn--blue"
+                          title="Edit garage info"
+                          onClick={() => {
+                            setEditGarage(g);
+                            setEditGarageForm({
+                              name: g.name || '',
+                              address: g.address || '',
+                              phone: g.phone || '',
+                              email: g.email || '',
+                              ownerName: g.ownerName || g.admin || '',
+                            });
+                          }}
+                        >
+                          <Edit3 size={15} />
+                        </button>
+                        {g.isDeleted || g.status === 'archived' ? (
+                          <button className="sap-icon-btn sap-icon-btn--green" title="Restore garage" onClick={() => handleRestoreGarage(g)}>
+                            <RefreshCw size={15} />
+                          </button>
+                        ) : (
+                          <button
+                            className="sap-icon-btn sap-icon-btn--amber"
+                            title={g.status === 'suspended' ? 'Activate garage' : 'Suspend garage'}
+                            onClick={() => handleGarageStatusChange(g, g.status === 'suspended' ? 'active' : 'suspended')}
+                          >
                             <Power size={15} />
                           </button>
                         )}
-                        <button className="sap-icon-btn sap-icon-btn--red" title="Purge client" onClick={() => setConfirmPurge(g)}>
+                        <button className="sap-icon-btn sap-icon-btn--red" title={g.isDeleted ? 'Permanently delete garage' : 'Delete / archive garage'} onClick={() => { setPermanentConfirmText(''); setConfirmPurge(g); }}>
                           <Trash2 size={15} />
                         </button>
                       </div>
@@ -454,22 +557,95 @@ const ClientsPanel = ({ accounts, garages, onRefresh, filterStatus, setFilterSta
         </div>
       )}
 
-      {/* Purge Confirm Modal */}
-      {confirmPurge && (
-        <div className="sap-modal-overlay" onClick={() => setConfirmPurge(null)}>
-          <div className="sap-modal sap-modal--danger" onClick={e => e.stopPropagation()}>
+      {/* Edit Garage Modal */}
+      {editGarage && (
+        <div className="sap-modal-overlay" onClick={() => setEditGarage(null)}>
+          <div className="sap-modal" onClick={e => e.stopPropagation()}>
             <div className="sap-modal-header">
-              <h3><AlertTriangle size={18} style={{ color: '#f43f5e' }} /> Confirm Purge</h3>
-              <button className="sap-modal-close" onClick={() => setConfirmPurge(null)}><X size={18} /></button>
+              <h3>Edit Garage: {editGarage.name}</h3>
+              <button className="sap-modal-close" onClick={() => setEditGarage(null)}><X size={18} /></button>
             </div>
             <div className="sap-modal-body">
-              <p>This will permanently delete all accounts, repairs, invoices, and data belonging to:</p>
-              <div className="sap-danger-name">{confirmPurge.name} <span className="sap-mono">({confirmPurge.id})</span></div>
-              <p style={{ color: '#f43f5e', fontSize: '0.85rem' }}>⚠ This action cannot be undone.</p>
+              {[
+                { label: 'Garage Name *', key: 'name', type: 'text' },
+                { label: 'Owner Name', key: 'ownerName', type: 'text' },
+                { label: 'Phone', key: 'phone', type: 'text' },
+                { label: 'Email', key: 'email', type: 'email' },
+                { label: 'Address', key: 'address', type: 'text' },
+              ].map(f => (
+                <div key={f.key} className="sap-form-group">
+                  <label className="sap-form-label">{f.label}</label>
+                  <input
+                    className="sap-form-input"
+                    type={f.type}
+                    value={editGarageForm[f.key] || ''}
+                    onChange={e => setEditGarageForm(p => ({ ...p, [f.key]: e.target.value }))}
+                  />
+                </div>
+              ))}
             </div>
             <div className="sap-modal-footer">
-              <button className="sap-btn-ghost" onClick={() => setConfirmPurge(null)}>Cancel</button>
-              <button className="sap-btn-danger" onClick={() => handlePurge(confirmPurge.id)}><Trash2 size={16} /> Purge Client</button>
+              <button className="sap-btn-ghost" onClick={() => setEditGarage(null)} disabled={savingGarage}>Cancel</button>
+              <button className="sap-btn-primary" onClick={handleSaveGarageEdit} disabled={savingGarage || !editGarageForm.name?.trim()}>
+                <Check size={16} /> {savingGarage ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Safe Soft-Delete / Permanent Delete Confirm Modal */}
+      {confirmPurge && (
+        <div className="sap-modal-overlay" onClick={() => { setConfirmPurge(null); setPermanentConfirmText(''); }}>
+          <div className="sap-modal sap-modal--danger" onClick={e => e.stopPropagation()}>
+            <div className="sap-modal-header">
+              <h3>
+                <AlertTriangle size={18} style={{ color: '#f43f5e' }} />{' '}
+                {confirmPurge.isDeleted ? 'Permanent Garage Deletion' : 'Delete & Archive Garage'}
+              </h3>
+              <button className="sap-modal-close" onClick={() => { setConfirmPurge(null); setPermanentConfirmText(''); }}><X size={18} /></button>
+            </div>
+            <div className="sap-modal-body">
+              <div className="sap-danger-name">{confirmPurge.name} <span className="sap-mono">({confirmPurge.displayId || confirmPurge.id})</span></div>
+              {!confirmPurge.isDeleted ? (
+                <>
+                  <p style={{ marginTop: 10 }}>
+                    Safe soft deletion will archive <strong>{confirmPurge.name}</strong>, block its login and access, and preserve all financial &amp; audit history. You can restore it anytime.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p style={{ marginTop: 10, color: '#f43f5e', fontWeight: 600 }}>
+                    This garage is already archived. Permanent deletion removes all associated records irreversibly.
+                  </p>
+                  <div className="sap-form-group" style={{ marginTop: 12 }}>
+                    <label className="sap-form-label">Type <strong>DELETE</strong> to confirm permanent deletion:</label>
+                    <input
+                      type="text"
+                      className="sap-form-input"
+                      value={permanentConfirmText}
+                      onChange={e => setPermanentConfirmText(e.target.value)}
+                      placeholder="DELETE"
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="sap-modal-footer">
+              <button className="sap-btn-ghost" onClick={() => { setConfirmPurge(null); setPermanentConfirmText(''); }}>Cancel</button>
+              {!confirmPurge.isDeleted ? (
+                <button className="sap-btn-danger" onClick={() => handlePurge(confirmPurge.id, false)}>
+                  <Trash2 size={16} /> Delete &amp; Archive
+                </button>
+              ) : (
+                <button
+                  className="sap-btn-danger"
+                  disabled={permanentConfirmText !== 'DELETE'}
+                  onClick={() => handlePurge(confirmPurge.id, true)}
+                >
+                  <Trash2 size={16} /> Permanently Delete
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -805,11 +981,22 @@ const AnalyticsPanel = ({ garages, accounts, stats }) => {
 const SystemPanel = ({ onRefresh, platformPurgeAsync }) => {
   const { t, showToast } = useAppContext();
   const [logs, setLogs] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
   const [storageKeys, setStorageKeys] = useState([]);
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [purgeInput, setPurgeInput] = useState('');
+  const [controls, setControls] = useState({
+    maintenanceMode: false,
+    maintenanceMessage: 'MechPro is currently undergoing scheduled maintenance. Please check back shortly.',
+    maintenanceEta: '',
+    registrationOpen: true,
+    registrationClosedMessage: 'Garage registration is temporarily closed. Please try again later.',
+    updatedBy: '',
+    updatedAt: null,
+  });
+  const [savingControls, setSavingControls] = useState(false);
 
-  const loadData = useCallback(() => {
+  const loadData = useCallback(async () => {
     try {
       setLogs(JSON.parse(localStorage.getItem('garage_debug_logs') || '[]'));
     } catch { setLogs([]); }
@@ -823,7 +1010,71 @@ const SystemPanel = ({ onRefresh, platformPurgeAsync }) => {
     } catch { }
     keys.sort((a, b) => b.size - a.size);
     setStorageKeys(keys);
+
+    try {
+      const [s, al] = await Promise.allSettled([
+        api.getSettings(),
+        api.getPlatformAuditLogs(),
+      ]);
+      if (s.status === 'fulfilled' && s.value) {
+        setControls({
+          maintenanceMode: Boolean(s.value.maintenanceMode),
+          maintenanceMessage: s.value.maintenanceMessage || 'MechPro is currently undergoing scheduled maintenance. Please check back shortly.',
+          maintenanceEta: s.value.maintenanceEta || '',
+          registrationOpen: s.value.registrationOpen !== false,
+          registrationClosedMessage: s.value.registrationClosedMessage || 'Garage registration is temporarily closed. Please try again later.',
+          updatedBy: s.value.updatedBy || '',
+          updatedAt: s.value.updatedAt || null,
+        });
+      }
+      if (al.status === 'fulfilled' && Array.isArray(al.value)) {
+        setAuditLogs(al.value);
+      }
+    } catch {
+      // ignore
+    }
   }, []);
+
+  const handleSavePlatformControls = async (override = {}) => {
+    const next = { ...controls, ...override };
+    if (override.maintenanceMode !== undefined && override.maintenanceMode !== controls.maintenanceMode) {
+      const msg = override.maintenanceMode
+        ? 'Enable Maintenance Mode? Normal garage users will be temporarily blocked while Platform Owner retains full access.'
+        : 'Disable Maintenance Mode and restore normal garage access?';
+      if (!window.confirm(msg)) return;
+    }
+    if (override.registrationOpen !== undefined && override.registrationOpen !== controls.registrationOpen) {
+      const msg = override.registrationOpen
+        ? 'Reopen new garage registration?'
+        : 'Close new garage registration? Existing garages will continue operating normally.';
+      if (!window.confirm(msg)) return;
+    }
+    setSavingControls(true);
+    try {
+      const updated = await api.updatePlatformControls({
+        maintenanceMode: next.maintenanceMode,
+        maintenanceMessage: next.maintenanceMessage,
+        maintenanceEta: next.maintenanceEta,
+        registrationOpen: next.registrationOpen,
+        registrationClosedMessage: next.registrationClosedMessage,
+      });
+      setControls({
+        maintenanceMode: Boolean(updated.maintenanceMode),
+        maintenanceMessage: updated.maintenanceMessage || '',
+        maintenanceEta: updated.maintenanceEta || '',
+        registrationOpen: updated.registrationOpen !== false,
+        registrationClosedMessage: updated.registrationClosedMessage || '',
+        updatedBy: updated.updatedBy || '',
+        updatedAt: updated.updatedAt || null,
+      });
+      showToast('Platform controls updated successfully.', 'success');
+      loadData();
+    } catch (err) {
+      showToast(err.message || 'Failed to update platform controls.', 'danger');
+    } finally {
+      setSavingControls(false);
+    }
+  };
 
   useEffect(() => { loadData(); }, [loadData]);
 
@@ -874,12 +1125,124 @@ const SystemPanel = ({ onRefresh, platformPurgeAsync }) => {
     <div className="sap-panel">
       <div className="sap-panel-header">
         <div>
-          <h2 className="sap-panel-title">System Operations</h2>
-          <p className="sap-panel-sub">Storage, debug logs, and platform controls</p>
+          <h2 className="sap-panel-title">Platform Control Center</h2>
+          <p className="sap-panel-sub">Maintenance mode, independent garage registration controls, audit logs, and system operations</p>
         </div>
         <div className="sap-action-row">
           <button className="sap-btn-ghost" onClick={loadData}><RefreshCw size={15} /> Refresh</button>
           <button className="sap-btn-ghost" onClick={exportAll}><Download size={15} /> Export All</button>
+        </div>
+      </div>
+
+      {/* Independent Platform Controls: Maintenance Mode & Registration */}
+      <div className="sap-sys-grid" style={{ marginBottom: 20 }}>
+        <div className="sap-chart-card">
+          <div className="sap-chart-title" style={{ justifyContent: 'space-between' }}>
+            <span><ShieldAlert size={16} /> Maintenance Mode</span>
+            <span className={`sap-badge ${controls.maintenanceMode ? 'badge-suspended' : 'badge-active'}`}>
+              {controls.maintenanceMode ? 'ON (Active)' : 'OFF (Normal)'}
+            </span>
+          </div>
+          <p style={{ fontSize: '0.82rem', opacity: 0.72, marginBottom: 12 }}>
+            Temporarily restricts normal garage users and APIs while keeping Platform Owner access active.
+          </p>
+          <div className="sap-form-group">
+            <label className="sap-form-label">Maintenance Message</label>
+            <textarea
+              className="sap-form-input sap-textarea"
+              rows={2}
+              value={controls.maintenanceMessage}
+              onChange={e => setControls(c => ({ ...c, maintenanceMessage: e.target.value }))}
+            />
+          </div>
+          <div className="sap-form-group">
+            <label className="sap-form-label">Estimated Restoration Time (Optional)</label>
+            <input
+              type="text"
+              className="sap-form-input"
+              placeholder="e.g. 2:00 PM EAT or 30 minutes"
+              value={controls.maintenanceEta}
+              onChange={e => setControls(c => ({ ...c, maintenanceEta: e.target.value }))}
+            />
+          </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
+            <button
+              type="button"
+              className={controls.maintenanceMode ? 'sap-btn-primary' : 'sap-btn-danger'}
+              disabled={savingControls}
+              onClick={() => handleSavePlatformControls({ maintenanceMode: !controls.maintenanceMode })}
+            >
+              <Power size={15} /> {controls.maintenanceMode ? 'Disable Maintenance Mode' : 'Enable Maintenance Mode'}
+            </button>
+            <button
+              type="button"
+              className="sap-btn-ghost"
+              disabled={savingControls}
+              onClick={() => handleSavePlatformControls()}
+            >
+              <Check size={15} /> Save Message &amp; ETA
+            </button>
+          </div>
+        </div>
+
+        <div className="sap-chart-card">
+          <div className="sap-chart-title" style={{ justifyContent: 'space-between' }}>
+            <span><Building2 size={16} /> Garage Registration Control</span>
+            <span className={`sap-badge ${controls.registrationOpen ? 'badge-active' : 'badge-suspended'}`}>
+              {controls.registrationOpen ? 'OPEN' : 'CLOSED'}
+            </span>
+          </div>
+          <p style={{ fontSize: '0.82rem', opacity: 0.72, marginBottom: 12 }}>
+            Operates independently from Maintenance Mode. Closing registration only blocks new garage signups; existing garages continue operating normally.
+          </p>
+          <div className="sap-form-group">
+            <label className="sap-form-label">Registration Closure Message</label>
+            <textarea
+              className="sap-form-input sap-textarea"
+              rows={2}
+              value={controls.registrationClosedMessage}
+              onChange={e => setControls(c => ({ ...c, registrationClosedMessage: e.target.value }))}
+            />
+          </div>
+          {controls.updatedAt && (
+            <div style={{ fontSize: '0.76rem', opacity: 0.65, marginBottom: 12 }}>
+              Last updated by <strong>{controls.updatedBy || 'Platform Owner'}</strong> on {new Date(controls.updatedAt).toLocaleString()}
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
+            <button
+              type="button"
+              className={controls.registrationOpen ? 'sap-btn-danger' : 'sap-btn-primary'}
+              disabled={savingControls}
+              onClick={() => handleSavePlatformControls({ registrationOpen: !controls.registrationOpen })}
+            >
+              <Power size={15} /> {controls.registrationOpen ? 'Close New Registration' : 'Reopen Registration'}
+            </button>
+            <button
+              type="button"
+              className="sap-btn-ghost"
+              disabled={savingControls}
+              onClick={() => handleSavePlatformControls()}
+            >
+              <Check size={15} /> Save Closure Message
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Platform Audit Logs */}
+      <div className="sap-chart-card" style={{ marginBottom: 20 }}>
+        <div className="sap-chart-title"><Activity size={16} /> Recent Platform Audit Logs</div>
+        <div className="sap-log-scroll" style={{ maxHeight: 220 }}>
+          {auditLogs.length === 0 ? (
+            <div className="sap-empty">No audit logs recorded yet</div>
+          ) : auditLogs.map((al) => (
+            <div key={al.id} className="sap-log-entry">
+              <span className="sap-log-time">{new Date(al.timestamp).toLocaleString()}</span>
+              <span className="sap-log-op" style={{ color: '#60a5fa' }}>{al.action}</span>
+              <span className="sap-log-msg">{al.details || '—'}</span>
+            </div>
+          ))}
         </div>
       </div>
 
@@ -1764,17 +2127,30 @@ const BroadcastPanel = ({ garages }) => {
   const { t } = useAppContext();
   const [form, setForm] = useState({ subject: '', body: '', severity: 'info', target: 'ALL' });
   const [sent, setSent] = useState(false);
-  const { addNotification } = useAppContext();
+  const { addNotification, showToast } = useAppContext();
+  const [sending, setSending] = useState(false);
 
-  const handleSend = () => {
-    if (!form.body.trim()) return;
-    const msg = form.subject ? `${form.subject}: ${form.body}` : form.body;
-    const signal = { type: 'NOTIFICATION', to: 'ALL', message: msg, notifType: form.severity, time: Date.now() };
-    localStorage.setItem('garage_realtime_signal', JSON.stringify(signal));
-    addNotification(msg, form.severity, form.target === 'ALL' ? 'ALL' : form.target);
-    setSent(true);
-    setTimeout(() => setSent(false), 3000);
-    setForm({ subject: '', body: '', severity: 'info', target: 'ALL' });
+  const handleSend = async () => {
+    if (!form.body.trim() || sending) return;
+    setSending(true);
+    try {
+      const targetIds = form.target === 'ALL' ? [] : [form.target];
+      const res = await api.sendPlatformBroadcast({
+        title: form.subject?.trim() || 'MechPro Platform Announcement',
+        message: form.body.trim(),
+        garageIds: targetIds,
+      });
+      const msg = form.subject ? `${form.subject}: ${form.body}` : form.body;
+      addNotification(msg, form.severity, form.target === 'ALL' ? 'ALL' : form.target);
+      showToast(`Announcement sent to ${res?.garagesCount || 0} garage(s).`, 'success');
+      setSent(true);
+      setTimeout(() => setSent(false), 3000);
+      setForm({ subject: '', body: '', severity: 'info', target: 'ALL' });
+    } catch (err) {
+      showToast(err.message || 'Failed to send broadcast.', 'danger');
+    } finally {
+      setSending(false);
+    }
   };
 
   const severityOpts = [
@@ -2666,26 +3042,45 @@ const SuperAdminPortal = () => {
   };
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   const loadInitialData = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
-      const [users, reqs, clients, platformStats] = await Promise.all([
-        getAllUsersAsync(),
-        getAllPaymentRequestsAsync(),
-        getClientsAsync(),
-        getPlatformStatsAsync()
+      const token = localStorage.getItem('garage_token');
+      if (!token) {
+        setLoadError('Your Platform Owner session does not have an active backend token (offline fallback login). Please sign out and sign in again to load live database records.');
+        setLoading(false);
+        return;
+      }
+
+      const [usersRes, reqsRes, clientsRes, statsRes] = await Promise.allSettled([
+        api.getAllUsers(),
+        api.getAllPaymentRequests(),
+        api.getClients(),
+        api.getPlatformStats()
       ]);
-      setAccounts(users || []);
-      setRequests(reqs || []);
-      setGarages(clients || []);
-      setStats(platformStats);
+
+      const errors = [usersRes, reqsRes, clientsRes, statsRes]
+        .filter(r => r.status === 'rejected')
+        .map(r => r.reason?.message || 'Request failed');
+
+      if (usersRes.status === 'fulfilled') setAccounts(Array.isArray(usersRes.value) ? usersRes.value : []);
+      if (reqsRes.status === 'fulfilled') setRequests(Array.isArray(reqsRes.value) ? reqsRes.value : []);
+      if (clientsRes.status === 'fulfilled') setGarages(Array.isArray(clientsRes.value) ? clientsRes.value : []);
+      if (statsRes.status === 'fulfilled') setStats(statsRes.value || null);
+
+      if (errors.length > 0) {
+        setLoadError(errors[0]);
+      }
     } catch (err) {
       console.error("Load failed", err);
+      setLoadError(err.message || 'Failed to load platform data.');
     } finally {
       setLoading(false);
     }
-  }, [getAllUsersAsync, getAllPaymentRequestsAsync, getClientsAsync, getPlatformStatsAsync]);
+  }, []);
 
   useEffect(() => {
     loadInitialData();
@@ -2790,7 +3185,17 @@ const SuperAdminPortal = () => {
             <InstallPWA />
           </div>
         </div>
-        <div className="sap-header-right">
+        <div className="sap-header-right" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <button
+            type="button"
+            className="sap-btn-ghost"
+            onClick={refresh}
+            disabled={loading}
+            title="Refresh platform data"
+          >
+            <RefreshCw size={15} className={loading ? 'att-spin' : ''} />
+            <span>{loading ? 'Loading...' : 'Refresh'}</span>
+          </button>
           <div className="sap-user-container" ref={menuRef}>
             <div className={`sap-header-user ${showUserMenu ? 'active' : ''}`} onClick={() => setShowUserMenu(!showUserMenu)}>
               <div className="sap-header-avatar">{(currentUser?.name || 'S').charAt(0)}</div>
@@ -2848,6 +3253,30 @@ const SuperAdminPortal = () => {
 
         {/* Main Content */}
         <main className="sap-main">
+          {loadError && (
+            <div style={{
+              marginBottom: 16,
+              padding: '12px 16px',
+              borderRadius: 12,
+              background: 'rgba(239, 68, 68, 0.14)',
+              border: '1px solid rgba(239, 68, 68, 0.4)',
+              color: '#fca5a5',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexWrap: 'wrap'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <AlertTriangle size={18} color="#f87171" />
+                <span>{loadError}</span>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className="sap-btn-ghost" onClick={refresh}>Retry</button>
+                <button type="button" className="sap-btn-danger" onClick={handleLogout}>Sign Out &amp; Re-login</button>
+              </div>
+            </div>
+          )}
           {panels[activeTab]}
         </main>
 

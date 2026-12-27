@@ -1,6 +1,7 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
+import { api } from './services/api';
 import NetworkStatusBar from './components/NetworkStatusBar';
 
 // Core components - No lazy loading for these to ensure immediate availability
@@ -61,8 +62,49 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
 };
 
 function App() {
-  const { currentUser, globalLoading, initializing, needsGarageSelection } = useAuth();
+  const { currentUser, globalLoading, initializing, needsGarageSelection, logout } = useAuth();
   const { pathname } = useLocation();
+  const [maintenanceState, setMaintenanceState] = useState(null);
+
+  const isPlatformOwner = ['coder', 'superadmin'].includes(String(currentUser?.role || '').toLowerCase());
+  const isPublicPath = pathname === '/' || pathname === '/about' || pathname === '/login';
+
+  useEffect(() => {
+    let active = true;
+    const checkMaintenance = async () => {
+      try {
+        const settings = await api.getSettings();
+        if (!active) return;
+        if (settings?.maintenanceMode) {
+          setMaintenanceState({
+            maintenanceMode: true,
+            maintenanceMessage: settings.maintenanceMessage || 'MechPro is currently undergoing scheduled maintenance. Please check back shortly.',
+            maintenanceEta: settings.maintenanceEta || '',
+          });
+        } else {
+          setMaintenanceState(null);
+        }
+      } catch {
+        // Ignore transient network errors on initial check
+      }
+    };
+    checkMaintenance();
+
+    const onMaint = (e) => {
+      if (e?.detail?.maintenanceMode) {
+        setMaintenanceState({
+          maintenanceMode: true,
+          maintenanceMessage: e.detail.maintenanceMessage || 'MechPro is currently undergoing scheduled maintenance.',
+          maintenanceEta: e.detail.maintenanceEta || '',
+        });
+      }
+    };
+    window.addEventListener('mechpro:maintenance', onMaint);
+    return () => {
+      active = false;
+      window.removeEventListener('mechpro:maintenance', onMaint);
+    };
+  }, [pathname, currentUser?.id]);
 
   // Keep public pages (/ and /about) indexable while preventing login/private routes from being indexed
   useEffect(() => {
@@ -119,16 +161,298 @@ function App() {
   useEffect(() => {
     if (!initializing) return;
     const t = setTimeout(() => setForceReady(true), 10000);
-    return () => clearTimeout(t);
+    // Block normal garage app access when Maintenance Mode is enabled (Platform Owner retains full access)
+  if (maintenanceState?.maintenanceMode && !isPlatformOwner && !isPublicPath) {
+    return (
+      <div style={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 24,
+        background: '#0b1120',
+        color: '#f8fafc',
+      }}>
+        <div style={{
+          maxWidth: 520,
+          width: '100%',
+          background: '#111827',
+          border: '1px solid rgba(245, 158, 11, 0.35)',
+          borderRadius: 18,
+          padding: 32,
+          textAlign: 'center',
+          boxShadow: '0 20px 60px rgba(0, 0, 0, 0.45)',
+        }}>
+          <div style={{
+            width: 56,
+            height: 56,
+            borderRadius: 14,
+            margin: '0 auto 16px',
+            background: 'rgba(245, 158, 11, 0.15)',
+            color: '#f59e0b',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 26,
+            fontWeight: 800,
+          }}>
+            🛠️
+          </div>
+          <h1 style={{ margin: '0 0 10px', fontSize: '1.45rem' }}>Scheduled Maintenance</h1>
+          <p style={{ margin: '0 0 16px', color: '#cbd5e1', lineHeight: 1.6 }}>
+            {maintenanceState.maintenanceMessage}
+          </p>
+          {maintenanceState.maintenanceEta && (
+            <div style={{
+              display: 'inline-block',
+              padding: '6px 14px',
+              borderRadius: 999,
+              background: 'rgba(59, 130, 246, 0.14)',
+              color: '#60a5fa',
+              fontSize: '0.85rem',
+              fontWeight: 600,
+              marginBottom: 20,
+            }}>
+              Estimated Restoration: {maintenanceState.maintenanceEta}
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              style={{
+                padding: '10px 18px',
+                borderRadius: 10,
+                border: 'none',
+                background: '#4361ee',
+                color: '#fff',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Check Status
+            </button>
+            {currentUser && (
+              <button
+                type="button"
+                onClick={logout}
+                style={{
+                  padding: '10px 18px',
+                  borderRadius: 10,
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  background: 'transparent',
+                  color: '#e2e8f0',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Sign Out
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return () => clearTimeout(t);
   }, [initializing]);
 
   // Block protected/auth routes until the session check (JWT validation) is complete,
   // while allowing public pages (/ and /about) to render immediately for visitors & crawlers.
   if (initializing && !forceReady && pathname !== '/' && pathname !== '/about') {
+    // Block normal garage app access when Maintenance Mode is enabled (Platform Owner retains full access)
+  if (maintenanceState?.maintenanceMode && !isPlatformOwner && !isPublicPath) {
     return (
+      <div style={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 24,
+        background: '#0b1120',
+        color: '#f8fafc',
+      }}>
+        <div style={{
+          maxWidth: 520,
+          width: '100%',
+          background: '#111827',
+          border: '1px solid rgba(245, 158, 11, 0.35)',
+          borderRadius: 18,
+          padding: 32,
+          textAlign: 'center',
+          boxShadow: '0 20px 60px rgba(0, 0, 0, 0.45)',
+        }}>
+          <div style={{
+            width: 56,
+            height: 56,
+            borderRadius: 14,
+            margin: '0 auto 16px',
+            background: 'rgba(245, 158, 11, 0.15)',
+            color: '#f59e0b',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 26,
+            fontWeight: 800,
+          }}>
+            🛠️
+          </div>
+          <h1 style={{ margin: '0 0 10px', fontSize: '1.45rem' }}>Scheduled Maintenance</h1>
+          <p style={{ margin: '0 0 16px', color: '#cbd5e1', lineHeight: 1.6 }}>
+            {maintenanceState.maintenanceMessage}
+          </p>
+          {maintenanceState.maintenanceEta && (
+            <div style={{
+              display: 'inline-block',
+              padding: '6px 14px',
+              borderRadius: 999,
+              background: 'rgba(59, 130, 246, 0.14)',
+              color: '#60a5fa',
+              fontSize: '0.85rem',
+              fontWeight: 600,
+              marginBottom: 20,
+            }}>
+              Estimated Restoration: {maintenanceState.maintenanceEta}
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              style={{
+                padding: '10px 18px',
+                borderRadius: 10,
+                border: 'none',
+                background: '#4361ee',
+                color: '#fff',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Check Status
+            </button>
+            {currentUser && (
+              <button
+                type="button"
+                onClick={logout}
+                style={{
+                  padding: '10px 18px',
+                  borderRadius: 10,
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  background: 'transparent',
+                  color: '#e2e8f0',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Sign Out
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
       <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 16, background: 'var(--bg-main, #f4f7fe)' }}>
         <div className="loader-spinner" style={{ width: 48, height: 48 }} />
         <p style={{ color: 'var(--text-secondary, #6b7280)', fontSize: '0.9rem', margin: 0 }}>Loading your session...</p>
+      </div>
+    );
+  }
+
+  // Block normal garage app access when Maintenance Mode is enabled (Platform Owner retains full access)
+  if (maintenanceState?.maintenanceMode && !isPlatformOwner && !isPublicPath) {
+    return (
+      <div style={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 24,
+        background: '#0b1120',
+        color: '#f8fafc',
+      }}>
+        <div style={{
+          maxWidth: 520,
+          width: '100%',
+          background: '#111827',
+          border: '1px solid rgba(245, 158, 11, 0.35)',
+          borderRadius: 18,
+          padding: 32,
+          textAlign: 'center',
+          boxShadow: '0 20px 60px rgba(0, 0, 0, 0.45)',
+        }}>
+          <div style={{
+            width: 56,
+            height: 56,
+            borderRadius: 14,
+            margin: '0 auto 16px',
+            background: 'rgba(245, 158, 11, 0.15)',
+            color: '#f59e0b',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 26,
+            fontWeight: 800,
+          }}>
+            🛠️
+          </div>
+          <h1 style={{ margin: '0 0 10px', fontSize: '1.45rem' }}>Scheduled Maintenance</h1>
+          <p style={{ margin: '0 0 16px', color: '#cbd5e1', lineHeight: 1.6 }}>
+            {maintenanceState.maintenanceMessage}
+          </p>
+          {maintenanceState.maintenanceEta && (
+            <div style={{
+              display: 'inline-block',
+              padding: '6px 14px',
+              borderRadius: 999,
+              background: 'rgba(59, 130, 246, 0.14)',
+              color: '#60a5fa',
+              fontSize: '0.85rem',
+              fontWeight: 600,
+              marginBottom: 20,
+            }}>
+              Estimated Restoration: {maintenanceState.maintenanceEta}
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              style={{
+                padding: '10px 18px',
+                borderRadius: 10,
+                border: 'none',
+                background: '#4361ee',
+                color: '#fff',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Check Status
+            </button>
+            {currentUser && (
+              <button
+                type="button"
+                onClick={logout}
+                style={{
+                  padding: '10px 18px',
+                  borderRadius: 10,
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  background: 'transparent',
+                  color: '#e2e8f0',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Sign Out
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     );
   }

@@ -6,6 +6,7 @@ const router = express.Router();
 const prisma = require('../db');
 const { handleRouteError } = require('../middleware/errorHandler');
 const { validateStrongPassword } = require('../utils/passwordPolicy');
+const { getPlatformSettingsCached } = require('../utils/platformControls');
 
 // POST /api/auth/register
 router.post('/register', async (req, res) => {
@@ -14,6 +15,31 @@ router.post('/register', async (req, res) => {
 
     if (!name || !phone || !password) {
       return res.status(400).json({ error: 'Name, phone and password are required' });
+    }
+
+    const isNewGarageSignup = role === 'admin' || !role;
+    if (isNewGarageSignup) {
+      let isCoderOnboarding = false;
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        try {
+          const dec = jwt.verify(authHeader.split(' ')[1], process.env.JWT_SECRET);
+          const r = String(dec?.role || '').toLowerCase();
+          isCoderOnboarding = dec?.id === 'devroot' || r === 'coder' || r === 'superadmin';
+        } catch {
+          isCoderOnboarding = false;
+        }
+      }
+
+      if (!isCoderOnboarding) {
+        const settings = await getPlatformSettingsCached();
+        if (settings && settings.registrationOpen === false) {
+          return res.status(403).json({
+            error: settings.registrationClosedMessage || 'Garage registration is temporarily closed. Please try again later.',
+            registrationClosed: true
+          });
+        }
+      }
     }
 
     if (role === 'admin' || !role) {
@@ -430,13 +456,13 @@ router.post('/login', async (req, res) => {
       where: { OR: [{ email: emailOrPhone }, { phone: emailOrPhone }] },
       include: {
         garage: {
-          select: { id: true, displayId: true, name: true, address: true, phone: true, logoUrl: true, status: true }
+          select: { id: true, displayId: true, name: true, address: true, phone: true, logoUrl: true, status: true, isDeleted: true }
         },
         garageMemberships: {
           where: { status: { in: ['active', 'pending', 'invited'] } },
           include: {
             garage: {
-              select: { id: true, ownerId: true, displayId: true, name: true, address: true, phone: true, logoUrl: true, status: true }
+              select: { id: true, ownerId: true, displayId: true, name: true, address: true, phone: true, logoUrl: true, status: true, isDeleted: true }
             }
           },
           orderBy: { joinedAt: 'asc' }
@@ -479,7 +505,26 @@ router.post('/login', async (req, res) => {
       memberships = [created];
     }
 
-    const activeMemberships = memberships.filter(m => m.status === 'active');
+    // Check if user's garages are deleted/archived/suspended
+    const nonDeletedMemberships = memberships.filter(
+      (m) => m.status === 'active' && m.garage && !m.garage.isDeleted && m.garage.status !== 'archived'
+    );
+    const activeUsableMemberships = nonDeletedMemberships.filter((m) => m.garage.status !== 'suspended');
+
+    if (nonDeletedMemberships.length === 0 && user.garage && (user.garage.isDeleted || user.garage.status === 'archived')) {
+      return res.status(403).json({
+        error: 'This garage account has been deleted or archived. Please contact MechPro support.',
+        garageDeleted: true
+      });
+    }
+    if (activeUsableMemberships.length === 0 && nonDeletedMemberships.length > 0) {
+      return res.status(403).json({
+        error: 'Your garage account is currently suspended. Please contact MechPro support.',
+        suspended: true
+      });
+    }
+
+    const activeMemberships = activeUsableMemberships.length > 0 ? activeUsableMemberships : memberships.filter(m => m.status === 'active');
     const currentMembership =
       activeMemberships.find(m => m.garageId === user.garageId) ||
       activeMemberships[0] ||
