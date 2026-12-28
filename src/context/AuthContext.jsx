@@ -800,9 +800,9 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
-  const deleteClientAsync = useCallback(async (garageId) => {
+  const deleteClientAsync = useCallback(async (garageId, permanent = false) => {
     try {
-      await api.deleteClient(garageId);
+      await api.deleteClient(garageId, permanent);
       return { success: true };
     } catch (err) {
       return { success: false, message: err.message };

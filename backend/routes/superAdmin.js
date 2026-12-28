@@ -636,23 +636,89 @@ router.delete('/clients/:garageId', authenticate, requireRole('superadmin', 'cod
       const repairIds = repairs.map(r => r.id);
       if (repairIds.length > 0) {
         await tx.repairPart.deleteMany({ where: { repairId: { in: repairIds } } });
+        await tx.repairStatusHistory.deleteMany({ where: { repairId: { in: repairIds } } });
       }
+      await tx.tracker.deleteMany({ where: { garageId } });
+      await tx.materialRequest.deleteMany({ where: { garageId } });
       await tx.appointment.deleteMany({ where: { garageId } });
+      await tx.invoice.deleteMany({ where: { garageId } });
       await tx.repair.deleteMany({ where: { garageId } });
       await tx.vehicle.deleteMany({ where: { garageId } });
       await tx.customer.deleteMany({ where: { garageId } });
-      await tx.invoice.deleteMany({ where: { garageId } });
       await tx.inventory.deleteMany({ where: { garageId } });
       await tx.paymentRequest.deleteMany({ where: { garageId } });
+      await tx.paymentAccount.deleteMany({ where: { garageId } });
+      await tx.garageBillingSettings.deleteMany({ where: { garageId } });
 
-      const garageUserIds = (await tx.user.findMany({ where: { garageId }, select: { id: true } })).map(u => u.id);
-      if (garageUserIds.length > 0) {
-        await tx.materialRequest.deleteMany({ where: { userId: { in: garageUserIds } } });
-        await tx.bonus.deleteMany({ where: { userId: { in: garageUserIds } } });
-      }
+      // HR, attendance & payroll records
+      await tx.salaryPayment.deleteMany({ where: { garageId } });
+      await tx.salaryCalculation.deleteMany({ where: { garageId } });
+      await tx.salaryPeriod.deleteMany({ where: { garageId } });
+      await tx.salaryStructure.deleteMany({ where: { garageId } });
+      await tx.faceEnrollment.deleteMany({ where: { garageId } });
+      await tx.leaveRequest.deleteMany({ where: { garageId } });
+      await tx.attendance.deleteMany({ where: { garageId } });
+      await tx.attendanceSetting.deleteMany({ where: { garageId } });
+      await tx.employee.deleteMany({ where: { garageId } });
+      await tx.bonus.deleteMany({ where: { garageId } });
       await tx.staff.deleteMany({ where: { garageId } });
+      await tx.attendanceLog.deleteMany({ where: { garageId } });
+      await tx.salaryLog.deleteMany({ where: { garageId } });
+
+      // Messaging, support, notifications, logs & memberships
+      const garageMsgIds = (await tx.message.findMany({ where: { garageId }, select: { id: true } })).map(m => m.id);
+      if (garageMsgIds.length > 0) {
+        await tx.messageReadReceipt.deleteMany({ where: { messageId: { in: garageMsgIds } } });
+        await tx.message.deleteMany({ where: { id: { in: garageMsgIds } } });
+      }
+      await tx.supportMessage.deleteMany({ where: { garageId } });
+      await tx.supportConversation.deleteMany({ where: { garageId } });
+      await tx.platformNotification.deleteMany({ where: { garageId } });
       await tx.activityLog.deleteMany({ where: { garageId } });
-      await tx.user.deleteMany({ where: { garageId } });
+      await tx.garageInvite.deleteMany({ where: { garageId } });
+      await tx.garageMembership.deleteMany({ where: { garageId } });
+
+      // Clean up users exclusive to this garage; reassign multi-garage users
+      const garageUsers = await tx.user.findMany({
+        where: { garageId, role: { not: 'coder' } },
+        select: { id: true }
+      });
+      for (const u of garageUsers) {
+        const otherMembership = await tx.garageMembership.findFirst({
+          where: { userId: u.id, garageId: { not: garageId } },
+          select: { garageId: true }
+        });
+        const otherRefs =
+          (otherMembership ? 1 : 0) +
+          (await tx.customer.count({ where: { userId: u.id, garageId: { not: garageId } } })) +
+          (await tx.staff.count({ where: { userId: u.id, garageId: { not: garageId } } })) +
+          (await tx.employee.count({ where: { userId: u.id, garageId: { not: garageId } } }));
+
+        if (otherRefs > 0) {
+          await tx.user.update({
+            where: { id: u.id },
+            data: { garageId: otherMembership?.garageId || null }
+          });
+        } else {
+          await tx.materialRequest.deleteMany({ where: { userId: u.id } });
+          await tx.bonus.deleteMany({ where: { userId: u.id } });
+          await tx.staff.deleteMany({ where: { userId: u.id } });
+          await tx.employee.deleteMany({ where: { userId: u.id } });
+          await tx.customer.deleteMany({ where: { userId: u.id } });
+          await tx.vehicle.updateMany({ where: { ownerUserId: u.id }, data: { ownerUserId: null } });
+          await tx.messageReadReceipt.deleteMany({ where: { userId: u.id } });
+          const userMsgIds = (await tx.message.findMany({ where: { senderId: u.id }, select: { id: true } })).map(m => m.id);
+          if (userMsgIds.length > 0) {
+            await tx.messageReadReceipt.deleteMany({ where: { messageId: { in: userMsgIds } } });
+            await tx.message.deleteMany({ where: { id: { in: userMsgIds } } });
+          }
+          await tx.supportMessage.deleteMany({ where: { senderId: u.id } });
+          await tx.supportConversation.deleteMany({ where: { userId: u.id } });
+          await tx.activityLog.deleteMany({ where: { userId: u.id } });
+          await tx.user.delete({ where: { id: u.id } });
+        }
+      }
+
       await tx.garage.delete({ where: { id: garageId } });
     });
 
@@ -666,44 +732,46 @@ router.delete('/clients/:garageId', authenticate, requireRole('superadmin', 'cod
 router.delete('/platform-purge', authenticate, requireRole('superadmin', 'coder'), async (req, res) => {
   try {
     await prisma.$transaction(async (tx) => {
-      // 1. Delete all repair parts
       await tx.repairPart.deleteMany({});
-
-      // 2. Delete all appointments
-      await tx.appointment.deleteMany({});
-
-      // 3. Delete all repairs
-      await tx.repair.deleteMany({});
-
-      // 4. Delete all vehicles
-      await tx.vehicle.deleteMany({});
-
-      // 5. Delete all customers
-      await tx.customer.deleteMany({});
-
-      // 6. Delete all invoices
-      await tx.invoice.deleteMany({});
-
-      // 7. Delete all inventory
-      await tx.inventory.deleteMany({});
-
-      // 8. Delete all payment requests
-      await tx.paymentRequest.deleteMany({});
-
-      // 9. Delete all material requests + bonuses
+      await tx.repairStatusHistory.deleteMany({});
+      await tx.tracker.deleteMany({});
       await tx.materialRequest.deleteMany({});
+      await tx.appointment.deleteMany({});
+      await tx.invoice.deleteMany({});
+      await tx.repair.deleteMany({});
+      await tx.vehicle.deleteMany({});
+      await tx.customer.deleteMany({});
+      await tx.inventory.deleteMany({});
+      await tx.paymentRequest.deleteMany({});
+      await tx.paymentAccount.deleteMany({});
+      await tx.garageBillingSettings.deleteMany({});
+
+      await tx.salaryPayment.deleteMany({});
+      await tx.salaryCalculation.deleteMany({});
+      await tx.salaryPeriod.deleteMany({});
+      await tx.salaryStructure.deleteMany({});
+      await tx.faceEnrollment.deleteMany({});
+      await tx.leaveRequest.deleteMany({});
+      await tx.attendance.deleteMany({});
+      await tx.attendanceSetting.deleteMany({});
+      await tx.employee.deleteMany({});
       await tx.bonus.deleteMany({});
-
-      // 10. Delete all staff records
       await tx.staff.deleteMany({});
+      await tx.attendanceLog.deleteMany({});
+      await tx.salaryLog.deleteMany({});
 
-      // 11. Delete all activity logs
+      await tx.messageReadReceipt.deleteMany({});
+      await tx.message.deleteMany({});
+      await tx.messageMediaChunk.deleteMany({});
+      await tx.messageMedia.deleteMany({});
+      await tx.supportMessage.deleteMany({});
+      await tx.supportConversation.deleteMany({});
+      await tx.platformNotification.deleteMany({});
       await tx.activityLog.deleteMany({});
+      await tx.garageInvite.deleteMany({});
+      await tx.garageMembership.deleteMany({});
 
-      // 12. Delete all non-coder users
       await tx.user.deleteMany({ where: { role: { not: 'coder' } } });
-
-      // 13. Delete all garages
       await tx.garage.deleteMany({});
     });
 
