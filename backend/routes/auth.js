@@ -7,6 +7,28 @@ const prisma = require('../db');
 const { handleRouteError } = require('../middleware/errorHandler');
 const { validateStrongPassword } = require('../utils/passwordPolicy');
 const { getPlatformSettingsCached } = require('../utils/platformControls');
+const {
+  ensurePlatformOwnerAccount,
+  parseClientMeta,
+  verifyTotpCode,
+  maskEmail,
+  createHashedOtp,
+  verifyHashedOtp,
+  isSuspiciousLogin,
+} = require('../utils/ownerSecurity');
+
+async function resolveSubscriptionType(userId, role, expiryDate) {
+  if (role !== 'admin') return null;
+  const exp = expiryDate ? new Date(expiryDate) : null;
+  if (exp && exp.getFullYear() > 2090) return 'unlimited';
+  const approved = await prisma.paymentRequest.findFirst({
+    where: { adminId: userId, status: 'approved' },
+    orderBy: { approvedAt: 'desc' },
+    select: { planId: true }
+  });
+  if (approved) return approved.planId || 'monthly';
+  return 'trial';
+}
 
 // POST /api/auth/register
 router.post('/register', async (req, res) => {
@@ -395,8 +417,9 @@ router.post('/register', async (req, res) => {
     );
 
     const { password: _, garageMemberships, ...rest } = user;
+    const subscriptionType = (role === 'admin' || !role) ? 'trial' : null;
     res.status(201).json({
-      user: { ...rest, memberships: garageMemberships || [] },
+      user: { ...rest, subscriptionType, memberships: garageMemberships || [] },
       token
     });
 
@@ -411,6 +434,86 @@ router.post('/register', async (req, res) => {
 });
 
 // POST /api/auth/login
+async function issueOwnerSessionAndToken(owner, req) {
+  const meta = parseClientMeta(req);
+  const suspicious = owner.suspiciousLoginAlertEnabled
+    ? await isSuspiciousLogin(owner.id, meta.ipAddress, meta.browser, meta.os)
+    : false;
+
+  const ttlMs = Math.max(15, Number(owner.sessionTimeoutMinutes || 10080)) * 60 * 1000;
+  const expiresAt = new Date(Date.now() + ttlMs);
+
+  const session = await prisma.platformOwnerSession.create({
+    data: {
+      ownerId: owner.id,
+      deviceName: meta.deviceName,
+      browser: meta.browser,
+      os: meta.os,
+      ipAddress: meta.ipAddress,
+      location: meta.location,
+      userAgent: meta.userAgent,
+      expiresAt,
+    },
+  });
+
+  await prisma.platformOwnerLoginLog.create({
+    data: {
+      ownerId: owner.id,
+      status: 'success',
+      reason: suspicious ? 'New device or IP address detected' : 'Password verified',
+      ipAddress: meta.ipAddress,
+      location: meta.location,
+      deviceName: meta.deviceName,
+      browser: meta.browser,
+      os: meta.os,
+      userAgent: meta.userAgent,
+      isSuspicious: suspicious,
+    },
+  });
+
+  if (suspicious) {
+    await prisma.platformNotification.create({
+      data: {
+        recipientId: 'devroot',
+        recipientRole: 'coder',
+        type: 'security',
+        title: 'Suspicious Platform Owner Sign-In',
+        message: `New sign-in from ${meta.deviceName} (${meta.ipAddress} • ${meta.location}). If this wasn't you, revoke the session immediately.`,
+        link: 'security',
+      },
+    }).catch(() => {});
+  }
+
+  const coderUser = {
+    id: owner.id,
+    ownerId: 'system',
+    name: owner.name,
+    email: owner.email,
+    phone: owner.phone,
+    title: owner.title,
+    bio: owner.bio,
+    avatarUrl: owner.avatarUrl,
+    role: 'coder',
+    garageName: 'MECHPRO CORE SYSTEM',
+    status: 'active',
+    permissions: ['all'],
+    garageId: null,
+    expiryDate: null,
+    language: owner.language,
+    appearance: owner.appearance,
+    sessionId: session.id,
+    createdAt: owner.createdAt,
+  };
+
+  const token = jwt.sign(
+    { id: coderUser.id, role: coderUser.role, garageId: null, sid: session.id },
+    process.env.JWT_SECRET,
+    { expiresIn: Math.floor(ttlMs / 1000) }
+  );
+
+  return { user: coderUser, token };
+}
+
 router.post('/login', async (req, res) => {
   try {
     const { emailOrPhone, password } = req.body;
@@ -418,37 +521,152 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ error: 'Email/Phone and password are required' });
     }
 
-    // ── Super Admin (Coder) Bypass ─────────────────────────────────────────────
-    // The devroot account lives only in localStorage, not in PostgreSQL.
-    // We match the exact credentials expected by the frontend.
-    const CODER_PHONE = '251987360873';
-    const CODER_PASSWORD = '987360873';
-    const CODER_EMAIL = 'coder@garage.com';
-    const isCoderAttempt =
-      (emailOrPhone === CODER_PHONE || emailOrPhone === '987360873' || emailOrPhone === CODER_EMAIL) &&
-      password === CODER_PASSWORD;
+    // ── Platform Owner (Coder) Authentication (DB-backed with lockout, 2FA, session tracking) ──
+    if (!prisma.platformOwnerAccount) {
+      const CODER_PHONE = '251987360873';
+      const CODER_PASSWORD = '987360873';
+      const CODER_EMAIL = 'coder@garage.com';
+      const norm = String(emailOrPhone).trim();
+      const isCoderAttempt =
+        (norm === CODER_PHONE || norm === '987360873' || norm.toLowerCase() === CODER_EMAIL) &&
+        password === CODER_PASSWORD;
+      if (isCoderAttempt) {
+        const coderUser = {
+          id: 'devroot',
+          ownerId: 'system',
+          name: 'System Developer',
+          email: CODER_EMAIL,
+          phone: CODER_PHONE,
+          role: 'coder',
+          garageName: 'MECHPRO CORE SYSTEM',
+          status: 'active',
+          permissions: ['all'],
+          garageId: null,
+          expiryDate: null,
+          createdAt: new Date().toISOString(),
+        };
+        const token = jwt.sign(
+          { id: coderUser.id, role: coderUser.role, garageId: null },
+          process.env.JWT_SECRET,
+          { expiresIn: '7d' }
+        );
+        return res.json({ user: coderUser, token });
+      }
+    } else {
+    const owner = await ensurePlatformOwnerAccount();
+    const normalizedInput = String(emailOrPhone).trim();
+    const ownerShortPhone = owner.phone.startsWith('251') ? owner.phone.slice(3) : owner.phone;
+    const isOwnerIdentifier =
+      normalizedInput.toLowerCase() === owner.email.toLowerCase() ||
+      normalizedInput === owner.phone ||
+      normalizedInput === ownerShortPhone;
 
-    if (isCoderAttempt) {
-      const coderUser = {
-        id: 'devroot',
-        ownerId: 'system',
-        name: 'System Developer',
-        email: CODER_EMAIL,
-        phone: CODER_PHONE,
-        role: 'coder',
-        garageName: 'MECHPRO CORE SYSTEM',
-        status: 'active',
-        permissions: ['all'],
-        garageId: null,
-        expiryDate: null,
-        createdAt: new Date().toISOString()
-      };
-      const token = jwt.sign(
-        { id: coderUser.id, role: coderUser.role, garageId: null },
-        process.env.JWT_SECRET,
-        { expiresIn: '7d' }
-      );
-      return res.json({ user: coderUser, token });
+    if (isOwnerIdentifier) {
+      const meta = parseClientMeta(req);
+      if (owner.lockedUntil && new Date(owner.lockedUntil) > new Date()) {
+        const minsLeft = Math.max(1, Math.ceil((new Date(owner.lockedUntil).getTime() - Date.now()) / 60000));
+        await prisma.platformOwnerLoginLog.create({
+          data: {
+            ownerId: owner.id,
+            status: 'locked',
+            reason: `Account locked (${minsLeft}m remaining)`,
+            ipAddress: meta.ipAddress,
+            location: meta.location,
+            deviceName: meta.deviceName,
+            browser: meta.browser,
+            os: meta.os,
+            userAgent: meta.userAgent,
+            isSuspicious: true,
+          },
+        }).catch(() => {});
+        return res.status(429).json({
+          error: `Too many failed login attempts. Account locked for ${minsLeft} minute(s).`,
+          lockedUntil: owner.lockedUntil,
+        });
+      }
+
+      const validOwnerPass = await bcrypt.compare(password, owner.passwordHash);
+      if (!validOwnerPass) {
+        const nextAttempts = (owner.failedLoginAttempts || 0) + 1;
+        const maxAttempts = Math.max(3, Number(owner.maxLoginAttempts || 5));
+        const shouldLock = nextAttempts >= maxAttempts;
+        const lockMins = Math.max(1, Number(owner.lockoutDurationMinutes || 15));
+        const lockedUntil = shouldLock ? new Date(Date.now() + lockMins * 60 * 1000) : null;
+
+        await prisma.platformOwnerAccount.update({
+          where: { id: owner.id },
+          data: {
+            failedLoginAttempts: shouldLock ? 0 : nextAttempts,
+            lockedUntil,
+          },
+        });
+
+        await prisma.platformOwnerLoginLog.create({
+          data: {
+            ownerId: owner.id,
+            status: shouldLock ? 'locked' : 'failed',
+            reason: shouldLock ? `Locked after ${maxAttempts} failed attempts` : `Invalid password (${nextAttempts}/${maxAttempts})`,
+            ipAddress: meta.ipAddress,
+            location: meta.location,
+            deviceName: meta.deviceName,
+            browser: meta.browser,
+            os: meta.os,
+            userAgent: meta.userAgent,
+            isSuspicious: nextAttempts >= 3,
+          },
+        }).catch(() => {});
+
+        if (shouldLock && owner.suspiciousLoginAlertEnabled) {
+          await prisma.platformNotification.create({
+            data: {
+              recipientId: 'devroot',
+              recipientRole: 'coder',
+              type: 'security',
+              title: 'Platform Owner Account Temporarily Locked',
+              message: `${maxAttempts} consecutive failed sign-in attempts from ${meta.ipAddress} (${meta.deviceName}).`,
+              link: 'security',
+            },
+          }).catch(() => {});
+        }
+
+        return res.status(shouldLock ? 429 : 401).json({
+          error: shouldLock
+            ? `Too many failed login attempts. Account locked for ${lockMins} minute(s).`
+            : 'Invalid credentials',
+        });
+      }
+
+      // Valid password: reset failure counters
+      if (owner.failedLoginAttempts > 0 || owner.lockedUntil) {
+        await prisma.platformOwnerAccount.update({
+          where: { id: owner.id },
+          data: { failedLoginAttempts: 0, lockedUntil: null },
+        });
+      }
+
+      if (owner.twoFactorEnabled) {
+        const challengeToken = jwt.sign(
+          { id: owner.id, purpose: 'owner_2fa' },
+          process.env.JWT_SECRET,
+          { expiresIn: '10m' }
+        );
+        let devOtpPreview;
+        if (owner.twoFactorMethod === 'email_otp') {
+          const otp = await createHashedOtp(owner.id, 'login_2fa', owner.email, 10);
+          if (process.env.NODE_ENV !== 'production') devOtpPreview = otp.code;
+        }
+        return res.json({
+          requires2FA: true,
+          method: owner.twoFactorMethod || 'totp',
+          challengeToken,
+          maskedTarget: maskEmail(owner.email),
+          ...(devOtpPreview ? { devOtpPreview } : {}),
+        });
+      }
+
+      const payload = await issueOwnerSessionAndToken(owner, req);
+      return res.json(payload);
+    }
     }
     // ──────────────────────────────────────────────────────────────────────────
 
@@ -556,6 +774,7 @@ router.post('/login', async (req, res) => {
     );
 
     const { password: _, garageMemberships: _gm, ...rest } = user;
+    const subscriptionType = await resolveSubscriptionType(user.id, activeRole, user.expiryDate);
     res.json({
       user: {
         ...rest,
@@ -563,6 +782,7 @@ router.post('/login', async (req, res) => {
         role: activeRole,
         permissions: activePermissions,
         garageName: activeGarageName,
+        subscriptionType,
         garage: currentMembership?.garage || user.garage,
         memberships
       },
@@ -603,14 +823,17 @@ router.get('/me', require('../middleware/auth').authenticate, async (req, res) =
     }
 
     const activeMembership = req.membership || user.garageMemberships?.find(m => m.status === 'active' && m.garageId === req.garageId) || null;
+    const effectiveRole = activeMembership ? activeMembership.role : user.role;
+    const subscriptionType = await resolveSubscriptionType(user.id, effectiveRole, user.expiryDate);
     const { garageMemberships, ...rest } = user;
     res.json({
       ...rest,
       garageId: activeMembership ? activeMembership.garageId : (req.garageId ?? user.garageId),
-      role: activeMembership ? activeMembership.role : user.role,
+      role: effectiveRole,
       permissions: activeMembership ? activeMembership.permissions : user.permissions,
       garageName: activeMembership?.garage?.name || user.garageName,
       ownerId: activeMembership?.garage?.ownerId || user.ownerId,
+      subscriptionType,
       garage: activeMembership?.garage || user.garage,
       memberships: garageMemberships || []
     });
@@ -625,6 +848,7 @@ router.get('/garages', async (req, res) => {
     const garages = await prisma.garage.findMany({
       where: {
         status: 'active',
+        isDeleted: false,
         displayId: { not: null },
         name: { not: '' }
       },
@@ -646,6 +870,229 @@ router.get('/garages', async (req, res) => {
     res.json(garages);
   } catch (err) {
     handleRouteError(err, 'GET /auth/garages', res);
+  }
+});
+
+// POST /api/auth/owner-2fa/verify — Complete Platform Owner 2FA challenge
+router.post('/owner-2fa/verify', async (req, res) => {
+  try {
+    const { challengeToken, code } = req.body;
+    if (!challengeToken || !code) {
+      return res.status(400).json({ error: 'Challenge token and 6-digit code are required' });
+    }
+    let decoded;
+    try {
+      decoded = jwt.verify(challengeToken, process.env.JWT_SECRET);
+    } catch {
+      return res.status(401).json({ error: '2FA challenge expired. Please sign in again.' });
+    }
+    if (decoded.purpose !== 'owner_2fa' || decoded.id !== 'devroot') {
+      return res.status(401).json({ error: 'Invalid 2FA challenge.' });
+    }
+
+    const owner = await ensurePlatformOwnerAccount();
+    let verified = false;
+    let failReason = 'Invalid verification code';
+
+    if (owner.twoFactorMethod === 'email_otp') {
+      const check = await verifyHashedOtp(owner.id, 'login_2fa', code);
+      verified = check.valid;
+      if (!verified) failReason = check.reason || failReason;
+    } else {
+      verified = verifyTotpCode(owner.twoFactorSecret, code);
+    }
+
+    if (!verified) {
+      const meta = parseClientMeta(req);
+      await prisma.platformOwnerLoginLog.create({
+        data: {
+          ownerId: owner.id,
+          status: 'failed',
+          reason: `2FA failed: ${failReason}`,
+          ipAddress: meta.ipAddress,
+          location: meta.location,
+          deviceName: meta.deviceName,
+          browser: meta.browser,
+          os: meta.os,
+          userAgent: meta.userAgent,
+          isSuspicious: true,
+        },
+      }).catch(() => {});
+      return res.status(401).json({ error: failReason });
+    }
+
+    const payload = await issueOwnerSessionAndToken(owner, req);
+    res.json(payload);
+  } catch (err) {
+    handleRouteError(err, 'POST /auth/owner-2fa/verify', res);
+  }
+});
+
+// POST /api/auth/owner-2fa/resend — Resend email OTP for 2FA challenge
+router.post('/owner-2fa/resend', async (req, res) => {
+  try {
+    const { challengeToken } = req.body;
+    let decoded;
+    try {
+      decoded = jwt.verify(challengeToken, process.env.JWT_SECRET);
+    } catch {
+      return res.status(401).json({ error: '2FA challenge expired. Please sign in again.' });
+    }
+    if (decoded.purpose !== 'owner_2fa' || decoded.id !== 'devroot') {
+      return res.status(401).json({ error: 'Invalid 2FA challenge.' });
+    }
+    const owner = await ensurePlatformOwnerAccount();
+    const otp = await createHashedOtp(owner.id, 'login_2fa', owner.email, 10);
+    res.json({
+      success: true,
+      maskedTarget: otp.maskedTarget,
+      ...(process.env.NODE_ENV !== 'production' ? { devOtpPreview: otp.code } : {}),
+    });
+  } catch (err) {
+    handleRouteError(err, 'POST /auth/owner-2fa/resend', res);
+  }
+});
+
+// POST /api/auth/owner-recovery/init — Check Platform Owner recovery methods
+router.post('/owner-recovery/init', async (req, res) => {
+  try {
+    const { emailOrPhone } = req.body;
+    if (!emailOrPhone) return res.status(400).json({ error: 'Email or phone is required' });
+
+    const owner = await ensurePlatformOwnerAccount();
+    const normalized = String(emailOrPhone).trim();
+    const shortPhone = owner.phone.startsWith('251') ? owner.phone.slice(3) : owner.phone;
+    const matches =
+      normalized.toLowerCase() === owner.email.toLowerCase() ||
+      normalized === owner.phone ||
+      normalized === shortPhone;
+
+    if (!matches) {
+      return res.status(404).json({ error: 'No Platform Owner account matches that email or phone.' });
+    }
+
+    const questions = Array.isArray(owner.securityQuestions)
+      ? owner.securityQuestions.map(q => ({ id: q.id, question: q.question }))
+      : [];
+
+    res.json({
+      found: true,
+      maskedEmail: maskEmail(owner.email),
+      hasEmailOtp: true,
+      hasSecurityQuestions: questions.length > 0,
+      securityQuestions: questions,
+    });
+  } catch (err) {
+    handleRouteError(err, 'POST /auth/owner-recovery/init', res);
+  }
+});
+
+// POST /api/auth/owner-recovery/send-otp — Send password recovery OTP
+router.post('/owner-recovery/send-otp', async (req, res) => {
+  try {
+    const { emailOrPhone } = req.body;
+    const owner = await ensurePlatformOwnerAccount();
+    const normalized = String(emailOrPhone || '').trim();
+    const shortPhone = owner.phone.startsWith('251') ? owner.phone.slice(3) : owner.phone;
+    const matches =
+      normalized.toLowerCase() === owner.email.toLowerCase() ||
+      normalized === owner.phone ||
+      normalized === shortPhone;
+
+    if (!matches) {
+      return res.status(404).json({ error: 'No Platform Owner account matches that email or phone.' });
+    }
+
+    const otp = await createHashedOtp(owner.id, 'password_recovery', owner.email, 10);
+    res.json({
+      success: true,
+      maskedTarget: otp.maskedTarget,
+      ...(process.env.NODE_ENV !== 'production' ? { devOtpPreview: otp.code } : {}),
+    });
+  } catch (err) {
+    handleRouteError(err, 'POST /auth/owner-recovery/send-otp', res);
+  }
+});
+
+// POST /api/auth/owner-recovery/reset — Reset Platform Owner password using OTP or Security Questions
+router.post('/owner-recovery/reset', async (req, res) => {
+  try {
+    const { emailOrPhone, method, otpCode, answers, newPassword } = req.body;
+    if (!emailOrPhone || !newPassword) {
+      return res.status(400).json({ error: 'Account identifier and new password are required' });
+    }
+
+    const strength = validateStrongPassword(newPassword);
+    if (!strength.valid) {
+      return res.status(400).json({ error: strength.message });
+    }
+
+    const owner = await ensurePlatformOwnerAccount();
+    const normalized = String(emailOrPhone).trim();
+    const shortPhone = owner.phone.startsWith('251') ? owner.phone.slice(3) : owner.phone;
+    const matches =
+      normalized.toLowerCase() === owner.email.toLowerCase() ||
+      normalized === owner.phone ||
+      normalized === shortPhone;
+
+    if (!matches) {
+      return res.status(404).json({ error: 'No Platform Owner account matches that email or phone.' });
+    }
+
+    if (method === 'security_questions') {
+      const stored = Array.isArray(owner.securityQuestions) ? owner.securityQuestions : [];
+      if (stored.length === 0) {
+        return res.status(400).json({ error: 'Security questions are not configured for this account.' });
+      }
+      const provided = answers && typeof answers === 'object' ? answers : {};
+      for (const q of stored) {
+        const ans = String(provided[q.id] || '').trim().toLowerCase();
+        if (!ans || !(await bcrypt.compare(ans, q.answerHash))) {
+          return res.status(401).json({ error: 'One or more security question answers are incorrect.' });
+        }
+      }
+    } else {
+      const check = await verifyHashedOtp(owner.id, 'password_recovery', otpCode);
+      if (!check.valid) {
+        return res.status(401).json({ error: check.reason || 'Invalid or expired recovery code.' });
+      }
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await prisma.$transaction(async (tx) => {
+      await tx.platformOwnerAccount.update({
+        where: { id: owner.id },
+        data: {
+          passwordHash,
+          passwordChangedAt: new Date(),
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
+      });
+      await tx.platformOwnerSession.updateMany({
+        where: { ownerId: owner.id, isRevoked: false },
+        data: { isRevoked: true, revokedAt: new Date() },
+      });
+      const meta = parseClientMeta(req);
+      await tx.platformOwnerLoginLog.create({
+        data: {
+          ownerId: owner.id,
+          status: 'recovered',
+          reason: `Password recovered via ${method === 'security_questions' ? 'Security Questions' : 'Email OTP'}`,
+          ipAddress: meta.ipAddress,
+          location: meta.location,
+          deviceName: meta.deviceName,
+          browser: meta.browser,
+          os: meta.os,
+          userAgent: meta.userAgent,
+          isSuspicious: false,
+        },
+      });
+    });
+
+    res.json({ success: true, message: 'Password reset successfully. All previous sessions have been signed out.' });
+  } catch (err) {
+    handleRouteError(err, 'POST /auth/owner-recovery/reset', res);
   }
 });
 

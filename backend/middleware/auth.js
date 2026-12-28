@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const prisma = require('../db');
+const { ensureOwnerSecurityTables } = require('../utils/ownerSecurity');
 
 const authenticate = async (req, res, next) => {
   const authHeader = req.headers.authorization;
@@ -14,10 +15,29 @@ const authenticate = async (req, res, next) => {
     return res.status(401).json({ error: 'Invalid or expired token' });
   }
 
-  // Platform super admin (coder) bypass
+  // Platform super admin (coder) bypass with session revocation enforcement
   if (decoded.id === 'devroot' || decoded.role === 'coder') {
+    if (decoded.sid && prisma.platformOwnerSession) {
+      try {
+        await ensureOwnerSecurityTables();
+        const session = await prisma.platformOwnerSession.findUnique({
+          where: { id: decoded.sid },
+          select: { id: true, isRevoked: true, expiresAt: true },
+        });
+        if (!session || session.isRevoked || new Date(session.expiresAt) < new Date()) {
+          return res.status(401).json({ error: 'Session has been revoked or expired. Please sign in again.', sessionRevoked: true });
+        }
+        prisma.platformOwnerSession.update({
+          where: { id: decoded.sid },
+          data: { lastActiveAt: new Date() },
+        }).catch(() => {});
+      } catch (err) {
+        console.warn('[Auth] Session check warning:', err.message);
+      }
+    }
     req.user = {
       ...decoded,
+      sessionId: decoded.sid || null,
       garageId: req.headers['x-garage-id'] || decoded.garageId || null
     };
     req.garageId = req.user.garageId;

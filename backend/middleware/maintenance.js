@@ -7,6 +7,8 @@ const EXEMPT_PREFIXES = [
   '/api/super-admin',
   '/api/auth/login',
   '/api/auth/logout',
+  '/api/auth/owner-2fa',
+  '/api/auth/owner-recovery',
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
   '/uploads',

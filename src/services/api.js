@@ -387,6 +387,45 @@ export const api = {
   markSupportConversationRead: (conversationId) =>
     request('PATCH', `/support/conversations/${conversationId}/read`, null, { silent: true }),
   deleteSupportMessage: (messageId) =>
-    request('DELETE', `/support/messages/${messageId}`)
+    request('DELETE', `/support/messages/${messageId}`),
+
+  // PLATFORM OWNER 2FA, RECOVERY & SECURITY CENTER
+  verifyOwner2FA: (challengeToken, code) =>
+    request('POST', '/auth/owner-2fa/verify', { challengeToken, code }),
+  resendOwner2FA: (challengeToken) =>
+    request('POST', '/auth/owner-2fa/resend', { challengeToken }),
+  initOwnerRecovery: (emailOrPhone) =>
+    request('POST', '/auth/owner-recovery/init', { emailOrPhone }),
+  sendOwnerRecoveryOtp: (emailOrPhone) =>
+    request('POST', '/auth/owner-recovery/send-otp', { emailOrPhone }),
+  resetOwnerPassword: (payload) =>
+    request('POST', '/auth/owner-recovery/reset', payload),
+
+  getOwnerSecurityOverview: () =>
+    request('GET', '/super-admin/security/overview'),
+  updateOwnerProfile: (payload) =>
+    request('PUT', '/super-admin/security/profile', payload),
+  changeOwnerPassword: (payload) =>
+    request('POST', '/super-admin/security/change-password', payload),
+  updateOwnerSecurityQuestions: (payload) =>
+    request('PUT', '/super-admin/security/security-questions', payload),
+  sendOwnerEmailOtp: (purpose = 'verify_email') =>
+    request('POST', '/super-admin/security/email-otp/send', { purpose }),
+  verifyOwnerEmailOtp: (code) =>
+    request('POST', '/super-admin/security/email-otp/verify', { code }),
+  setupOwner2FA: (payload) =>
+    request('POST', '/super-admin/security/2fa/setup', payload),
+  verifyOwner2FASetup: (payload) =>
+    request('POST', '/super-admin/security/2fa/verify-setup', payload),
+  disableOwner2FA: (payload) =>
+    request('POST', '/super-admin/security/2fa/disable', payload),
+  getOwnerSessions: () =>
+    request('GET', '/super-admin/security/sessions'),
+  revokeOwnerSession: (sessionId) =>
+    request('DELETE', `/super-admin/security/sessions/${sessionId}`),
+  revokeOtherOwnerSessions: (currentPassword) =>
+    request('POST', '/super-admin/security/sessions/revoke-others', { currentPassword }),
+  updateOwnerPreferences: (payload) =>
+    request('PUT', '/super-admin/security/preferences', payload)
 };
 

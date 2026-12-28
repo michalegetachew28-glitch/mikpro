@@ -157,27 +157,44 @@ router.patch('/users/:id/revoke-unlimited', authenticate, requireRole('superadmi
 // GET /api/super-admin/clients - All unique garages (including soft-deleted/archived for management)
 router.get('/clients', authenticate, requireRole('superadmin', 'coder'), async (req, res) => {
   try {
-    const garages = await prisma.garage.findMany({
-      include: {
-        users: {
-          select: {
-            id: true, name: true, email: true, phone: true,
-            role: true, status: true, expiryDate: true, createdAt: true
+    const [garages, approvedPayments] = await Promise.all([
+      prisma.garage.findMany({
+        include: {
+          users: {
+            select: {
+              id: true, name: true, email: true, phone: true,
+              role: true, status: true, expiryDate: true, createdAt: true
+            }
+          },
+          _count: {
+            select: { users: true, repairs: true, customers: true, vehicles: true, invoices: true }
           }
         },
-        _count: {
-          select: { users: true, repairs: true, customers: true, vehicles: true, invoices: true }
-        }
-      },
-      orderBy: { createdAt: 'desc' }
-    });
+        orderBy: { createdAt: 'desc' }
+      }),
+      prisma.paymentRequest.findMany({
+        where: { status: 'approved' },
+        select: { adminId: true, garageId: true, planId: true }
+      })
+    ]);
+    const paidAdminIds = new Set(approvedPayments.map(p => p.adminId).filter(Boolean));
+    const paidGarageIds = new Set(approvedPayments.map(p => p.garageId).filter(Boolean));
+
     const result = garages.map(g => {
       const adminUser = (g.users || []).find(u => u.role === 'admin') || null;
+      const expiry = adminUser?.expiryDate ? new Date(adminUser.expiryDate) : null;
+      let subscriptionType = 'trial';
+      if (expiry && expiry.getFullYear() > 2090) {
+        subscriptionType = 'unlimited';
+      } else if ((adminUser && paidAdminIds.has(adminUser.id)) || paidGarageIds.has(g.id)) {
+        subscriptionType = 'paid';
+      }
       return {
         ...g,
         accounts: g.users || [],
         admin: adminUser?.name || g.ownerName || 'N/A',
-        adminUser
+        adminUser,
+        subscriptionType
       };
     });
     res.json(result);
@@ -453,7 +470,9 @@ router.get('/platform-stats', authenticate, requireRole('superadmin', 'coder'), 
       unreadMessagesCount,
       openTicketsCount,
       suspendedGaragesCount,
-      archivedGaragesCount
+      archivedGaragesCount,
+      repairStatusGroups,
+      userRoleGroups
     ] = await Promise.all([
       prisma.garage.count(),
       prisma.repair.count(),
@@ -480,7 +499,13 @@ router.get('/platform-stats', authenticate, requireRole('superadmin', 'coder'), 
         where: { status: { in: ['open', 'in_progress', 'waiting_for_garage'] } }
       }),
       prisma.garage.count({ where: { isDeleted: false, status: 'suspended' } }),
-      prisma.garage.count({ where: { OR: [{ isDeleted: true }, { status: 'archived' }] } })
+      prisma.garage.count({ where: { OR: [{ isDeleted: true }, { status: 'archived' }] } }),
+      prisma.repair.groupBy({ by: ['status'], _count: { _all: true } }),
+      prisma.user.groupBy({
+        by: ['role'],
+        where: { role: { not: 'coder' } },
+        _count: { _all: true }
+      })
     ]);
 
     // --- Client type counts ---
@@ -494,6 +519,7 @@ router.get('/platform-stats', authenticate, requireRole('superadmin', 'coder'), 
     };
 
     const pendingAdminIds = new Set(allPaymentRequests.filter(r => r.status === 'pending').map(r => r.adminId));
+    const approvedAdminIds = new Set(allPaymentRequests.filter(r => r.status === 'approved').map(r => r.adminId));
     const rejectedAdminIds = new Set(allPaymentRequests.filter(r => r.status === 'rejected').map(r => r.adminId));
 
     adminUsers.forEach(u => {
@@ -507,10 +533,7 @@ router.get('/platform-stats', authenticate, requireRole('superadmin', 'coder'), 
         stats.expired++;
       } else {
         stats.active++;
-        if (expiry && u.createdAt) {
-          const diffDays = (expiry - new Date(u.createdAt)) / (1000 * 60 * 60 * 24);
-          if (diffDays <= 15) stats.trial++;
-        } else if (!expiry) {
+        if (!approvedAdminIds.has(u.id)) {
           stats.trial++;
         }
       }
@@ -548,6 +571,14 @@ router.get('/platform-stats', authenticate, requireRole('superadmin', 'coder'), 
       openSupportTickets: openTicketsCount,
       suspendedGarages: suspendedGaragesCount,
       archivedGarages: archivedGaragesCount,
+      repairStatusBreakdown: repairStatusGroups.map(g => ({
+        status: g.status || 'unknown',
+        count: g._count?._all || 0
+      })),
+      userRoleBreakdown: userRoleGroups.map(g => ({
+        role: g.role || 'unknown',
+        count: g._count?._all || 0
+      })),
       // Client type breakdown
       subscriptionStats: {
         totalClients: garageCount,
@@ -581,10 +612,9 @@ router.delete('/clients/:garageId', authenticate, requireRole('superadmin', 'cod
           where: { id: garageId },
           data: {
             isDeleted: true,
-            status: 'archived',
+            status: 'deleted',
             deletedAt: now,
-            deletedBy: String(req.user.id),
-            archivedAt: now
+            deletedBy: String(req.user.id)
           }
         });
 
@@ -618,15 +648,15 @@ router.delete('/clients/:garageId', authenticate, requireRole('superadmin', 'cod
         garageId,
         userId: req.user.id,
         action: 'SOFT_DELETE_GARAGE',
-        details: `Archived & soft-deleted garage "${garage.name}" (financial and audit history preserved)`,
+        details: `Soft-deleted garage "${garage.name}" (financial and audit history preserved)`,
         previousValue: { status: garage.status, isDeleted: garage.isDeleted },
-        newValue: { status: 'archived', isDeleted: true }
+        newValue: { status: 'deleted', isDeleted: true }
       });
 
       return res.json({
         success: true,
         softDeleted: true,
-        message: `Garage "${garage.name}" safely deleted & archived. Financial and audit records preserved.`
+        message: `Garage "${garage.name}" deleted. Financial and audit records preserved.`
       });
     }
 
@@ -674,15 +704,27 @@ router.delete('/clients/:garageId', authenticate, requireRole('superadmin', 'cod
       await tx.supportMessage.deleteMany({ where: { garageId } });
       await tx.supportConversation.deleteMany({ where: { garageId } });
       await tx.platformNotification.deleteMany({ where: { garageId } });
+      const memberUserIds = (await tx.garageMembership.findMany({
+        where: { garageId },
+        select: { userId: true }
+      })).map(m => m.userId);
+      const primaryUserIds = (await tx.user.findMany({
+        where: { garageId, role: { not: 'coder' } },
+        select: { id: true }
+      })).map(u => u.id);
+      const candidateUserIds = Array.from(new Set([...memberUserIds, ...primaryUserIds]));
+
       await tx.activityLog.deleteMany({ where: { garageId } });
       await tx.garageInvite.deleteMany({ where: { garageId } });
       await tx.garageMembership.deleteMany({ where: { garageId } });
 
       // Clean up users exclusive to this garage; reassign multi-garage users
-      const garageUsers = await tx.user.findMany({
-        where: { garageId, role: { not: 'coder' } },
-        select: { id: true }
-      });
+      const garageUsers = candidateUserIds.length > 0
+        ? await tx.user.findMany({
+            where: { id: { in: candidateUserIds }, role: { not: 'coder' } },
+            select: { id: true }
+          })
+        : [];
       for (const u of garageUsers) {
         const otherMembership = await tx.garageMembership.findFirst({
           where: { userId: u.id, garageId: { not: garageId } },
@@ -700,14 +742,19 @@ router.delete('/clients/:garageId', authenticate, requireRole('superadmin', 'cod
             data: { garageId: otherMembership?.garageId || null }
           });
         } else {
+          await tx.paymentRequest.deleteMany({ where: { adminId: u.id } });
           await tx.materialRequest.deleteMany({ where: { userId: u.id } });
           await tx.bonus.deleteMany({ where: { userId: u.id } });
           await tx.staff.deleteMany({ where: { userId: u.id } });
           await tx.employee.deleteMany({ where: { userId: u.id } });
           await tx.customer.deleteMany({ where: { userId: u.id } });
+          await tx.repair.updateMany({ where: { mechanicId: u.id }, data: { mechanicId: null } });
           await tx.vehicle.updateMany({ where: { ownerUserId: u.id }, data: { ownerUserId: null } });
           await tx.messageReadReceipt.deleteMany({ where: { userId: u.id } });
-          const userMsgIds = (await tx.message.findMany({ where: { senderId: u.id }, select: { id: true } })).map(m => m.id);
+          const userMsgIds = (await tx.message.findMany({
+            where: { OR: [{ senderId: u.id }, { receiverId: u.id }] },
+            select: { id: true }
+          })).map(m => m.id);
           if (userMsgIds.length > 0) {
             await tx.messageReadReceipt.deleteMany({ where: { messageId: { in: userMsgIds } } });
             await tx.message.deleteMany({ where: { id: { in: userMsgIds } } });
@@ -719,8 +766,11 @@ router.delete('/clients/:garageId', authenticate, requireRole('superadmin', 'cod
         }
       }
 
+      // Detach any remaining users (e.g. coder) referencing this garageId
+      await tx.user.updateMany({ where: { garageId }, data: { garageId: null } });
+
       await tx.garage.delete({ where: { id: garageId } });
-    });
+    }, { maxWait: 20000, timeout: 60000 });
 
     res.json({ success: true, message: `Garage "${garage.name}" permanently deleted.` });
   } catch (err) {
@@ -773,7 +823,7 @@ router.delete('/platform-purge', authenticate, requireRole('superadmin', 'coder'
 
       await tx.user.deleteMany({ where: { role: { not: 'coder' } } });
       await tx.garage.deleteMany({});
-    });
+    }, { maxWait: 20000, timeout: 60000 });
 
     res.json({ success: true, message: 'Platform purged. All client data has been permanently deleted. Coder account and platform settings preserved.' });
   } catch (err) {

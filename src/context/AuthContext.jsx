@@ -144,13 +144,13 @@ export const AuthProvider = ({ children }) => {
     const now = new Date();
     const expiryDate = baseUser.expiryDate ? new Date(baseUser.expiryDate) : null;
     
-    // Determine subscription type
-    let type = 'monthly'; // default to monthly for now if not trial
+    // Determine subscription type (prefer authoritative backend subscriptionType)
+    let type = baseUser.subscriptionType || 'trial';
     if (expiryDate && expiryDate.getFullYear() > 2090) {
       type = 'unlimited';
-    } else if (expiryDate && baseUser.createdAt) {
-       const diff = (expiryDate - new Date(baseUser.createdAt)) / (1000 * 60 * 60 * 24);
-       if (diff <= 15) type = 'trial';
+    } else if (!baseUser.subscriptionType && expiryDate && baseUser.createdAt) {
+      const diff = (expiryDate - new Date(baseUser.createdAt)) / (1000 * 60 * 60 * 24);
+      if (diff > 15) type = 'monthly';
     }
 
     const isExpired = expiryDate && expiryDate < now;
@@ -466,6 +466,16 @@ export const AuthProvider = ({ children }) => {
       if (isApiMode) {
         try {
           const data = await api.login({ emailOrPhone: identifier, password });
+          if (data?.requires2FA) {
+            return {
+              success: false,
+              requires2FA: true,
+              method: data.method,
+              challengeToken: data.challengeToken,
+              maskedTarget: data.maskedTarget,
+              devOtpPreview: data.devOtpPreview,
+            };
+          }
           const enriched = enrichUser(data.user);
           localStorage.setItem('garage_token', data.token);
           if (enriched?.garageId) {
@@ -515,6 +525,22 @@ export const AuthProvider = ({ children }) => {
       return { success: false, message: err.message || 'Login failed. Please try again.' };
     }
   }, [isApiMode, login]);
+
+  const verifyOwner2FAAsync = useCallback(async (challengeToken, code) => {
+    try {
+      const data = await api.verifyOwner2FA(challengeToken, code);
+      const enriched = enrichUser(data.user);
+      localStorage.setItem('garage_token', data.token);
+      localStorage.removeItem('garage_active_id');
+      localStorage.setItem('garage_current_user', JSON.stringify(enriched));
+      setCurrentUser(enriched);
+      setMemberships([]);
+      setNeedsGarageSelection(false);
+      return { success: true, user: enriched };
+    } catch (err) {
+      return { success: false, message: err.message || '2FA verification failed.' };
+    }
+  }, []);
 
   const logout = useCallback(() => {
     setAuthLoading(true);
@@ -1128,8 +1154,8 @@ export const AuthProvider = ({ children }) => {
   }, [currentUser, updateAccountInfo]);
 
   const value = useMemo(() => ({
-    currentUser, memberships, garageInvites, needsGarageSelection, setNeedsGarageSelection, authLoading, globalLoading, initializing,
-    login, loginAsync, logout, register, registerAsync, getAccounts,
+    currentUser, setCurrentUser, memberships, garageInvites, needsGarageSelection, setNeedsGarageSelection, authLoading, globalLoading, initializing,
+    login, loginAsync, verifyOwner2FAAsync, logout, register, registerAsync, getAccounts,
     switchGarage, registerNewGarage, joinGarage, leaveGarage, respondToGarageInvite, refreshMemberships,
     updateAccountInfo, updateOtherAccount, deleteAccount, updateGarageInfo, verifyPassword,
     requestPasswordReset, verifyResetOtp, resetPassword, generateNextGarageId,
@@ -1145,7 +1171,7 @@ export const AuthProvider = ({ children }) => {
     getClientsAsync, getPlatformStatsAsync
   }), [
     currentUser, memberships, garageInvites, needsGarageSelection, authLoading, apiLoading, initializing,
-    login, loginAsync, logout, register, getAccounts,
+    login, loginAsync, verifyOwner2FAAsync, logout, register, getAccounts,
     switchGarage, registerNewGarage, joinGarage, leaveGarage, respondToGarageInvite, refreshMemberships,
     updateAccountInfo, updateOtherAccount, deleteAccount, updateGarageInfo, verifyPassword,
     requestPasswordReset, verifyResetOtp, resetPassword, generateNextGarageId,

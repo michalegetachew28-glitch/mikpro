@@ -404,6 +404,91 @@ model PlatformSettings {
   updatedAt                 DateTime @default(now()) @updatedAt
 }
 
+model PlatformOwnerAccount {
+  id                            String                  @id @default("devroot")
+  name                          String                  @default("System Developer")
+  email                         String                  @unique @default("coder@garage.com")
+  phone                         String                  @unique @default("251987360873")
+  title                         String                  @default("Platform Owner")
+  bio                           String?                 @db.Text
+  avatarUrl                     String?                 @db.Text
+  passwordHash                  String
+  passwordChangedAt             DateTime                @default(now())
+  emailVerified                 Boolean                 @default(false)
+  twoFactorEnabled              Boolean                 @default(false)
+  twoFactorMethod               String                  @default("totp")
+  twoFactorSecret               String?
+  twoFactorPendingSecret        String?
+  securityQuestions             Json?
+  failedLoginAttempts           Int                     @default(0)
+  lockedUntil                   DateTime?
+  maxLoginAttempts              Int                     @default(5)
+  lockoutDurationMinutes        Int                     @default(15)
+  suspiciousLoginAlertEnabled   Boolean                 @default(true)
+  require2FAForSensitiveActions Boolean                 @default(false)
+  sessionTimeoutMinutes         Int                     @default(10080)
+  language                      String                  @default("en")
+  appearance                    String                  @default("midnight")
+  notificationPreferences       Json?
+  createdAt                     DateTime                @default(now())
+  updatedAt                     DateTime                @updatedAt
+  sessions                      PlatformOwnerSession[]
+  loginLogs                     PlatformOwnerLoginLog[]
+  otps                          PlatformOwnerOtp[]
+}
+
+model PlatformOwnerSession {
+  id           String               @id @default(cuid())
+  ownerId      String               @default("devroot")
+  owner        PlatformOwnerAccount @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  deviceName   String?
+  browser      String?
+  os           String?
+  ipAddress    String?
+  location     String?
+  userAgent    String?              @db.Text
+  isRevoked    Boolean              @default(false)
+  revokedAt    DateTime?
+  lastActiveAt DateTime             @default(now())
+  expiresAt    DateTime
+  createdAt    DateTime             @default(now())
+
+  @@index([ownerId, isRevoked])
+}
+
+model PlatformOwnerLoginLog {
+  id           String               @id @default(cuid())
+  ownerId      String               @default("devroot")
+  owner        PlatformOwnerAccount @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  status       String
+  reason       String?
+  ipAddress    String?
+  location     String?
+  deviceName   String?
+  browser      String?
+  os           String?
+  userAgent    String?              @db.Text
+  isSuspicious Boolean              @default(false)
+  createdAt    DateTime             @default(now())
+
+  @@index([ownerId, createdAt])
+}
+
+model PlatformOwnerOtp {
+  id        String               @id @default(cuid())
+  ownerId   String               @default("devroot")
+  owner     PlatformOwnerAccount @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  purpose   String
+  codeHash  String
+  target    String?
+  attempts  Int                  @default(0)
+  usedAt    DateTime?
+  expiresAt DateTime
+  createdAt DateTime             @default(now())
+
+  @@index([ownerId, purpose, expiresAt])
+}
+
 model ActivityLog {
   id            String   @id @default(cuid())
   garageId      String?

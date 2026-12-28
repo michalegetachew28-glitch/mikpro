@@ -13,12 +13,13 @@ import {
   Power, Edit3, Eye, EyeOff, Plus, Send, Filter,
   TrendingUp, Wrench, Car, DollarSign, Clock, CheckCircle2,
   LogOut, Shield, LayoutGrid, Landmark, CreditCard, MessageSquare,
-  Paperclip, Image as ImageIcon, FileText, Mic
+  Paperclip, Image as ImageIcon, FileText, Mic, Archive
 } from 'lucide-react';
 import './SuperAdminPortal.css';
 import PasswordStrengthIndicator from './PasswordStrengthIndicator';
 import { evaluatePasswordStrength, ADMIN_PASSWORD_ERROR } from '../utils/passwordPolicy';
 import SupportInboxPanel from './SupportInboxPanel';
+import PlatformOwnerSecurityPanel from './PlatformOwnerSecurityPanel';
 
 /* ─── helpers ─────────────────────────────────────── */
 const fmt = (n) => Number(n || 0).toLocaleString();
@@ -205,10 +206,11 @@ const ClientsPanel = ({ accounts, garages, onRefresh, filterStatus, setFilterSta
       if (!matchName && !matchId && !matchAdmin && !matchPhone) return false;
     }
 
-    if (filterStatus === 'all') return !g.isDeleted;
+    if (filterStatus === 'all') return !g.isDeleted && g.status !== 'archived' && g.status !== 'deleted';
     if (filterStatus === 'active') return !g.isDeleted && g.status === 'active';
     if (filterStatus === 'suspended') return !g.isDeleted && g.status === 'suspended';
-    if (filterStatus === 'archived' || filterStatus === 'deleted') return Boolean(g.isDeleted || g.status === 'archived');
+    if (filterStatus === 'archived') return !g.isDeleted && g.status === 'archived';
+    if (filterStatus === 'deleted') return Boolean(g.isDeleted || g.status === 'deleted');
     return true;
   });
 
@@ -344,7 +346,8 @@ const ClientsPanel = ({ accounts, garages, onRefresh, filterStatus, setFilterSta
             ['all', 'Active & Suspended'],
             ['active', 'Active'],
             ['suspended', 'Suspended'],
-            ['archived', 'Archived / Deleted'],
+            ['archived', 'Archived'],
+            ['deleted', 'Deleted'],
           ].map(([k, label]) => (
             <button
               key={k}
@@ -389,7 +392,12 @@ const ClientsPanel = ({ accounts, garages, onRefresh, filterStatus, setFilterSta
                     <td>{g.admin}</td>
                     <td>{(g.accounts || []).filter(a => a.role !== 'customer').length}</td>
                     <td>{g._count?.repairs || 0}</td>
-                    <td><StatusBadge status={g.isDeleted ? 'deleted' : (g.status || 'active')} /></td>
+                    <td>
+                      <StatusBadge status={g.isDeleted ? 'deleted' : (g.status || 'active')} />
+                      {!g.isDeleted && g.status !== 'suspended' && g.status !== 'archived' && g.subscriptionType === 'trial' && (
+                        <span className="sap-badge badge-pending" style={{ marginLeft: 6 }}>Free Trial</span>
+                      )}
+                    </td>
                     <td>
                       <div className="sap-action-row">
                         <button className="sap-icon-btn sap-icon-btn--blue" title="View details & activity" onClick={() => handleExpandGarage(g.id)}>
@@ -411,20 +419,29 @@ const ClientsPanel = ({ accounts, garages, onRefresh, filterStatus, setFilterSta
                         >
                           <Edit3 size={15} />
                         </button>
-                        {g.isDeleted || g.status === 'archived' ? (
+                        {g.isDeleted || g.status === 'archived' || g.status === 'deleted' ? (
                           <button className="sap-icon-btn sap-icon-btn--green" title="Restore garage" onClick={() => handleRestoreGarage(g)}>
                             <RefreshCw size={15} />
                           </button>
                         ) : (
-                          <button
-                            className="sap-icon-btn sap-icon-btn--amber"
-                            title={g.status === 'suspended' ? 'Activate garage' : 'Suspend garage'}
-                            onClick={() => handleGarageStatusChange(g, g.status === 'suspended' ? 'active' : 'suspended')}
-                          >
-                            <Power size={15} />
-                          </button>
+                          <>
+                            <button
+                              className="sap-icon-btn sap-icon-btn--amber"
+                              title={g.status === 'suspended' ? 'Activate garage' : 'Suspend garage'}
+                              onClick={() => handleGarageStatusChange(g, g.status === 'suspended' ? 'active' : 'suspended')}
+                            >
+                              <Power size={15} />
+                            </button>
+                            <button
+                              className="sap-icon-btn sap-icon-btn--blue"
+                              title="Archive garage (preserve data)"
+                              onClick={() => handleGarageStatusChange(g, 'archived')}
+                            >
+                              <Archive size={15} />
+                            </button>
+                          </>
                         )}
-                        <button className="sap-icon-btn sap-icon-btn--red" title={g.isDeleted ? 'Permanently delete garage' : 'Delete / archive garage'} onClick={() => { setPermanentConfirmText(''); setConfirmPurge(g); }}>
+                        <button className="sap-icon-btn sap-icon-btn--red" title={g.isDeleted ? 'Permanently delete garage' : 'Delete / Permanently delete garage'} onClick={() => { setPermanentConfirmText(''); setConfirmPurge(g); }}>
                           <Trash2 size={15} />
                         </button>
                       </div>
@@ -601,51 +618,47 @@ const ClientsPanel = ({ accounts, garages, onRefresh, filterStatus, setFilterSta
             <div className="sap-modal-header">
               <h3>
                 <AlertTriangle size={18} style={{ color: '#f43f5e' }} />{' '}
-                {confirmPurge.isDeleted ? 'Permanent Garage Deletion' : 'Delete & Archive Garage'}
+                {confirmPurge.isDeleted ? 'Permanent Garage Deletion' : 'Delete Garage'}
               </h3>
               <button className="sap-modal-close" onClick={() => { setConfirmPurge(null); setPermanentConfirmText(''); }}><X size={18} /></button>
             </div>
             <div className="sap-modal-body">
               <div className="sap-danger-name">{confirmPurge.name} <span className="sap-mono">({confirmPurge.displayId || confirmPurge.id})</span></div>
-              {!confirmPurge.isDeleted ? (
-                <>
-                  <p style={{ marginTop: 10 }}>
-                    Safe soft deletion will archive <strong>{confirmPurge.name}</strong>, block its login and access, and preserve all financial &amp; audit history. You can restore it anytime.
-                  </p>
-                </>
-              ) : (
-                <>
-                  <p style={{ marginTop: 10, color: '#f43f5e', fontWeight: 600 }}>
-                    This garage is already archived. Permanent deletion removes all associated records irreversibly.
-                  </p>
-                  <div className="sap-form-group" style={{ marginTop: 12 }}>
-                    <label className="sap-form-label">Type <strong>DELETE</strong> to confirm permanent deletion:</label>
-                    <input
-                      type="text"
-                      className="sap-form-input"
-                      value={permanentConfirmText}
-                      onChange={e => setPermanentConfirmText(e.target.value)}
-                      placeholder="DELETE"
-                    />
-                  </div>
-                </>
+              {!confirmPurge.isDeleted && (
+                <p style={{ marginTop: 10 }}>
+                  <strong>Delete (Soft Delete):</strong> Marks <strong>{confirmPurge.name}</strong> as deleted, blocks login/access, hides it from active lists, and preserves financial &amp; audit history.
+                </p>
               )}
+              <div style={{ marginTop: 12, padding: 12, borderRadius: 10, background: 'rgba(244, 63, 94, 0.08)', border: '1px solid rgba(244, 63, 94, 0.25)' }}>
+                <p style={{ margin: 0, color: '#f43f5e', fontWeight: 600, fontSize: '0.86rem' }}>
+                  Permanent Deletion (Irreversible): Completely removes this garage and all eligible related records from PostgreSQL.
+                </p>
+                <div className="sap-form-group" style={{ marginTop: 10, marginBottom: 0 }}>
+                  <label className="sap-form-label">Type <strong>DELETE</strong> to enable permanent deletion:</label>
+                  <input
+                    type="text"
+                    className="sap-form-input"
+                    value={permanentConfirmText}
+                    onChange={e => setPermanentConfirmText(e.target.value)}
+                    placeholder="DELETE"
+                  />
+                </div>
+              </div>
             </div>
             <div className="sap-modal-footer">
               <button className="sap-btn-ghost" onClick={() => { setConfirmPurge(null); setPermanentConfirmText(''); }}>Cancel</button>
-              {!confirmPurge.isDeleted ? (
-                <button className="sap-btn-danger" onClick={() => handlePurge(confirmPurge.id, false)}>
-                  <Trash2 size={16} /> Delete &amp; Archive
-                </button>
-              ) : (
-                <button
-                  className="sap-btn-danger"
-                  disabled={permanentConfirmText !== 'DELETE'}
-                  onClick={() => handlePurge(confirmPurge.id, true)}
-                >
-                  <Trash2 size={16} /> Permanently Delete
+              {!confirmPurge.isDeleted && (
+                <button className="sap-btn-ghost" style={{ borderColor: '#f59e0b', color: '#fbbf24' }} onClick={() => handlePurge(confirmPurge.id, false)}>
+                  <Trash2 size={16} /> Delete (Soft)
                 </button>
               )}
+              <button
+                className="sap-btn-danger"
+                disabled={permanentConfirmText !== 'DELETE'}
+                onClick={() => handlePurge(confirmPurge.id, true)}
+              >
+                <Trash2 size={16} /> Permanently Delete
+              </button>
             </div>
           </div>
         </div>
@@ -863,32 +876,154 @@ const UsersPanel = ({ accounts, garages, onRefresh }) => {
 /* ════════════════════════════════════════════════════
    4.  ANALYTICS PANEL
 ════════════════════════════════════════════════════ */
-const AnalyticsPanel = ({ garages, accounts, stats }) => {
-  const garageStats = useMemo(() => garages.map(g => {
-    // Note: Backend currently doesn't provide per-garage revenue in platform-stats
-    // We can estimate or show zero until the backend is further extended
-    return { ...g, revenue: 0, repairCount: g._count?.repairs || 0 };
-  }).sort((a, b) => b.revenue - a.revenue).slice(0, 6), [garages]);
+const AnalyticsPanel = ({ garages, accounts, requests = [], stats }) => {
+  const [timeRange, setTimeRange] = useState('all');
+
+  const cutoffDate = useMemo(() => {
+    const now = new Date();
+    if (timeRange === '7d') return new Date(now.getTime() - 7 * 86400000);
+    if (timeRange === '30d') return new Date(now.getTime() - 30 * 86400000);
+    if (timeRange === '90d') return new Date(now.getTime() - 90 * 86400000);
+    if (timeRange === 'year') return new Date(now.getFullYear(), 0, 1);
+    return null;
+  }, [timeRange]);
+
+  const scopedRequests = useMemo(() => {
+    if (!cutoffDate) return requests;
+    return requests.filter(r => r.createdAt && new Date(r.createdAt) >= cutoffDate);
+  }, [requests, cutoffDate]);
+
+  const approvedRequests = useMemo(
+    () => scopedRequests.filter(r => r.status === 'approved'),
+    [scopedRequests]
+  );
+
+  const totalApprovedRevenue = useMemo(
+    () => approvedRequests.reduce((s, r) => s + (Number(r.amount) || 0), 0),
+    [approvedRequests]
+  );
+
+  const garageStats = useMemo(() => {
+    const revByGarage = {};
+    approvedRequests.forEach(r => {
+      const key = r.garageId || r.adminId;
+      if (!key) return;
+      revByGarage[key] = (revByGarage[key] || 0) + (Number(r.amount) || 0);
+    });
+    return garages
+      .map(g => {
+        const rev = (revByGarage[g.id] || 0) + (g.ownerUserId ? (revByGarage[g.ownerUserId] || 0) : 0);
+        return {
+          ...g,
+          revenue: rev,
+          repairCount: g._count?.repairs || 0,
+          customerCount: g._count?.customers || 0,
+          vehicleCount: g._count?.vehicles || 0,
+        };
+      })
+      .sort((a, b) => b.revenue - a.revenue || b.repairCount - a.repairCount)
+      .slice(0, 6);
+  }, [garages, approvedRequests]);
 
   const maxRevenue = Math.max(...garageStats.map(g => g.revenue), 1);
 
+  const topOperationalGarages = useMemo(() => {
+    return [...garages]
+      .map(g => ({
+        ...g,
+        repairs: g._count?.repairs || 0,
+        customers: g._count?.customers || 0,
+        vehicles: g._count?.vehicles || 0,
+        users: g._count?.users || 0,
+      }))
+      .sort((a, b) => b.repairs - a.repairs || b.vehicles - a.vehicles)
+      .slice(0, 5);
+  }, [garages]);
+
+  const monthlyTrend = useMemo(() => {
+    const buckets = {};
+    scopedRequests.forEach(r => {
+      if (!r.createdAt) return;
+      const d = new Date(r.createdAt);
+      if (Number.isNaN(d.getTime())) return;
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      if (!buckets[key]) {
+        buckets[key] = {
+          key,
+          label: d.toLocaleDateString(undefined, { month: 'short', year: '2-digit' }),
+          approved: 0,
+          pending: 0,
+        };
+      }
+      if (r.status === 'approved') buckets[key].approved += Number(r.amount) || 0;
+      else if (r.status === 'pending') buckets[key].pending += Number(r.amount) || 0;
+    });
+    return Object.values(buckets).sort((a, b) => a.key.localeCompare(b.key)).slice(-6);
+  }, [scopedRequests]);
+
+  const maxMonthlyRev = Math.max(...monthlyTrend.map(m => m.approved + m.pending), 1);
+
+  const planMix = useMemo(() => {
+    const map = {};
+    scopedRequests.forEach(r => {
+      const plan = r.planName || r.planId || 'other';
+      if (!map[plan]) map[plan] = { plan, count: 0, amount: 0 };
+      map[plan].count += 1;
+      if (r.status === 'approved') map[plan].amount += Number(r.amount) || 0;
+    });
+    const totalCount = scopedRequests.length || 1;
+    return Object.values(map)
+      .map(p => ({ ...p, pct: Math.round((p.count / totalCount) * 100) }))
+      .sort((a, b) => b.count - a.count);
+  }, [scopedRequests]);
+
   const statusCounts = useMemo(() => {
-    const total = stats?.repairs || 0;
-    // Mock distribution for now or update backend to provide this
-    return [
-      { label: 'Completed', count: Math.round(total * 0.7), pct: 70, color: '#10b981' },
-      { label: 'In Progress', count: Math.round(total * 0.2), pct: 20, color: '#f59e0b' },
-      { label: 'Pending', count: Math.round(total * 0.1), pct: 10, color: '#6366f1' },
+    const raw = Array.isArray(stats?.repairStatusBreakdown) ? stats.repairStatusBreakdown : [];
+    const totalRepairs = raw.reduce((s, r) => s + (r.count || 0), 0);
+    if (totalRepairs === 0) {
+      return [
+        { label: 'Completed', count: 0, pct: 0, color: '#10b981' },
+        { label: 'In Progress', count: 0, pct: 0, color: '#f59e0b' },
+        { label: 'Pending', count: 0, pct: 0, color: '#6366f1' },
+      ];
+    }
+    const grouped = { completed: 0, in_progress: 0, pending: 0, other: 0 };
+    raw.forEach(item => {
+      const st = String(item.status || '').toLowerCase();
+      if (st === 'completed' || st === 'done' || st === 'delivered') grouped.completed += item.count;
+      else if (st === 'in_progress' || st === 'in-progress' || st === 'working' || st === 'assigned') grouped.in_progress += item.count;
+      else if (st === 'pending' || st === 'waiting') grouped.pending += item.count;
+      else grouped.other += item.count;
+    });
+    const rows = [
+      { label: 'Completed', count: grouped.completed, pct: (grouped.completed / totalRepairs) * 100, color: '#10b981' },
+      { label: 'In Progress', count: grouped.in_progress, pct: (grouped.in_progress / totalRepairs) * 100, color: '#f59e0b' },
+      { label: 'Pending', count: grouped.pending, pct: (grouped.pending / totalRepairs) * 100, color: '#6366f1' },
     ];
+    if (grouped.other > 0) {
+      rows.push({ label: 'Other', count: grouped.other, pct: (grouped.other / totalRepairs) * 100, color: '#94a3b8' });
+    }
+    return rows;
   }, [stats]);
 
   const roleCounts = useMemo(() => {
+    const backendRoles = Array.isArray(stats?.userRoleBreakdown) ? stats.userRoleBreakdown : [];
+    if (backendRoles.length > 0) {
+      const total = backendRoles.reduce((s, r) => s + (r.count || 0), 0) || 1;
+      return backendRoles
+        .map(r => ({ role: r.role, count: r.count, pct: (r.count / total) * 100 }))
+        .sort((a, b) => b.count - a.count);
+    }
     const map = {};
     accounts.forEach(a => { if (a.role !== 'coder') map[a.role] = (map[a.role] || 0) + 1; });
     const total = Object.values(map).reduce((s, v) => s + v, 0) || 1;
     return Object.entries(map).map(([role, count]) => ({ role, count, pct: (count / total) * 100 }))
       .sort((a, b) => b.count - a.count);
-  }, [accounts]);
+  }, [accounts, stats]);
+
+  const activeClientPct = garages.length > 0
+    ? Math.round((garages.filter(g => !g.isDeleted && g.status === 'active').length / garages.length) * 100)
+    : 0;
 
   // Donut
   const total = statusCounts.reduce((s, c) => s + c.count, 0);
@@ -902,17 +1037,67 @@ const AnalyticsPanel = ({ garages, accounts, stats }) => {
 
   return (
     <div className="sap-panel">
-      <div className="sap-panel-header">
+      <div className="sap-panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
         <div>
           <h2 className="sap-panel-title">Platform Analytics</h2>
-          <p className="sap-panel-sub">Revenue, repairs, and user insights</p>
+          <p className="sap-panel-sub">Real-time subscription revenue, repair operations, plan mix, and user insights</p>
+        </div>
+        <div className="sap-filter-row" style={{ marginBottom: 0 }}>
+          {[
+            { id: 'all', label: 'All Time' },
+            { id: '7d', label: '7 Days' },
+            { id: '30d', label: '30 Days' },
+            { id: '90d', label: '90 Days' },
+            { id: 'year', label: 'This Year' },
+          ].map(opt => (
+            <button
+              key={opt.id}
+              type="button"
+              className={`sap-btn-ghost ${timeRange === opt.id ? 'active' : ''}`}
+              onClick={() => setTimeRange(opt.id)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* KPI Summary Strip */}
+      <div className="sap-stats-grid" style={{ marginBottom: 18 }}>
+        <div className="sap-stat-card accent-emerald">
+          <div className="sap-stat-icon"><DollarSign size={20} /></div>
+          <div className="sap-stat-body">
+            <div className="sap-stat-val">{fmt(totalApprovedRevenue)} ETB</div>
+            <div className="sap-stat-label">Approved Revenue ({approvedRequests.length} payments)</div>
+          </div>
+        </div>
+        <div className="sap-stat-card accent-indigo">
+          <div className="sap-stat-icon"><Building2 size={20} /></div>
+          <div className="sap-stat-body">
+            <div className="sap-stat-val">{activeClientPct}%</div>
+            <div className="sap-stat-label">Active Garage Retention ({garages.filter(g => !g.isDeleted && g.status === 'active').length}/{garages.length})</div>
+          </div>
+        </div>
+        <div className="sap-stat-card accent-amber">
+          <div className="sap-stat-icon"><Wrench size={20} /></div>
+          <div className="sap-stat-body">
+            <div className="sap-stat-val">{fmt(stats?.repairs || total)}</div>
+            <div className="sap-stat-label">Total Platform Repairs</div>
+          </div>
+        </div>
+        <div className="sap-stat-card accent-cyan">
+          <div className="sap-stat-icon"><Car size={20} /></div>
+          <div className="sap-stat-body">
+            <div className="sap-stat-val">{fmt(stats?.vehicles || 0)}</div>
+            <div className="sap-stat-label">Vehicles &bull; {fmt(stats?.customers || 0)} Customers</div>
+          </div>
         </div>
       </div>
 
       <div className="sap-analytics-grid">
-        {/* Revenue Bar Chart */}
+        {/* Real Subscription Revenue by Client */}
         <div className="sap-chart-card">
-          <div className="sap-chart-title"><DollarSign size={16} /> Revenue by Client</div>
+          <div className="sap-chart-title"><DollarSign size={16} /> Subscription Revenue by Client</div>
           <div className="sap-bar-chart">
             {garageStats.map((g, i) => (
               <div key={g.id} className="sap-bar-row">
@@ -923,13 +1108,13 @@ const AnalyticsPanel = ({ garages, accounts, stats }) => {
                 <span className="sap-bar-val">{fmt(Math.round(g.revenue))} ETB</span>
               </div>
             ))}
-            {garageStats.length === 0 && <div className="sap-empty">No revenue data yet</div>}
+            {garageStats.length === 0 && <div className="sap-empty">No client revenue data yet</div>}
           </div>
         </div>
 
-        {/* Donut */}
+        {/* Real Repair Status Donut */}
         <div className="sap-chart-card">
-          <div className="sap-chart-title"><Wrench size={16} /> Repair Status</div>
+          <div className="sap-chart-title"><Wrench size={16} /> Repair Status Breakdown</div>
           <div className="sap-donut-wrap">
             <svg width="130" height="130" viewBox="0 0 80 80">
               <circle cx="40" cy="40" r="36" fill="none" stroke="#1e293b" strokeWidth="8" />
@@ -948,10 +1133,85 @@ const AnalyticsPanel = ({ garages, accounts, stats }) => {
                 <div key={s.label} className="sap-legend-item">
                   <span className="sap-legend-dot" style={{ background: s.color }} />
                   <span>{s.label}</span>
-                  <span className="sap-legend-val">{s.count}</span>
+                  <span className="sap-legend-val">{s.count} ({Math.round(s.pct)}%)</span>
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+
+        {/* Monthly Subscription Revenue Trend */}
+        <div className="sap-chart-card">
+          <div className="sap-chart-title"><TrendingUp size={16} /> Monthly Subscription Trend</div>
+          <div className="sap-bar-chart">
+            {monthlyTrend.map(m => (
+              <div key={m.key} className="sap-bar-row">
+                <span className="sap-bar-label">{m.label}</span>
+                <div className="sap-bar-track">
+                  <div
+                    className="sap-bar-fill"
+                    style={{ width: `${(m.approved / maxMonthlyRev) * 100}%`, background: '#10b981' }}
+                    title={`Approved: ${fmt(m.approved)} ETB`}
+                  />
+                </div>
+                <span className="sap-bar-val">{fmt(m.approved)} ETB</span>
+              </div>
+            ))}
+            {monthlyTrend.length === 0 && <div className="sap-empty">No subscription requests in this period</div>}
+          </div>
+        </div>
+
+        {/* Subscription Plan Mix */}
+        <div className="sap-chart-card">
+          <div className="sap-chart-title"><CreditCard size={16} /> Subscription Plan Mix</div>
+          <div className="sap-bar-chart">
+            {planMix.map((p, i) => (
+              <div key={p.plan} className="sap-bar-row">
+                <span className="sap-bar-label" style={{ textTransform: 'capitalize' }}>{p.plan}</span>
+                <div className="sap-bar-track">
+                  <div className="sap-bar-fill" style={{ width: `${p.pct}%`, background: `hsl(${i * 55 + 195}, 72%, 58%)` }} />
+                </div>
+                <span className="sap-bar-val">{p.count} ({p.pct}%)</span>
+              </div>
+            ))}
+            {planMix.length === 0 && <div className="sap-empty">No plan requests yet</div>}
+          </div>
+        </div>
+
+        {/* Top Active Garages by Operations */}
+        <div className="sap-chart-card sap-chart-card--wide">
+          <div className="sap-chart-title"><Activity size={16} /> Top Garages by Operational Volume</div>
+          <div className="sap-table-wrap">
+            <table className="sap-table">
+              <thead>
+                <tr>
+                  <th>Garage</th>
+                  <th>Status</th>
+                  <th>Repairs</th>
+                  <th>Vehicles</th>
+                  <th>Customers</th>
+                  <th>Staff Accounts</th>
+                </tr>
+              </thead>
+              <tbody>
+                {topOperationalGarages.length === 0 ? (
+                  <tr><td colSpan="6" className="sap-empty">No garages registered yet</td></tr>
+                ) : (
+                  topOperationalGarages.map(g => (
+                    <tr key={g.id}>
+                      <td className="sap-fw600">{g.name}</td>
+                      <td>
+                        <span className={`sap-badge ${g.status === 'active' ? 'badge-active' : 'badge-suspended'}`}>{g.status}</span>
+                      </td>
+                      <td>{fmt(g.repairs)}</td>
+                      <td>{fmt(g.vehicles)}</td>
+                      <td>{fmt(g.customers)}</td>
+                      <td>{fmt(g.users)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
 
@@ -963,9 +1223,9 @@ const AnalyticsPanel = ({ garages, accounts, stats }) => {
               <div key={role} className="sap-role-row">
                 <RoleChip role={role} />
                 <div className="sap-role-bar-track">
-                  <div className="sap-role-bar-fill" style={{ width: `${pct}%`, background: ROLE_COLORS[role] }} />
+                  <div className="sap-role-bar-fill" style={{ width: `${pct}%`, background: ROLE_COLORS[role] || '#6366f1' }} />
                 </div>
-                <span className="sap-role-count">{count}</span>
+                <span className="sap-role-count">{count} ({Math.round(pct)}%)</span>
               </div>
             ))}
           </div>
@@ -1100,11 +1360,18 @@ const SystemPanel = ({ onRefresh, platformPurgeAsync }) => {
     try {
       const res = await platformPurgeAsync();
       if (res.success) {
-        showToast("Platform data purged successfully. Reloading platform...", "success");
-        setTimeout(() => {
-          localStorage.clear();
-          window.location.reload();
-        }, 1500);
+        showToast("Platform data purged successfully. All client garages removed.", "success");
+        setPurgeInput('');
+        // Preserve Platform Owner session & token while clearing cached garage data
+        const keepKeys = ['garage_token', 'garage_current_user', 'garage_remembered_id', 'garage_remembered_method'];
+        const preserved = {};
+        keepKeys.forEach(k => {
+          const val = localStorage.getItem(k);
+          if (val !== null) preserved[k] = val;
+        });
+        localStorage.clear();
+        Object.entries(preserved).forEach(([k, v]) => localStorage.setItem(k, v));
+        if (onRefresh) onRefresh();
       } else {
         showToast(res.message || "Failed to purge database.", "danger");
       }
@@ -1336,11 +1603,115 @@ const SystemPanel = ({ onRefresh, platformPurgeAsync }) => {
 ════════════════════════════════════════════════════ */
 const SubscriptionsPanel = ({ accounts, garages, requests, onApprove, onReject, revenueFilter, setRevenueFilter }) => {
   const { t } = useAppContext();
-  const { updateOtherAccount } = useAuth();
-  const filter = revenueFilter && revenueFilter !== 'all' ? revenueFilter : 'pending';
-  const setFilter = setRevenueFilter || (() => { });
+  const filter = revenueFilter || 'pending';
+  const setFilter = setRevenueFilter || (() => {});
   const [viewingReceipt, setViewingReceipt] = useState(null);
   const [approvingId, setApprovingId] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [planFilter, setPlanFilter] = useState('all');
+  const [datePreset, setDatePreset] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+
+  const handleDatePreset = (preset) => {
+    setDatePreset(preset);
+    const now = new Date();
+    const toIso = (d) => d.toISOString().slice(0, 10);
+    if (preset === 'all') {
+      setDateFrom('');
+      setDateTo('');
+    } else if (preset === 'today') {
+      const today = toIso(now);
+      setDateFrom(today);
+      setDateTo(today);
+    } else if (preset === '7d') {
+      setDateFrom(toIso(new Date(now.getTime() - 6 * 86400000)));
+      setDateTo(toIso(now));
+    } else if (preset === 'month') {
+      setDateFrom(toIso(new Date(now.getFullYear(), now.getMonth(), 1)));
+      setDateTo(toIso(now));
+    } else if (preset === '30d') {
+      setDateFrom(toIso(new Date(now.getTime() - 29 * 86400000)));
+      setDateTo(toIso(now));
+    }
+  };
+
+  const uniquePlans = useMemo(() => {
+    const set = new Set();
+    requests.forEach(r => { if (r.planId) set.add(r.planId); });
+    return Array.from(set);
+  }, [requests]);
+
+  const statusCounts = useMemo(() => ({
+    all: requests.length,
+    pending: requests.filter(r => r.status === 'pending').length,
+    approved: requests.filter(r => r.status === 'approved').length,
+    rejected: requests.filter(r => r.status === 'rejected').length,
+  }), [requests]);
+
+  const filteredRequests = useMemo(() => {
+    return requests.filter(r => {
+      if (filter !== 'all' && r.status !== filter) return false;
+      if (planFilter !== 'all' && r.planId !== planFilter) return false;
+
+      if (dateFrom) {
+        const fromDt = new Date(`${dateFrom}T00:00:00`);
+        if (!r.createdAt || new Date(r.createdAt) < fromDt) return false;
+      }
+      if (dateTo) {
+        const toDt = new Date(`${dateTo}T23:59:59.999`);
+        if (!r.createdAt || new Date(r.createdAt) > toDt) return false;
+      }
+
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const garageName = (garages.find(g => g.id === r.garageId)?.name || r.admin?.garageName || '').toLowerCase();
+        const adminName = (r.admin?.name || '').toLowerCase();
+        const ref = (r.referenceNumber || '').toLowerCase();
+        const gid = (r.garageId || '').toLowerCase();
+        if (!garageName.includes(q) && !adminName.includes(q) && !ref.includes(q) && !gid.includes(q)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [requests, garages, filter, planFilter, dateFrom, dateTo, searchQuery]);
+
+  const filteredSummary = useMemo(() => {
+    const totalAmount = filteredRequests.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+    const approvedAmount = filteredRequests.filter(r => r.status === 'approved').reduce((s, r) => s + (Number(r.amount) || 0), 0);
+    const pendingAmount = filteredRequests.filter(r => r.status === 'pending').reduce((s, r) => s + (Number(r.amount) || 0), 0);
+    return { totalAmount, approvedAmount, pendingAmount };
+  }, [filteredRequests]);
+
+  const handleExportCsv = () => {
+    const header = ['Date', 'Garage', 'Admin', 'Plan', 'Amount (ETB)', 'Status', 'Reference'];
+    const rows = filteredRequests.map(r => [
+      r.createdAt ? new Date(r.createdAt).toISOString().slice(0, 10) : '',
+      garages.find(g => g.id === r.garageId)?.name || r.admin?.garageName || 'Unknown',
+      r.admin?.name || '',
+      r.planName || r.planId || '',
+      Number(r.amount) || 0,
+      r.status || '',
+      r.referenceNumber || ''
+    ]);
+    const csv = [header, ...rows]
+      .map(row => row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mechpro_subscriptions_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const clearFilters = () => {
+    setSearchQuery('');
+    setPlanFilter('all');
+    handleDatePreset('all');
+  };
 
   const handleApproveWithIndicator = (r) => {
     setApprovingId(r.id);
@@ -1350,21 +1721,107 @@ const SubscriptionsPanel = ({ accounts, garages, requests, onApprove, onReject, 
     }, 800);
   };
 
-
-
   return (
     <div className="sap-panel">
-      <div className="sap-panel-header">
+      <div className="sap-panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
         <div>
           <h2 className="sap-panel-title">Subscription Requests</h2>
-          <p className="sap-panel-sub">Verify payments and activate client accounts</p>
+          <p className="sap-panel-sub">Verify payments, filter by date range &amp; plan, and activate client accounts</p>
         </div>
+        <button type="button" className="sap-btn-ghost" onClick={handleExportCsv} disabled={filteredRequests.length === 0}>
+          <Download size={15} /> Export CSV
+        </button>
       </div>
 
-      <div className="sap-filter-row">
-        <button className={`sap-btn-ghost ${filter === 'pending' ? 'active' : ''}`} onClick={() => setFilter('pending')}>Pending</button>
-        <button className={`sap-btn-ghost ${filter === 'approved' ? 'active' : ''}`} onClick={() => setFilter('approved')}>Approved</button>
-        <button className={`sap-btn-ghost ${filter === 'rejected' ? 'active' : ''}`} onClick={() => setFilter('rejected')}>Rejected</button>
+      {/* Status Tabs */}
+      <div className="sap-filter-row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <button className={`sap-btn-ghost ${filter === 'all' ? 'active' : ''}`} onClick={() => setFilter('all')}>All ({statusCounts.all})</button>
+        <button className={`sap-btn-ghost ${filter === 'pending' ? 'active' : ''}`} onClick={() => setFilter('pending')}>Pending ({statusCounts.pending})</button>
+        <button className={`sap-btn-ghost ${filter === 'approved' ? 'active' : ''}`} onClick={() => setFilter('approved')}>Approved ({statusCounts.approved})</button>
+        <button className={`sap-btn-ghost ${filter === 'rejected' ? 'active' : ''}`} onClick={() => setFilter('rejected')}>Rejected ({statusCounts.rejected})</button>
+      </div>
+
+      {/* Date Range, Plan & Search Filters */}
+      <div className="sap-filter-row" style={{ flexWrap: 'wrap', gap: 10, marginTop: 10, alignItems: 'center' }}>
+        <div className="sap-search-box" style={{ minWidth: 220, flex: '1 1 220px' }}>
+          <Search size={14} />
+          <input
+            type="text"
+            placeholder="Search garage, owner, ID, or reference..."
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+          />
+        </div>
+
+        <select className="sap-sup-status-select" value={planFilter} onChange={e => setPlanFilter(e.target.value)}>
+          <option value="all">All Plans</option>
+          {uniquePlans.map(p => (
+            <option key={p} value={p}>{p}</option>
+          ))}
+        </select>
+
+        <select className="sap-sup-status-select" value={datePreset} onChange={e => handleDatePreset(e.target.value)}>
+          <option value="all">All Dates</option>
+          <option value="today">Today</option>
+          <option value="7d">Last 7 Days</option>
+          <option value="month">This Month</option>
+          <option value="30d">Last 30 Days</option>
+          <option value="custom">Custom Range</option>
+        </select>
+
+        <input
+          type="date"
+          className="sap-sup-status-select"
+          value={dateFrom}
+          onChange={e => { setDateFrom(e.target.value); setDatePreset('custom'); }}
+          title="From date"
+        />
+        <span style={{ color: 'var(--sap-text-muted)', fontSize: '0.8rem' }}>to</span>
+        <input
+          type="date"
+          className="sap-sup-status-select"
+          value={dateTo}
+          onChange={e => { setDateTo(e.target.value); setDatePreset('custom'); }}
+          title="To date"
+        />
+
+        {(searchQuery || planFilter !== 'all' || dateFrom || dateTo) && (
+          <button type="button" className="sap-btn-xs sap-btn-ghost" onClick={clearFilters}>
+            <X size={13} /> Clear
+          </button>
+        )}
+      </div>
+
+      {/* Filtered Summary Strip */}
+      <div className="sap-stats-grid" style={{ margin: '14px 0' }}>
+        <div className="sap-stat-card accent-indigo">
+          <div className="sap-stat-icon"><FileText size={20} /></div>
+          <div className="sap-stat-body">
+            <div className="sap-stat-val">{filteredRequests.length}</div>
+            <div className="sap-stat-label">Matching Requests</div>
+          </div>
+        </div>
+        <div className="sap-stat-card accent-cyan">
+          <div className="sap-stat-icon"><DollarSign size={20} /></div>
+          <div className="sap-stat-body">
+            <div className="sap-stat-val">{fmt(filteredSummary.totalAmount)} ETB</div>
+            <div className="sap-stat-label">Filtered Total</div>
+          </div>
+        </div>
+        <div className="sap-stat-card accent-emerald">
+          <div className="sap-stat-icon"><CheckCircle2 size={20} /></div>
+          <div className="sap-stat-body">
+            <div className="sap-stat-val">{fmt(filteredSummary.approvedAmount)} ETB</div>
+            <div className="sap-stat-label">Approved in Filter</div>
+          </div>
+        </div>
+        <div className="sap-stat-card accent-amber">
+          <div className="sap-stat-icon"><Clock size={20} /></div>
+          <div className="sap-stat-body">
+            <div className="sap-stat-val">{fmt(filteredSummary.pendingAmount)} ETB</div>
+            <div className="sap-stat-label">Pending in Filter</div>
+          </div>
+        </div>
       </div>
 
       <div className="sap-table-wrap">
@@ -1380,10 +1837,10 @@ const SubscriptionsPanel = ({ accounts, garages, requests, onApprove, onReject, 
             </tr>
           </thead>
           <tbody>
-            {requests.length === 0 ? (
-              <tr><td colSpan="6" className="sap-empty">No pending payment requests</td></tr>
+            {filteredRequests.length === 0 ? (
+              <tr><td colSpan="6" className="sap-empty">No subscription requests match the selected filters.</td></tr>
             ) : (
-              requests.filter(r => r.status === filter).map(r => (
+              filteredRequests.map(r => (
                 <tr key={r.id}>
                   <td>
                     <div className="sap-user-cell">
@@ -2999,6 +3456,7 @@ const NAV = [
   { id: 'finance', label: 'Finance', icon: <DollarSign size={18} /> },
   { id: 'analytics', label: 'Analytics', icon: <BarChart3 size={18} /> },
   { id: 'system', label: 'System', icon: <Settings2 size={18} /> },
+  { id: 'security', label: 'Security & Settings', icon: <Shield size={18} /> },
   { id: 'broadcast', label: 'Broadcast', icon: <Radio size={18} /> },
   { id: 'messages', label: 'Support Inbox', icon: <MessageSquare size={18} /> },
 ];
@@ -3147,8 +3605,9 @@ const SuperAdminPortal = () => {
     overview: <OverviewPanel accounts={accounts} garages={garages} requests={requests} onNavigate={handleNavigate} stats={stats} />,
     clients: <ClientsPanel accounts={accounts} garages={garages} onRefresh={refresh} filterStatus={clientFilter} setFilterStatus={setClientFilter} requests={requests} deleteClientAsync={deleteClientAsync} />,
     users: <UsersPanel accounts={accounts} garages={garages} onRefresh={refresh} />,
-    analytics: <AnalyticsPanel accounts={accounts} garages={garages} stats={stats} />,
+    analytics: <AnalyticsPanel accounts={accounts} garages={garages} requests={requests} stats={stats} />,
     system: <SystemPanel onRefresh={refresh} platformPurgeAsync={platformPurgeAsync} />,
+    security: <PlatformOwnerSecurityPanel />,
     broadcast: <BroadcastPanel garages={garages} />,
     subscriptions: <SubscriptionsPanel
       accounts={accounts}
@@ -3216,6 +3675,13 @@ const SuperAdminPortal = () => {
                   </div>
                 </div>
                 <div className="sap-dropdown-divider" />
+                <button
+                  className="sap-dropdown-item"
+                  onClick={() => { setActiveTab('security'); setShowUserMenu(false); }}
+                >
+                  <Shield size={16} />
+                  <span>Security &amp; Settings</span>
+                </button>
                 <button className="sap-dropdown-item sap-logout-btn" onClick={handleLogout}>
                   <LogOut size={16} />
                   <span>Log Out</span>

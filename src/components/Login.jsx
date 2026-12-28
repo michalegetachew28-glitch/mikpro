@@ -19,11 +19,22 @@ import { EMPTY_ETHIOPIA_ADDRESS, isEthiopiaAddressComplete, formatEthiopiaAddres
 const SIGNUP_STEP = { ROLE: 0, GARAGE: 1, SERVICES: 2, FORM: 3 };
 
 const Login = () => {
-  const { loginAsync, registerAsync, getAccounts, resetPassword, requestPasswordReset, verifyResetOtp } = useAuth();
+  const { loginAsync, verifyOwner2FAAsync, registerAsync, getAccounts, resetPassword, requestPasswordReset, verifyResetOtp } = useAuth();
   const { t, language, setLanguage } = useAppContext();
   const [tab, setTab] = useState('login'); // 'login' | 'signup' | 'forgot'
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  // Platform Owner 2FA challenge
+  const [twoFaChallenge, setTwoFaChallenge] = useState(null);
+  const [twoFaCode, setTwoFaCode] = useState('');
+
+  // Platform Owner Account Recovery
+  const [ownerRecovery, setOwnerRecovery] = useState(null);
+  const [ownerRecoveryMethod, setOwnerRecoveryMethod] = useState('otp');
+  const [ownerRecoveryAnswers, setOwnerRecoveryAnswers] = useState({});
+  const [ownerRecoveryOtp, setOwnerRecoveryOtp] = useState('');
+  const [ownerDevOtp, setOwnerDevOtp] = useState('');
 
   // Login form
   const [loginEmail, setLoginEmail] = useState('');
@@ -125,6 +136,11 @@ const Login = () => {
     if (loginPhone && !isPhoneValid) { setError(t('Please enter a valid Ethiopian phone number (e.g. 09... or 07...)')); setLoading(false); return; }
     try {
       const result = await loginAsync(finalIdentifier, password);
+      if (result.requires2FA) {
+        setTwoFaChallenge(result);
+        setTwoFaCode('');
+        return;
+      }
       if (!result.success) {
         setError(result.message);
       } else {
@@ -203,11 +219,42 @@ const Login = () => {
     }
   };
 
+  const handleVerify2FA = async (e) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const res = await verifyOwner2FAAsync(twoFaChallenge.challengeToken, twoFaCode);
+      if (!res.success) {
+        setError(res.message);
+      } else {
+        setTwoFaChallenge(null);
+        setTwoFaCode('');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResend2FA = async () => {
+    if (!twoFaChallenge?.challengeToken) return;
+    setError('');
+    try {
+      const res = await api.resendOwner2FA(twoFaChallenge.challengeToken);
+      setTwoFaChallenge(prev => ({ ...prev, devOtpPreview: res?.devOtpPreview || '' }));
+      setResendCooldown(60);
+    } catch (err) {
+      setError(err.message || 'Failed to resend code.');
+    }
+  };
+
   const handleSendOtp = async () => {
     const identifier = loginEmail || loginPhone;
     if (!identifier) { setError(t('provideEmailOrPhone')); return; }
+    setError('');
     const result = requestPasswordReset(identifier);
     if (result.success) {
+      setOwnerRecovery(null);
       setVerificationCode(result.code);
       setOtpSent(true);
       setOtpVerified(false);
@@ -215,7 +262,23 @@ const Login = () => {
       setResendCooldown(60);
       setShowSmsToast(true);
       setTimeout(() => setShowSmsToast(false), 8000);
-    } else { setError(t(result.message)); }
+    } else {
+      // Check if this is the Platform Owner account in PostgreSQL
+      try {
+        const initRes = await api.initOwnerRecovery(identifier);
+        if (initRes?.found) {
+          setOwnerRecovery(initRes);
+          setOwnerRecoveryMethod(initRes.hasSecurityQuestions ? 'security_questions' : 'otp');
+          const otpRes = await api.sendOwnerRecoveryOtp(identifier);
+          setOwnerDevOtp(otpRes?.devOtpPreview || '');
+          setResendCooldown(60);
+          return;
+        }
+      } catch {
+        // Fall through to standard error
+      }
+      setError(t(result.message));
+    }
   };
 
   const isForgotAdmin = (() => {
@@ -229,15 +292,44 @@ const Login = () => {
     return matched?.role === 'admin';
   })();
 
-  const handleReset = (e) => {
+  const handleReset = async (e) => {
     e.preventDefault(); setError('');
+    const finalIdentifier = loginEmail || loginPhone;
+
+    if (ownerRecovery) {
+      if (!evaluatePasswordStrength(password).isValid) { setError(t(ADMIN_PASSWORD_ERROR)); return; }
+      if (password !== confirmPassword) { setError(t('passwordsDoNotMatch')); return; }
+      setLoading(true);
+      try {
+        const res = await api.resetOwnerPassword({
+          emailOrPhone: finalIdentifier,
+          method: ownerRecoveryMethod,
+          otpCode: ownerRecoveryOtp,
+          answers: ownerRecoveryAnswers,
+          newPassword: password,
+        });
+        alert(res?.message || 'Password reset successfully!');
+        setTab('login');
+        setOwnerRecovery(null);
+        setOwnerRecoveryOtp('');
+        setOwnerRecoveryAnswers({});
+        setOwnerDevOtp('');
+        setPassword('');
+        setConfirmPassword('');
+      } catch (err) {
+        setError(err.message || 'Account recovery failed.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     if (isForgotAdmin) {
       if (!evaluatePasswordStrength(password).isValid) { setError(t(ADMIN_PASSWORD_ERROR)); return; }
     } else if (password.length < 6) {
       setError(t('passwordMinChar')); return;
     }
     if (password !== confirmPassword) { setError(t('passwordsDoNotMatch')); return; }
-    const finalIdentifier = loginEmail || loginPhone;
     const result = resetPassword(finalIdentifier, password);
     if (result.success) {
       alert(t(result.message)); setTab('login');
@@ -306,8 +398,49 @@ const Login = () => {
         {/* ══════════════════ LOGIN ══════════════════ */}
         {tab === 'login' && (
           <>
-            <p className="lp-subtitle">{t('loginSubtitle')}</p>
+            <p className="lp-subtitle">{twoFaChallenge ? 'Two-Factor Authentication Required' : t('loginSubtitle')}</p>
 
+            {twoFaChallenge ? (
+              <form className="lp-form" onSubmit={handleVerify2FA}>
+                <div style={{ padding: 12, borderRadius: 10, background: 'rgba(99, 102, 241, 0.1)', border: '1px solid rgba(99, 102, 241, 0.35)', marginBottom: 12, fontSize: '0.86rem' }}>
+                  {twoFaChallenge.method === 'email_otp'
+                    ? `Enter the 6-digit verification code sent to ${twoFaChallenge.maskedTarget}.`
+                    : 'Enter the 6-digit code from your Authenticator App.'}
+                  {twoFaChallenge.devOtpPreview && (
+                    <div style={{ marginTop: 6, color: '#f59e0b' }}>
+                      Dev OTP Preview: <strong>{twoFaChallenge.devOtpPreview}</strong>
+                    </div>
+                  )}
+                </div>
+                <div className="lp-field">
+                  <label>6-Digit 2FA Code</label>
+                  <input
+                    className="lp-input"
+                    type="text"
+                    value={twoFaCode}
+                    onChange={e => setTwoFaCode(e.target.value)}
+                    placeholder="123456"
+                    maxLength={6}
+                    required
+                    autoFocus
+                  />
+                </div>
+                {error && <div className="lp-alert">{error}</div>}
+                <button type="submit" className="lp-submit" disabled={loading}>
+                  {loading ? <span className="loader-spinner xsmall" /> : 'Verify & Sign In →'}
+                </button>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10 }}>
+                  <button type="button" className="lp-forgot-btn" onClick={() => { setTwoFaChallenge(null); setTwoFaCode(''); setError(''); }}>
+                    ← Back to Sign In
+                  </button>
+                  {twoFaChallenge.method === 'email_otp' && (
+                    <button type="button" className="lp-forgot-btn" disabled={resendCooldown > 0} onClick={handleResend2FA}>
+                      {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}
+                    </button>
+                  )}
+                </div>
+              </form>
+            ) : (
             <form className="lp-form" onSubmit={handleLogin}>
               <div className="lp-field">
                 <label>{t('email')}</label>
@@ -365,6 +498,7 @@ const Login = () => {
                 {loading ? <span className="loader-spinner xsmall" /> : `${t('signIn')} →`}
               </button>
             </form>
+            )}
           </>
         )}
 
@@ -392,6 +526,91 @@ const Login = () => {
                   )}
                 </div>
               </div>
+
+              {ownerRecovery && (
+                <div style={{ padding: 12, borderRadius: 10, background: 'rgba(99, 102, 241, 0.1)', border: '1px solid rgba(99, 102, 241, 0.35)', marginBottom: 12 }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.88rem', marginBottom: 8 }}>
+                    Platform Owner Account Recovery ({ownerRecovery.maskedEmail})
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+                    <button
+                      type="button"
+                      className={`btn-primary-small ${ownerRecoveryMethod === 'otp' ? 'active' : ''}`}
+                      onClick={() => setOwnerRecoveryMethod('otp')}
+                    >
+                      Email OTP
+                    </button>
+                    {ownerRecovery.hasSecurityQuestions && (
+                      <button
+                        type="button"
+                        className={`btn-primary-small ${ownerRecoveryMethod === 'security_questions' ? 'active' : ''}`}
+                        onClick={() => setOwnerRecoveryMethod('security_questions')}
+                      >
+                        Security Questions
+                      </button>
+                    )}
+                  </div>
+
+                  {ownerRecoveryMethod === 'otp' ? (
+                    <div className="lp-field">
+                      {ownerDevOtp && (
+                        <div style={{ fontSize: '0.78rem', color: '#f59e0b', marginBottom: 6 }}>
+                          Dev OTP Preview: <strong>{ownerDevOtp}</strong>
+                        </div>
+                      )}
+                      <label>6-Digit Recovery Code</label>
+                      <input
+                        className="lp-input"
+                        value={ownerRecoveryOtp}
+                        onChange={e => setOwnerRecoveryOtp(e.target.value)}
+                        maxLength={6}
+                        placeholder="123456"
+                        required
+                      />
+                    </div>
+                  ) : (
+                    ownerRecovery.securityQuestions.map(q => (
+                      <div className="lp-field" key={q.id}>
+                        <label>{q.question}</label>
+                        <input
+                          className="lp-input"
+                          type="password"
+                          value={ownerRecoveryAnswers[q.id] || ''}
+                          onChange={e => setOwnerRecoveryAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
+                          placeholder="Your answer"
+                          required
+                        />
+                      </div>
+                    ))
+                  )}
+
+                  <div className="lp-field">
+                    <label>{t('New Password')}</label>
+                    <input
+                      className="lp-input"
+                      type="password"
+                      value={password}
+                      onChange={e => setPassword(e.target.value)}
+                      required
+                    />
+                    <PasswordStrengthIndicator password={password} />
+                  </div>
+                  <div className="lp-field">
+                    <label>{t('Confirm New Password')}</label>
+                    <input
+                      className="lp-input"
+                      type="password"
+                      value={confirmPassword}
+                      onChange={e => setConfirmPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  {error && <div className="lp-alert">{error}</div>}
+                  <button type="submit" className="lp-submit" disabled={loading}>
+                    {loading ? 'Resetting...' : 'Reset Platform Owner Password'}
+                  </button>
+                </div>
+              )}
 
               <div className="lp-field-divider"><span>{t('OR')}</span></div>
 

@@ -96,6 +96,7 @@ router.get('/my', authenticate, async (req, res) => {
   try {
     if (req.user.role === 'coder') {
       const allGarages = await prisma.garage.findMany({
+        where: { isDeleted: false, status: { notIn: ['deleted', 'archived'] } },
         select: { id: true, displayId: true, name: true, address: true, phone: true, logoUrl: true, status: true },
         orderBy: { createdAt: 'asc' }
       });

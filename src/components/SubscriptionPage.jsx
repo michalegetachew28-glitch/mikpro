@@ -148,7 +148,7 @@ const SubscriptionPage = () => {
 
    if (loading && !settings) return <SubscriptionSkeleton />;
 
-   const trialDays = settings?.trialDays || 14;
+   const trialDays = settings?.trialDays ?? 7;
    const sub = currentUser.subscription || {
       type: 'trial',
       status: 'active',
