@@ -483,6 +483,20 @@ router.post('/login', async (req, res) => {
     const valid = await bcrypt.compare(password, user.password);
     if (!valid) return res.status(401).json({ error: 'Invalid credentials' });
 
+    // During Maintenance Mode, block all normal users from signing in; only Platform Owner (coder/superadmin) can sign in
+    const loginRole = String(user.role || '').toLowerCase();
+    if (loginRole !== 'coder' && loginRole !== 'superadmin') {
+      const platSettings = await getPlatformSettingsCached();
+      if (platSettings?.maintenanceMode) {
+        return res.status(503).json({
+          error: platSettings.maintenanceMessage || 'MechPro is currently undergoing scheduled maintenance. Please try again later.',
+          maintenanceMode: true,
+          maintenanceMessage: platSettings.maintenanceMessage || 'MechPro is currently undergoing scheduled maintenance. Please try again later.',
+          maintenanceEta: platSettings.maintenanceEta || null,
+        });
+      }
+    }
+
     // Ensure backward-compatible GarageMembership exists if user has legacy garageId
     let memberships = user.garageMemberships || [];
     if (user.garageId && memberships.length === 0) {
