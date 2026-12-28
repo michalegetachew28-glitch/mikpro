@@ -14,7 +14,7 @@ function requireRole(...roles) {
 }
 
 // ── GET /api/salary-payments  (history list) ────────────────────────────────
-router.get('/', authenticate, async (req, res) => {
+router.get('/', authenticate, requireRole('admin', 'coder'), async (req, res) => {
   try {
     const { employeeId } = req.query;
     const where = { garageId: req.user.garageId };
@@ -34,7 +34,7 @@ router.get('/', authenticate, async (req, res) => {
 });
 
 // ── GET /api/salary-payments/payable  (enriched employee card list) ──────────
-router.get('/payable', authenticate, async (req, res) => {
+router.get('/payable', authenticate, requireRole('admin', 'coder'), async (req, res) => {
   try {
     const garageId = req.user.garageId;
 
@@ -136,7 +136,7 @@ router.get('/payable', authenticate, async (req, res) => {
 });
 
 // ── POST /api/salary-payments  (Admin processes → status: Processing) ────────
-router.post('/', authenticate, requireRole('admin', 'coder', 'cashier'), async (req, res) => {
+router.post('/', authenticate, requireRole('admin', 'coder'), async (req, res) => {
   try {
     const { salaryCalculationId, paymentMethod, paymentReference, amount, notes } = req.body;
     if (!paymentMethod || !amount)
@@ -302,8 +302,13 @@ router.patch('/:id/approve', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Only Processing or Waiting for Employee Approval payments can be approved' });
     }
 
+    const roleLower = String(req.user.role || '').toLowerCase();
+    if (roleLower === 'cashier') {
+      return res.status(403).json({ error: 'Cashiers cannot approve salary payments.' });
+    }
+
     // Employee can only approve their own payment
-    const isEmployee = !['admin', 'coder', 'cashier'].includes(String(req.user.role || '').toLowerCase());
+    const isEmployee = !['admin', 'coder'].includes(roleLower);
     if (isEmployee) {
       const emp = await prisma.employee.findFirst({ where: { userId: req.user.id, garageId: req.user.garageId, isDeleted: false } });
       if (!emp || emp.id !== payment.employeeId) {
@@ -420,7 +425,7 @@ router.get('/:id', authenticate, async (req, res) => {
 });
 
 // ── PATCH /api/salary-payments/:id/transition-status  (Admin transitions Processing → Waiting for Employee Approval) ──
-router.patch('/:id/transition-status', authenticate, requireRole('admin', 'coder', 'cashier'), async (req, res) => {
+router.patch('/:id/transition-status', authenticate, requireRole('admin', 'coder'), async (req, res) => {
   try {
     const { status } = req.body;
     if (!status) return res.status(400).json({ error: 'Status is required' });

@@ -1,5 +1,5 @@
 const express = require('express');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, requireRole } = require('../middleware/auth');
 const { handleRouteError } = require('../middleware/errorHandler');
 const router = express.Router();
 const prisma = require('../db');
@@ -16,7 +16,7 @@ router.get('/', authenticate, async (req, res) => {
   } catch (err) { handleRouteError(err, 'GET /inventory', res); }
 });
 
-router.post('/', authenticate, async (req, res) => {
+router.post('/', authenticate, requireRole('admin', 'storekeeper', 'inventoryManager', 'manager', 'coder'), async (req, res) => {
   try {
     const { partName, name, quantity, price, minStock, threshold, category, managerId, image } = req.body;
     const item = await prisma.inventory.create({
@@ -40,7 +40,7 @@ router.post('/', authenticate, async (req, res) => {
   } catch (err) { handleRouteError(err, 'POST /inventory', res); }
 });
 
-router.put('/:id', authenticate, async (req, res) => {
+router.put('/:id', authenticate, requireRole('admin', 'storekeeper', 'inventoryManager', 'manager', 'coder'), async (req, res) => {
   try {
     const { partName, name, quantity, price, minStock, threshold, category, managerId, image } = req.body;
     const updateData = {};
@@ -65,7 +65,7 @@ router.put('/:id', authenticate, async (req, res) => {
   } catch (err) { handleRouteError(err, 'PUT /inventory/:id', res); }
 });
 
-router.delete('/:id', authenticate, async (req, res) => {
+router.delete('/:id', authenticate, requireRole('admin', 'storekeeper', 'inventoryManager', 'manager', 'coder'), async (req, res) => {
   try {
     await prisma.inventory.delete({ where: { id: req.params.id } });
     res.json({ success: true });

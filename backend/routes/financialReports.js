@@ -46,6 +46,10 @@ function buildFilterRange(filter, from, to) {
 // GET /api/financial-reports/summary
 router.get('/summary', authenticate, async (req, res) => {
   try {
+    const role = String(req.user.role || '').toLowerCase();
+    if (!['admin', 'manager', 'coder', 'storekeeper', 'inventorymanager', 'cashier'].includes(role)) {
+      return res.status(403).json({ error: 'Access denied. Insufficient permissions for financial reports.' });
+    }
     const garageId = req.user.garageId;
     if (!garageId) {
       return res.status(400).json({ error: 'No garage associated with this account' });

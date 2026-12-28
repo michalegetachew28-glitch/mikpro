@@ -47,9 +47,11 @@ const Header = () => {
         res.push({ type: 'repair', id: r.id, title: v ? `${v.make} ${v.model}` : 'Repair', sub: `ID: ${r.id} (${r.status})`, icon: <Wrench size={14} />, link: '/repairs' });
       });
 
-    // Staff
-    (staff || []).filter(s => (s.name || '').toLowerCase().includes(query) || (s.role || '').toLowerCase().includes(query))
-      .slice(0, 3).forEach(s => res.push({ type: 'staff', id: s.id, title: s.name, sub: s.role, icon: <User size={14} />, link: '/staff' }));
+    // Staff (hidden from customers & cashiers)
+    if (!['customer', 'cashier'].includes(String(currentUser?.role || '').toLowerCase())) {
+      (staff || []).filter(s => (s.name || '').toLowerCase().includes(query) || (s.role || '').toLowerCase().includes(query))
+        .slice(0, 3).forEach(s => res.push({ type: 'staff', id: s.id, title: s.name, sub: s.role, icon: <User size={14} />, link: '/staff' }));
+    }
 
     return res;
   }, [searchQuery, customers, vehicles, repairs, staff]);

@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import {
   CreditCard, FileText, CheckCircle, CheckCircle2, Search, Download, Printer,
   Settings, BarChart3, Plus, Trash2, Building, Smartphone, Edit2,
   DollarSign, Landmark, Wallet, History, AlertCircle, Share2,
-  FilePlus, Save, ArrowLeft, X, Image as ImageIcon, Package, Copy
+  FilePlus, Save, ArrowLeft, X, Image as ImageIcon, Package, Copy, TrendingUp
 } from 'lucide-react';
+import { api } from '../services/api';
 import InvoiceForm from './InvoiceForm';
 import { generateInvoicePDF } from '../utils/pdfUtils';
 import { toEthiopian, toGregorian, formatEthiopianDate, ETHIOPIAN_MONTHS, getDaysInMonth } from '../utils/ethiopianDate';
@@ -28,6 +29,7 @@ const Billing = () => {
   const { currentUser } = useAuth();
 
   const location = useLocation();
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('invoices'); // invoices, settings
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedInvoice, setSelectedInvoice] = useState(null);
@@ -50,9 +52,38 @@ const Billing = () => {
   const [invoiceTypeFilter, setInvoiceTypeFilter] = useState(isInventoryRole ? 'material' : 'all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState({ from: '', to: '', exact: '' }); // URL of image to zoom or null
+
+  // Expenses state (persisted via /api/expenses)
+  const [expenses, setExpenses] = useState([]);
+  const [expensesLoading, setExpensesLoading] = useState(false);
+  const [expenseForm, setExpenseForm] = useState({
+    title: '', category: 'Operations', amount: '', paymentMethod: 'Cash', reference: '', notes: ''
+  });
+
+  const canManageFinanceTabs = ['admin', 'manager', 'cashier', 'coder'].includes(userRole) || currentUser?.permissions?.includes('all');
+
+  const loadExpenses = useCallback(async () => {
+    if (!canManageFinanceTabs) return;
+    setExpensesLoading(true);
+    try {
+      const data = await api.getExpenses();
+      setExpenses(Array.isArray(data) ? data : []);
+    } catch {
+      // Non-blocking
+    } finally {
+      setExpensesLoading(false);
+    }
+  }, [canManageFinanceTabs]);
+
+  useEffect(() => {
+    if (activeTab === 'expenses') loadExpenses();
+  }, [activeTab, loadExpenses]);
+
   useEffect(() => {
     const hash = location.hash.replace('#', '');
-    if (['invoices', 'settings'].includes(hash)) {
+    if (hash === 'settings' && userRole === 'cashier') {
+      setActiveTab('invoices');
+    } else if (['invoices', 'payments', 'expenses', 'sales', 'settings'].includes(hash)) {
       setActiveTab(hash);
     }
 
@@ -66,15 +97,17 @@ const Billing = () => {
         setShowMobileDetail(true);
       }
     }
+  }, [location.hash, location.search, invoices]);
 
+  useEffect(() => {
     // Auto-open InvoiceForm if prefill data was passed from Repairs page
     if (location.state?.prefillInvoice) {
       setPrefillInvoice(location.state.prefillInvoice);
       setShowInvoiceForm(true);
-      // Clear state so refresh doesn't re-open
-      window.history.replaceState({}, document.title);
+      // Clear React Router location state so saving/refreshing doesn't re-open the form
+      navigate(location.pathname + location.search + location.hash, { replace: true, state: null });
     }
-  }, [location.hash, location.search, invoices]);
+  }, [location.state, location.pathname, location.search, location.hash, navigate]);
 
   useEffect(() => {
     refreshBillingData();
@@ -436,6 +469,19 @@ const Billing = () => {
       <button className={`billing-tab ${activeTab === 'invoices' ? 'active' : ''}`} onClick={() => setActiveTab('invoices')}>
         <FileText size={18} /> {t('invoices')}
       </button>
+      {canManageFinanceTabs && (
+        <>
+          <button className={`billing-tab ${activeTab === 'payments' ? 'active' : ''}`} onClick={() => setActiveTab('payments')}>
+            <Wallet size={18} /> {t('Payments')}
+          </button>
+          <button className={`billing-tab ${activeTab === 'expenses' ? 'active' : ''}`} onClick={() => setActiveTab('expenses')}>
+            <DollarSign size={18} /> {t('Expenses')}
+          </button>
+          <button className={`billing-tab ${activeTab === 'sales' ? 'active' : ''}`} onClick={() => setActiveTab('sales')}>
+            <TrendingUp size={18} /> {t('Sales')}
+          </button>
+        </>
+      )}
       {(currentUser?.permissions?.includes('all') || (currentUser?.permissions?.includes('billing_manage') && userRole !== 'cashier') || isInventoryRole) && (
         <button className={`billing-tab ${activeTab === 'settings' ? 'active' : ''}`} onClick={() => setActiveTab('settings')}>
           <Settings size={18} /> {t('paymentSettings')}
@@ -2124,7 +2170,247 @@ const Billing = () => {
             </div>
           </div>
         )}
-        {activeTab === 'settings' && renderSettings()}
+        {activeTab === 'payments' && canManageFinanceTabs && (
+          <div className="glass-card" style={{ padding: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
+              <div>
+                <h2 style={{ margin: 0 }}>{t('Payments Collection')}</h2>
+                <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+                  {t('Collect customer payments, verify transfers, and review paid transactions')}
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                <div style={{ padding: '8px 14px', borderRadius: 10, background: 'rgba(16,185,129,0.12)', color: '#10b981', fontWeight: 700 }}>
+                  {t('Collected')}: {Number(stats.paid || 0).toLocaleString()} {billingSettings.currency || 'ETB'}
+                </div>
+                <div style={{ padding: '8px 14px', borderRadius: 10, background: 'rgba(245,158,11,0.12)', color: '#f59e0b', fontWeight: 700 }}>
+                  {t('Pending')}: {Number(stats.unpaid || 0).toLocaleString()} {billingSettings.currency || 'ETB'}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ overflowX: 'auto' }}>
+              <table className="data-table" style={{ width: '100%' }}>
+                <thead>
+                  <tr>
+                    <th>{t('Invoice #')}</th>
+                    <th>{t('Customer')}</th>
+                    <th>{t('Amount')}</th>
+                    <th>{t('Status')}</th>
+                    <th>{t('Method')}</th>
+                    <th>{t('Date')}</th>
+                    <th>{t('Action')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleInvoices.length === 0 ? (
+                    <tr><td colSpan={7} style={{ textAlign: 'center', padding: 24 }}>{t('No payment records found')}</td></tr>
+                  ) : (
+                    visibleInvoices.map(inv => (
+                      <tr key={inv.id}>
+                        <td style={{ fontWeight: 700 }}>{inv.id}</td>
+                        <td>{inv.customerName || '—'}</td>
+                        <td style={{ fontWeight: 600 }}>{Number(inv.total || 0).toLocaleString()} {billingSettings.currency || 'ETB'}</td>
+                        <td>
+                          <span className={`status-badge ${inv.status === 'paid' ? 'status-completed' : 'status-pending'}`}>
+                            {inv.status}
+                          </span>
+                        </td>
+                        <td>{inv.paymentMethod || '—'}</td>
+                        <td>{formatDate ? formatDate(inv.date) : new Date(inv.date).toLocaleDateString()}</td>
+                        <td style={{ display: 'flex', gap: 6 }}>
+                          {inv.status !== 'paid' && (
+                            <button
+                              type="button"
+                              className="btn-primary"
+                              style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                              onClick={() => updateInvoiceStatus(inv.id, 'paid', 'Cash')}
+                            >
+                              {t('Receive Cash')}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                            onClick={() => { setSelectedInvoice(inv); setActiveTab('invoices'); setShowMobileDetail(true); }}
+                          >
+                            {t('View')}
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'expenses' && canManageFinanceTabs && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 18 }}>
+            <form
+              className="glass-card"
+              style={{ padding: 20 }}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  await api.createExpense(expenseForm);
+                  setExpenseForm({ title: '', category: 'Operations', amount: '', paymentMethod: 'Cash', reference: '', notes: '' });
+                  loadExpenses();
+                } catch (err) {
+                  alert(err.message || 'Failed to record expense');
+                }
+              }}
+            >
+              <h3 style={{ marginTop: 0 }}>{t('Record Garage Expense')}</h3>
+              <div className="form-group">
+                <label>{t('Expense Title')} *</label>
+                <input className="auth-input" required value={expenseForm.title} onChange={e => setExpenseForm({ ...expenseForm, title: e.target.value })} placeholder="e.g. Workshop Supplies" />
+              </div>
+              <div className="form-group">
+                <label>{t('Category')}</label>
+                <select className="auth-input" value={expenseForm.category} onChange={e => setExpenseForm({ ...expenseForm, category: e.target.value })}>
+                  <option value="Operations">Operations</option>
+                  <option value="Utilities">Utilities</option>
+                  <option value="Parts Purchase">Parts Purchase</option>
+                  <option value="Maintenance">Maintenance</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div className="form-group">
+                <label>{t('Amount')} ({billingSettings.currency || 'ETB'}) *</label>
+                <input type="number" step="0.01" min="1" className="auth-input" required value={expenseForm.amount} onChange={e => setExpenseForm({ ...expenseForm, amount: e.target.value })} />
+              </div>
+              <div className="form-group">
+                <label>{t('Payment Method')}</label>
+                <select className="auth-input" value={expenseForm.paymentMethod} onChange={e => setExpenseForm({ ...expenseForm, paymentMethod: e.target.value })}>
+                  <option value="Cash">Cash</option>
+                  <option value="Bank Transfer">Bank Transfer</option>
+                  <option value="Mobile Banking">Mobile Banking</option>
+                </select>
+              </div>
+              <div className="form-group">
+                <label>{t('Reference / Receipt #')}</label>
+                <input className="auth-input" value={expenseForm.reference} onChange={e => setExpenseForm({ ...expenseForm, reference: e.target.value })} />
+              </div>
+              <div className="form-group">
+                <label>{t('Notes')}</label>
+                <textarea className="auth-input" rows={2} value={expenseForm.notes} onChange={e => setExpenseForm({ ...expenseForm, notes: e.target.value })} />
+              </div>
+              <button type="submit" className="btn-primary" style={{ width: '100%' }}>
+                <Plus size={16} /> {t('Save Expense')}
+              </button>
+            </form>
+
+            <div className="glass-card" style={{ padding: 20, gridColumn: 'span 1' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+                <h3 style={{ margin: 0 }}>{t('Recorded Expenses')}</h3>
+                <div style={{ fontWeight: 700, color: '#f43f5e' }}>
+                  {t('Total')}: {expenses.reduce((s, x) => s + (Number(x.amount) || 0), 0).toLocaleString()} {billingSettings.currency || 'ETB'}
+                </div>
+              </div>
+              {expensesLoading ? (
+                <div style={{ padding: 20, textAlign: 'center' }}>{t('Loading expenses...')}</div>
+              ) : expenses.length === 0 ? (
+                <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-secondary)' }}>{t('No expenses recorded yet.')}</div>
+              ) : (
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="data-table" style={{ width: '100%' }}>
+                    <thead>
+                      <tr>
+                        <th>{t('Title')}</th>
+                        <th>{t('Category')}</th>
+                        <th>{t('Amount')}</th>
+                        <th>{t('Method')}</th>
+                        <th>{t('Date')}</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {expenses.map(exp => (
+                        <tr key={exp.id}>
+                          <td style={{ fontWeight: 600 }}>{exp.title}</td>
+                          <td>{exp.category}</td>
+                          <td style={{ fontWeight: 700, color: '#f43f5e' }}>{Number(exp.amount || 0).toLocaleString()}</td>
+                          <td>{exp.paymentMethod}</td>
+                          <td>{new Date(exp.expenseDate || exp.createdAt).toLocaleDateString()}</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="billing-action-btn delete-btn"
+                              onClick={async () => {
+                                await api.deleteExpense(exp.id);
+                                loadExpenses();
+                              }}
+                              title={t('Delete')}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'sales' && canManageFinanceTabs && (
+          <div className="glass-card" style={{ padding: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
+              <div>
+                <h2 style={{ margin: 0 }}>{t('Sales Ledger')}</h2>
+                <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+                  {t('Record new customer sales and track completed sales invoices')}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => { setPrefillInvoice(null); setShowInvoiceForm(true); }}
+              >
+                <Plus size={16} /> {t('Record New Sale')}
+              </button>
+            </div>
+            <div style={{ overflowX: 'auto' }}>
+              <table className="data-table" style={{ width: '100%' }}>
+                <thead>
+                  <tr>
+                    <th>{t('Sale / Invoice #')}</th>
+                    <th>{t('Customer')}</th>
+                    <th>{t('Vehicle')}</th>
+                    <th>{t('Total')}</th>
+                    <th>{t('Status')}</th>
+                    <th>{t('Date')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleInvoices.filter(i => i.status === 'paid' || i.invoice_type === 'inventory').length === 0 ? (
+                    <tr><td colSpan={6} style={{ textAlign: 'center', padding: 24 }}>{t('No sales recorded yet.')}</td></tr>
+                  ) : (
+                    visibleInvoices
+                      .filter(i => i.status === 'paid' || i.invoice_type === 'inventory')
+                      .map(inv => (
+                        <tr key={inv.id} style={{ cursor: 'pointer' }} onClick={() => { setSelectedInvoice(inv); setActiveTab('invoices'); setShowMobileDetail(true); }}>
+                          <td style={{ fontWeight: 700 }}>{inv.id}</td>
+                          <td>{inv.customerName || '—'}</td>
+                          <td>{inv.vehiclePlate || inv.vehicleInfo || '—'}</td>
+                          <td style={{ fontWeight: 700, color: '#10b981' }}>{Number(inv.total || 0).toLocaleString()} {billingSettings.currency || 'ETB'}</td>
+                          <td><span className={`status-badge ${inv.status === 'paid' ? 'status-completed' : 'status-pending'}`}>{inv.status}</span></td>
+                          <td>{formatDate ? formatDate(inv.date) : new Date(inv.date).toLocaleDateString()}</td>
+                        </tr>
+                      ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'settings' && userRole !== 'cashier' && renderSettings()}
       </div>
     </div>
   );

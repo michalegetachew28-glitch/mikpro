@@ -1,11 +1,13 @@
 const express = require('express');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, requireRole } = require('../middleware/auth');
 const { handleRouteError } = require('../middleware/errorHandler');
 const router = express.Router();
 const prisma = require('../db');
 
+router.use(authenticate, requireRole('admin', 'coder'));
+
 // GET /api/payroll-analytics/dashboard
-router.get('/dashboard', authenticate, async (req, res) => {
+router.get('/dashboard', async (req, res) => {
   try {
     const garageId = req.user.garageId;
     const now = new Date();

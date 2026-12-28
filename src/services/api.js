@@ -426,6 +426,11 @@ export const api = {
   revokeOtherOwnerSessions: (currentPassword) =>
     request('POST', '/super-admin/security/sessions/revoke-others', { currentPassword }),
   updateOwnerPreferences: (payload) =>
-    request('PUT', '/super-admin/security/preferences', payload)
+    request('PUT', '/super-admin/security/preferences', payload),
+
+  // GARAGE EXPENSES
+  getExpenses: () => request('GET', '/expenses'),
+  createExpense: (data) => request('POST', '/expenses', data),
+  deleteExpense: (id) => request('DELETE', `/expenses/${id}`)
 };
 

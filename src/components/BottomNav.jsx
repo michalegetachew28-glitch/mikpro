@@ -1,7 +1,8 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, MessageCircle, Bell, User, Menu } from 'lucide-react';
+import { LayoutDashboard, MessageCircle, Bell, User, Menu, CreditCard } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import './BottomNav.css';
 
 const BottomNav = () => {
@@ -10,6 +11,8 @@ const BottomNav = () => {
     showNotifs, setShowNotifs, 
     t 
   } = useAppContext();
+  const { currentUser } = useAuth();
+  const isCashier = String(currentUser?.role || '').toLowerCase() === 'cashier';
   const unreadNotifs = notifications.filter(n => !n.read && n.type !== 'message').length;
   const unreadMessages = notifications.filter(n => !n.read && n.type === 'message').length;
 
@@ -20,13 +23,20 @@ const BottomNav = () => {
         <span>{t('dashboard')}</span>
       </NavLink>
       
-      <NavLink to="/messaging" className={({ isActive }) => `bottom-nav-item ${isActive ? 'active' : ''}`}>
-        <div className="icon-badge-wrapper">
-          <MessageCircle size={24} />
-          {unreadMessages > 0 && <span className="bottom-badge">{unreadMessages}</span>}
-        </div>
-        <span>{t('chats')}</span>
-      </NavLink>
+      {isCashier ? (
+        <NavLink to="/billing#invoices" className={({ isActive }) => `bottom-nav-item ${isActive ? 'active' : ''}`}>
+          <CreditCard size={24} />
+          <span>{t('invoices')}</span>
+        </NavLink>
+      ) : (
+        <NavLink to="/messaging" className={({ isActive }) => `bottom-nav-item ${isActive ? 'active' : ''}`}>
+          <div className="icon-badge-wrapper">
+            <MessageCircle size={24} />
+            {unreadMessages > 0 && <span className="bottom-badge">{unreadMessages}</span>}
+          </div>
+          <span>{t('chats')}</span>
+        </NavLink>
+      )}
 
       <button className="bottom-nav-item" onClick={() => {
         setIsSidebarOpen(true);

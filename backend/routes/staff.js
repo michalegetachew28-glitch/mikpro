@@ -1,6 +1,6 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, requireRole } = require('../middleware/auth');
 const { handleRouteError } = require('../middleware/errorHandler');
 const router = express.Router();
 const prisma = require('../db');
@@ -162,7 +162,7 @@ router.get('/', authenticate, async (req, res) => {
 });
 
 // POST /api/staff - Create a new staff User or link an existing User to this garage
-router.post('/', authenticate, async (req, res) => {
+router.post('/', authenticate, requireRole('admin', 'manager', 'coder'), async (req, res) => {
   try {
     const garageId = req.garageId || req.user.garageId;
     if (!garageId) {
@@ -297,7 +297,7 @@ router.post('/', authenticate, async (req, res) => {
 });
 
 // PUT /api/staff/:id - Update staff member in THIS garage
-router.put('/:id', authenticate, async (req, res) => {
+router.put('/:id', authenticate, requireRole('admin', 'manager', 'coder'), async (req, res) => {
   try {
     const garageId = req.garageId || req.user.garageId;
     const { id } = req.params;
@@ -377,7 +377,7 @@ router.put('/:id', authenticate, async (req, res) => {
 });
 
 // DELETE /api/staff/:id - Revoke staff access to THIS garage only (preserve User & historical data)
-router.delete('/:id', authenticate, async (req, res) => {
+router.delete('/:id', authenticate, requireRole('admin', 'manager', 'coder'), async (req, res) => {
   try {
     const garageId = req.garageId || req.user.garageId;
     const { id } = req.params;
@@ -435,7 +435,7 @@ router.delete('/:id', authenticate, async (req, res) => {
 });
 
 // PATCH /api/staff/:id/status - Toggle active/suspended status in THIS garage
-router.patch('/:id/status', authenticate, async (req, res) => {
+router.patch('/:id/status', authenticate, requireRole('admin', 'manager', 'coder'), async (req, res) => {
   try {
     const garageId = req.garageId || req.user.garageId;
     const { id } = req.params;
@@ -459,7 +459,7 @@ router.patch('/:id/status', authenticate, async (req, res) => {
 });
 
 // PATCH /api/staff/:id/permissions - Update permissions in THIS garage
-router.patch('/:id/permissions', authenticate, async (req, res) => {
+router.patch('/:id/permissions', authenticate, requireRole('admin', 'manager', 'coder'), async (req, res) => {
   try {
     const garageId = req.garageId || req.user.garageId;
     const { id } = req.params;

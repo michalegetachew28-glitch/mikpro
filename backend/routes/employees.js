@@ -1,5 +1,5 @@
 const express = require('express');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, requireRole } = require('../middleware/auth');
 const { handleRouteError } = require('../middleware/errorHandler');
 const router = express.Router();
 const prisma = require('../db');
@@ -56,7 +56,7 @@ router.get('/', authenticate, async (req, res) => {
     handleRouteError(err, 'GET /employees', res);
   }
 });
-router.post('/sync-from-staff', authenticate, async (req, res) => {
+router.post('/sync-from-staff', authenticate, requireRole('admin', 'manager', 'coder'), async (req, res) => {
   try {
     const garageId = req.user.garageId;
 
@@ -357,7 +357,7 @@ router.get('/:id', authenticate, async (req, res) => {
 });
 
 // POST /api/employees
-router.post('/', authenticate, async (req, res) => {
+router.post('/', authenticate, requireRole('admin', 'manager', 'coder'), async (req, res) => {
   try {
     const {
       fullName, phone, email, roleId, department, hireDate,
@@ -402,7 +402,7 @@ router.post('/', authenticate, async (req, res) => {
 });
 
 // PUT /api/employees/:id
-router.put('/:id', authenticate, async (req, res) => {
+router.put('/:id', authenticate, requireRole('admin', 'manager', 'coder'), async (req, res) => {
   try {
     const { id } = req.params;
     const existing = await prisma.employee.findFirst({ where: { id, garageId: req.user.garageId, isDeleted: false } });
@@ -438,7 +438,7 @@ router.put('/:id', authenticate, async (req, res) => {
 });
 
 // DELETE /api/employees/:id (soft delete)
-router.delete('/:id', authenticate, async (req, res) => {
+router.delete('/:id', authenticate, requireRole('admin', 'manager', 'coder'), async (req, res) => {
   try {
     const { id } = req.params;
     const existing = await prisma.employee.findFirst({ where: { id, garageId: req.user.garageId, isDeleted: false } });

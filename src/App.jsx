@@ -43,6 +43,7 @@ import LoadingOverlay from './components/LoadingOverlay';
 import CustomerRepairs from './components/CustomerRepairs';
 import CustomerVehicles from './components/CustomerVehicles';
 import Revenue from './components/Revenue';
+import NotificationsPage from './components/NotificationsPage';
 import GarageSelection from './components/GarageSelection';
 
 // Role-based guard
@@ -334,32 +335,33 @@ function App() {
         >
           {/* Shared by All Roles */}
           <Route path="dashboard"    element={<Dashboard />} />
-          <Route path="subscription" element={<SubscriptionPage />} />
-          <Route path="messages"     element={<Messaging />} />
-          <Route path="messaging"    element={<Messaging />} />
+          <Route path="subscription" element={<ProtectedRoute allowedRoles={['admin', 'coder']}><SubscriptionPage /></ProtectedRoute>} />
+          <Route path="messages"     element={<ProtectedRoute allowedRoles={['admin', 'mechanic', 'customer', 'manager', 'coder', 'receptionist', 'storekeeper', 'inventoryManager']}><Messaging /></ProtectedRoute>} />
+          <Route path="messaging"    element={<ProtectedRoute allowedRoles={['admin', 'mechanic', 'customer', 'manager', 'coder', 'receptionist', 'storekeeper', 'inventoryManager']}><Messaging /></ProtectedRoute>} />
+          <Route path="notifications" element={<ProtectedRoute allowedRoles={['admin', 'mechanic', 'customer', 'manager', 'coder', 'receptionist', 'cashier', 'storekeeper', 'inventoryManager']}><NotificationsPage /></ProtectedRoute>} />
           <Route path="profile"      element={<Profile />} />
-          <Route path="profile/:userId" element={<Profile />} />
-          <Route path="tracker"      element={<MapTracker />} />
+          <Route path="profile/:userId" element={<ProtectedRoute allowedRoles={['admin', 'mechanic', 'customer', 'manager', 'coder', 'receptionist', 'storekeeper', 'inventoryManager']}><Profile /></ProtectedRoute>} />
+          <Route path="tracker"      element={<ProtectedRoute allowedRoles={['admin', 'mechanic', 'customer', 'manager', 'coder', 'receptionist', 'storekeeper', 'inventoryManager']}><MapTracker /></ProtectedRoute>} />
           <Route path="settings"     element={<Settings />} />
           <Route path="support"      element={<ProtectedRoute allowedRoles={['admin']}><InternalMessaging /></ProtectedRoute>} />
           <Route path="bonus"        element={<ProtectedRoute allowedRoles={['mechanic', 'coder']}><Bonus /></ProtectedRoute>} />
 
           {/* Role-Specific Areas */}
-          <Route path="appointments" element={<ProtectedRoute allowedRoles={['admin', 'receptionist', 'customer', 'manager', 'coder']}><Appointments /></ProtectedRoute>} />
+          <Route path="appointments" element={<ProtectedRoute allowedRoles={['admin', 'receptionist', 'customer', 'manager', 'cashier', 'coder']}><Appointments /></ProtectedRoute>} />
           <Route path="billing"      element={<ProtectedRoute allowedRoles={['admin', 'cashier', 'customer', 'manager', 'inventoryManager', 'storekeeper', 'coder']}><Billing /></ProtectedRoute>} />
-          <Route path="vehicles"     element={<ProtectedRoute allowedRoles={['admin', 'mechanic', 'receptionist', 'manager', 'coder']}><Vehicles /></ProtectedRoute>} />
+          <Route path="vehicles"     element={<ProtectedRoute allowedRoles={['admin', 'mechanic', 'receptionist', 'manager', 'cashier', 'coder']}><Vehicles /></ProtectedRoute>} />
           <Route path="repairs"      element={<ProtectedRoute allowedRoles={['admin', 'mechanic', 'receptionist', 'manager', 'coder', 'cashier']}><Repairs /></ProtectedRoute>} />
           <Route path="my-vehicles"  element={<ProtectedRoute allowedRoles={['customer']}><CustomerVehicles /></ProtectedRoute>} />
           <Route path="my-repairs"   element={<ProtectedRoute allowedRoles={['customer']}><CustomerRepairs /></ProtectedRoute>} />
-          <Route path="attendance" element={<ProtectedRoute allowedRoles={['admin', 'manager', 'hr', 'coder', 'mechanic', 'cashier', 'receptionist']}><Attendance /></ProtectedRoute>} />
+          <Route path="attendance" element={<ProtectedRoute allowedRoles={['admin', 'manager', 'hr', 'coder', 'mechanic', 'receptionist']}><Attendance /></ProtectedRoute>} />
           <Route path="settings/garage-location" element={<ProtectedRoute allowedRoles={['admin', 'coder']}><GarageLocationSettings /></ProtectedRoute>} />
           <Route path="inventory"    element={<ProtectedRoute allowedRoles={['admin', 'storekeeper', 'mechanic', 'inventoryManager', 'manager', 'coder']}><Inventory /></ProtectedRoute>} />
           <Route path="material-requests" element={<ProtectedRoute allowedRoles={['admin', 'storekeeper', 'inventoryManager', 'manager', 'mechanic', 'coder']}><MaterialRequests /></ProtectedRoute>} />
           <Route path="customers"    element={<ProtectedRoute allowedRoles={['admin', 'receptionist', 'manager', 'cashier', 'coder']}><Customers /></ProtectedRoute>} />
-          <Route path="salary"       element={<ProtectedRoute allowedRoles={['admin', 'mechanic', 'cashier', 'receptionist', 'storekeeper', 'manager', 'inventoryManager', 'coder']}><Salary /></ProtectedRoute>} />
+          <Route path="salary"       element={<ProtectedRoute allowedRoles={['admin', 'mechanic', 'receptionist', 'storekeeper', 'manager', 'inventoryManager', 'coder']}><Salary /></ProtectedRoute>} />
 
-          {/* Admin/Owner Only */}
-          <Route path="revenue"      element={<ProtectedRoute allowedRoles={['admin', 'manager', 'coder', 'storekeeper', 'inventoryManager']}><Revenue /></ProtectedRoute>} />
+          {/* Admin/Owner/Cashier Reports */}
+          <Route path="revenue"      element={<ProtectedRoute allowedRoles={['admin', 'manager', 'coder', 'storekeeper', 'inventoryManager', 'cashier']}><Revenue /></ProtectedRoute>} />
           <Route path="staff"        element={<ProtectedRoute allowedRoles={['admin', 'coder']}><ErrorBoundary><Staff /></ErrorBoundary></ProtectedRoute>} />
           <Route path="activity"     element={<ProtectedRoute allowedRoles={['coder']}><ActivityLogs /></ProtectedRoute>} />
           <Route path="backup"       element={<ProtectedRoute allowedRoles={['admin', 'coder']}><Backup /></ProtectedRoute>} />

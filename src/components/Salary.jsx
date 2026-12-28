@@ -68,7 +68,7 @@ export default function Salary() {
   const { currentUser } = useAuth();
   
   const userRole = String(currentUser?.role || 'mechanic').toLowerCase();
-  const isEmployee = !['admin', 'coder', 'cashier'].includes(userRole);
+  const isEmployee = !['admin', 'coder'].includes(userRole);
   const cacheKey = `${currentUser?.garageId || ''}:${currentUser?.id || ''}`;
   const cachedAdmin = salaryCache.adminKey === cacheKey ? salaryCache.admin : null;
   const cachedPersonal = salaryCache.personalKey === cacheKey ? salaryCache.personal : null;

@@ -7,7 +7,7 @@ const prisma = require('../db');
 // ──────────────────────────────────────────────────────────────
 //  Auth + Role Middleware
 // ──────────────────────────────────────────────────────────────
-const ALLOWED_ROLES = ['admin', 'manager', 'coder', 'storekeeper', 'inventoryManager'];
+const ALLOWED_ROLES = ['admin', 'manager', 'coder', 'storekeeper', 'inventoryManager', 'cashier'];
 
 const authenticate = (req, res, next) => {
   const auth = req.headers.authorization;

@@ -35,6 +35,7 @@ const messageRoutes = require('./routes/messages');
 const garageRoutes = require('./routes/garages');
 const supportRoutes = require('./routes/support');
 const notificationRoutes = require('./routes/notifications');
+const expenseRoutes = require('./routes/expenses');
 const maintenanceMiddleware = require('./middleware/maintenance');
 
 const { globalErrorHandler } = require('./middleware/errorHandler');
@@ -127,6 +128,7 @@ app.use('/api/messages', messageRoutes);
 app.use('/api/garages', garageRoutes);
 app.use('/api/support', supportRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/expenses', expenseRoutes);
 
 // Global error handler — logs full error server-side, returns safe generic message to client
 app.use(globalErrorHandler);

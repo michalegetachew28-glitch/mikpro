@@ -81,8 +81,8 @@ async function calculatePayrollForEmployee(garageId, employeeId, periodId, actor
 router.get('/', authenticate, async (req, res) => {
   try {
     const { periodId, employeeId } = req.query;
-    // Allow admin, coder, cashier to list all calculations
-    if (!['admin', 'coder', 'cashier'].includes(req.user.role)) {
+    // Allow admin, coder to list all calculations
+    if (!['admin', 'coder'].includes(req.user.role)) {
       return res.status(403).json({ error: 'Insufficient permissions' });
     }
     const where = { garageId: req.user.garageId, isDeleted: false };
@@ -101,7 +101,7 @@ router.get('/', authenticate, async (req, res) => {
 
 router.post('/generate', authenticate, async (req, res) => {
   try {
-    if (!['admin', 'coder', 'cashier'].includes(req.user.role)) {
+    if (!['admin', 'coder'].includes(req.user.role)) {
       return res.status(403).json({ error: 'Insufficient permissions' });
     }
     const { periodId } = req.body;

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, Car, Wrench, Package, CreditCard, CalendarClock, BriefcaseBusiness, LogOut, Settings as SettingsIcon, Navigation, Briefcase, Download, History, ClipboardList, Moon, Sun, Globe, Landmark, MessageSquare, LayoutGrid, Zap, Plus, TrendingUp } from 'lucide-react';
+import { LayoutDashboard, Users, Car, Wrench, Package, CreditCard, CalendarClock, BriefcaseBusiness, LogOut, Settings as SettingsIcon, Navigation, Briefcase, Download, History, ClipboardList, Moon, Sun, Globe, Landmark, MessageSquare, LayoutGrid, Zap, Plus, TrendingUp, Bell, User as UserIcon, Wallet, DollarSign } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import InstallPWA from './InstallPWA';
@@ -9,7 +9,7 @@ import './InstallPWA.css';
 const Sidebar = () => {
   const { 
     t, language, setLanguage, isSidebarOpen, setIsSidebarOpen, 
-    darkMode, toggleDarkMode, requestConfirmation, messages, supportUnreadCount, activeTrackers
+    darkMode, toggleDarkMode, requestConfirmation, messages, notifications, supportUnreadCount, activeTrackers
   } = useAppContext();
   const { currentUser, logout } = useAuth();
   const location = useLocation();
@@ -67,7 +67,51 @@ const Sidebar = () => {
 
   const subBadge = getSubBadge();
 
-  const sections = [
+  const unreadNotifsCount = (notifications || []).filter(n =>
+    !n.read &&
+    (!n.recipientId || String(n.recipientId) === String(currentUser?.id)) &&
+    (!currentUser?.garageId || String(n.garageId) === String(currentUser.garageId))
+  ).length;
+
+  const isCashier = String(role || '').toLowerCase() === 'cashier';
+
+  const cashierSections = [
+    {
+      title: t("GENERAL"),
+      items: [
+        { path: '/dashboard', label: t('dashboard'), icon: <LayoutDashboard size={20} />, roles: ['cashier'] },
+        { path: '/notifications', label: t('Notifications'), icon: <Bell size={20} />, badge: unreadNotifsCount > 0 ? unreadNotifsCount : null, roles: ['cashier'] },
+      ]
+    },
+    {
+      title: t("OPERATIONS"),
+      items: [
+        { path: '/customers', label: t('customers'), icon: <Users size={20} />, roles: ['cashier'] },
+        { path: '/vehicles', label: t('vehicles'), icon: <Car size={20} />, roles: ['cashier'] },
+        { path: '/appointments', label: t('appointments'), icon: <CalendarClock size={20} />, roles: ['cashier'] },
+        { path: '/repairs', label: t('Service Orders') || t('repairs'), icon: <Wrench size={20} />, roles: ['cashier'] },
+      ]
+    },
+    {
+      title: t("FINANCE"),
+      items: [
+        { path: '/billing#invoices', label: t('invoices'), icon: <ClipboardList size={20} />, roles: ['cashier'] },
+        { path: '/billing#payments', label: t('Payments'), icon: <Wallet size={20} />, roles: ['cashier'] },
+        { path: '/billing#expenses', label: t('Expenses'), icon: <DollarSign size={20} />, roles: ['cashier'] },
+        { path: '/billing#sales', label: t('Sales'), icon: <TrendingUp size={20} />, roles: ['cashier'] },
+        { path: '/revenue', label: t('Reports'), icon: <CreditCard size={20} />, roles: ['cashier'] },
+      ]
+    },
+    {
+      title: t("ACCOUNT"),
+      items: [
+        { path: '/profile', label: t('Profile'), icon: <UserIcon size={20} />, roles: ['cashier'] },
+        { path: '/settings', label: t('settings'), icon: <SettingsIcon size={20} />, roles: ['cashier'] },
+      ]
+    }
+  ];
+
+  const sections = isCashier ? cashierSections : [
     {
       title: t("GENERAL"),
       items: [
